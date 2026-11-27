@@ -62,13 +62,41 @@ hooks: ## Run every pre-commit hook on all files
 
 ##@ Local stack
 
+COMPOSE := docker compose --env-file .env \
+	-f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml
+
+.env:
+	@cp .env.example .env && echo "Created .env from .env.example (local dummy values)."
+
 .PHONY: up
-up: ## Start infrastructure and app services
-	$(call not_yet,SPEC-02)
+up: .env ## Start infrastructure and app services, and wait until healthy (first ClamAV start takes minutes)
+	$(COMPOSE) up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile init run --rm rabbitmq-init
+	$(COMPOSE) --profile init run --rm create-buckets
 
 .PHONY: down
-down: ## Stop the stack (add -v via `make down ARGS=-v` to remove volumes)
-	$(call not_yet,SPEC-02)
+down: ## Stop the stack and keep its data
+	$(COMPOSE) --profile init down --remove-orphans
+
+.PHONY: down-v
+down-v: ## Stop the stack and delete every volume (all local data)
+	$(COMPOSE) --profile init down --volumes --remove-orphans
+
+.PHONY: ps
+ps: ## Show stack services and their health
+	$(COMPOSE) ps -a
+
+.PHONY: logs
+logs: ## Follow logs (SERVICE=name for one service)
+	$(COMPOSE) logs -f $(SERVICE)
+
+.PHONY: infra-check
+infra-check: ## Verify services, queues, buckets, ClamAV and networks (after make up)
+	bash deploy/compose/check.sh
+
+.PHONY: rabbitmq-definitions
+rabbitmq-definitions: ## Regenerate deploy/rabbitmq/definitions.json after changing a queue
+	$(UV) run python deploy/rabbitmq/generate_definitions.py
 
 .PHONY: dev
 dev: ## Run the app services in watch mode against the local stack

@@ -20,7 +20,7 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | --- | --- | --- | --- | --- | --- |
 | [SPEC-00](phase-0-foundation/SPEC-00-repo-bootstrap.md) | Repository bootstrap | 0 | — | You | Done |
 | [SPEC-01](phase-0-foundation/SPEC-01-contracts.md) | Contracts | 0 | 00 | You | Not started |
-| [SPEC-02](phase-0-foundation/SPEC-02-local-infrastructure.md) | Local infrastructure | 0 | 00 | Platform | Not started |
+| [SPEC-02](phase-0-foundation/SPEC-02-local-infrastructure.md) | Local infrastructure | 0 | 00 | Platform | Done |
 | [SPEC-03](phase-0-foundation/SPEC-03-database-schema.md) | Database schema | 0 | 02 | Python | Not started |
 | [SPEC-04](phase-0-foundation/SPEC-04-python-platform.md) | Python platform | 0 | 01, 03 | Python | Not started |
 | **Gate A** | `make up` and `make check` pass; exactly-once messaging | | | | `v0.1.0` |

@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 0 · Foundation | Not started | Simple · Must | `spec/02-local-infrastructure` |
+| 0 · Foundation | Done | Simple · Must | `spec/02-local-infrastructure` |
 
 ## Goal
 
@@ -33,9 +33,9 @@ SPEC-00.
 
 ## Acceptance
 
-- [ ] `make up` reports every service healthy; `make down -v` leaves nothing behind.
-- [ ] Every queue and dead-letter queue exists after start.
-- [ ] Both buckets exist; ClamAV answers `PING`.
+- [x] `make up` reports every service healthy; `make down -v` leaves nothing behind.
+- [x] Every queue and dead-letter queue exists after start.
+- [x] Both buckets exist; ClamAV answers `PING`.
 
 ## Commit plan
 
@@ -55,11 +55,11 @@ ClamAV needs several GB of memory while loading signatures, and the first signat
 
 **R02-1 · Retry delay queues** (Arch §17). The SPEC-04 consumer retries through TTL delay queues chained by dead-letter exchanges. Declare them here with the other queues: for each consumer queue, `<queue>.retry.1`, `.retry.2`, `.retry.3` with growing TTLs, then `<queue>.dlq`. Lands in commit 2.
 
-- [ ] The definitions file declares the retry chain for every consumer queue.
+- [x] The definitions file declares the retry chain for every consumer queue.
 
 **R02-2 · App compose file** (REVIEW G36). Create `deploy/compose/app.yml`, included by `make up`, with no services yet. Later specs add one service each (RULES rule 11). `make up` starts infrastructure plus whatever app services exist. Lands in commit 5.
 
-- [ ] `make up` works with an empty `app.yml` and with one dummy service added.
+- [x] `make up` works with an empty `app.yml` and with one dummy service added.
 
 **R02-3 · Separate store credentials** (Arch §7, §20). `.env.example` defines a credential per service per store (for example `POSTGRES_API_USER`, `POSTGRES_WORKFLOW_USER`, `QDRANT_READ_KEY`, `QDRANT_WRITE_KEY`, `S3_SCAN_*`, `S3_API_*`), all with dummy values. Roles and grants are created in SPEC-03. Lands in commit 1.
 
@@ -75,7 +75,7 @@ ClamAV needs several GB of memory while loading signatures, and the first signat
 
 Defaults keep everything local: `EMAIL_MODE=test`, `SHEET_BACKEND=xlsx`, Mailpit for sending. Lands in commit 1.
 
-- [ ] `make up` with the unchanged `.env.example` needs no Google, OpenAI or Anthropic account.
+- [x] `make up` with the unchanged `.env.example` needs no Google, OpenAI or Anthropic account.
 
 ## Decisions log
 
@@ -83,3 +83,16 @@ _Empty at the start; filled during the build._
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Image versions | Postgres 18.7 (not 19.0, released days earlier), Valkey 9.2.1, Qdrant v1.20.2, RabbitMQ 4.4.1, SeaweedFS 4.55, ClamAV 1.5.5, Mailpit v1.34.0, curl 8.23.0 for one-shot jobs; exact tags, never `latest` | Agent, reported |
+| 2026-11-27 | ClamAV image | `clamav/clamav-debian`: the ClamAV project's multi-arch build. `clamav/clamav` (Alpine) is amd64-only and would run emulated on Apple silicon | Agent, reported |
+| 2026-11-27 | Host access to stores on a laptop | `dev-ports.yml` (local only) publishes ports on 127.0.0.1 and adds a `devhost` network, because containers on internal networks cannot publish ports. Production (SPEC-25) never loads it | Agent, reported |
+| 2026-11-27 | Postgres host port | 5433 by default (inside Docker it stays 5432): a local Postgres held 5432 on this machine, and that is common | Agent, reported |
+| 2026-11-27 | `make down -v` | Impossible: `-v` is Make's own `--version` flag. `make down` keeps data; `make down-v` deletes every volume | Agent, reported |
+| 2026-11-27 | Makefile outside SPEC-02's paths | Edited, because the acceptance needs `make up` and `make down`: adds `up`, `down`, `down-v`, `ps`, `logs`, `infra-check`, `rabbitmq-definitions` | Agent, reported |
+| 2026-11-27 | One-shot jobs and `up --wait` | `rabbitmq-init` and `create-buckets` are in the `init` profile; `make up` waits for health, then runs them with `compose run --rm`, because `--wait` treats a finished job as a failure | Agent, reported |
+| 2026-11-27 | Queue topology | Generated from one list (`deploy/rabbitmq/generate_definitions.py`, `--check` for drift) into `definitions.json`, imported by the init job. Retries publish to `<queue>.retry.<n>` through the default exchange (5 s, 30 s, 2 min TTL) and dead-letter back; rejected messages dead-letter at-least-once to `<queue>.dlq`; quorum delivery limit 10 as a safety net | Agent, reported |
+| 2026-11-27 | Events with no consumer (`scan.passed`, `scan.failed`) | The `lanyard` exchange's alternate exchange sends them to `unrouted` (max 10,000, oldest dropped), so no publish is silently lost | Agent, reported |
+| 2026-11-27 | Who owns RabbitMQ topology? | The definitions file. Service users have `configure: ^$`, so SPEC-04 consumers must declare queues passively (or not at all), never with their own arguments | Agent, reported |
+| 2026-11-27 | Per-service credentials (R02-3) | RabbitMQ users `lanyard_relay`, `lanyard_scan`, `lanyard_workflow`, `lanyard_ingestion` (no API user: the API only writes outbox rows); Valkey ACL users per service with `-@admin -@dangerous`, default user off; S3 identities scoped per bucket (the API may write quarantine and read clean, to sign download URLs); Qdrant write and read-only keys. Postgres roles come in SPEC-03 | Agent, reported |
+| 2026-11-27 | The `edge` network | Declared, but Compose creates a network only when a service joins it; it appears when SPEC-05 attaches the API | Agent, reported |
+| 2026-11-27 | Follow-up for SPEC-04 | Prove per-queue RabbitMQ permissions over AMQP (for example, `lanyard_scan` cannot consume `case.urgent`); the management API check here returns 401 because service users have no management login | Agent, reported |
