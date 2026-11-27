@@ -9,6 +9,7 @@ description = "Lanyard monorepo workspace root (not a package)"
 requires-python = ">=3.12,<3.13"
 # Workspace members installed into the shared virtual environment by `uv sync`.
 dependencies = [
+    "lanyard-checks",
     "lanyard-contracts",
     "lanyard-db",
     "lanyard-py-common",
@@ -27,9 +28,11 @@ members = [
     "packages/py-common",
     "services/scan",
     "services/workflow",
+    "tools/checks",
 ]
 
 [tool.uv.sources]
+lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
 lanyard-py-common = { workspace = true }

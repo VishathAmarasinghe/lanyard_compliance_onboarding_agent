@@ -1,0 +1,25 @@
+# Code checks for extracted documents (SPEC-11): MRZ check digits, Sri Lankan NIC, dates, formats,
+# name matching, cross-document consistency, image quality and the hidden-instruction detector.
+# Pure functions with no I/O, so the agent's check tools (SPEC-14) and the gate can share them.
+
+[project]
+name = "lanyard-checks"
+version = "0.1.0"
+description = "Lanyard code checks: MRZ, NIC, dates, formats, names, consistency, image quality, security"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "pydantic>=2.14.3,<3",
+    "rapidfuzz>=3.14.6,<4",
+]
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_checks"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"
