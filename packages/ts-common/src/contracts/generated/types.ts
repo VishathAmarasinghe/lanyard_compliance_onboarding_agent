@@ -191,6 +191,23 @@ export interface CandidateSummary {
   email?: string | null;
 }
 
+/**
+ * A case changed state or version. The workflow sends it with Postgres NOTIFY on
+ * `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
+ * Carries no personal data: the client refetches what it shows.
+ */
+export interface CaseChanged {
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  /** Null while in triage. */
+  client_id?: string | null;
+  state: CaseState;
+  version: number;
+  changed_at: string;
+}
+
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
 export interface CaseDetail {
   /** Human-readable case reference, for example 'TB-2026-0142'. */
@@ -246,6 +263,8 @@ export interface CaseListQuery {
   state?: CaseState | null;
   client_id?: string | null;
   priority?: Priority | null;
+  /** Only cases that need a person: Needs review, triage, overdue sign-off. */
+  attention?: boolean;
   cursor?: string | null;
   limit?: number;
 }

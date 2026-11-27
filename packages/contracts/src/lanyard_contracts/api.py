@@ -163,6 +163,10 @@ class CaseListQuery(ContractModel):
     state: CaseState | None = None
     client_id: ClientId | None = None
     priority: Priority | None = None
+    attention: bool = Field(
+        default=False,
+        description="Only cases that need a person: Needs review, triage, overdue sign-off.",
+    )
     cursor: Cursor | None = None
     limit: int = Field(default=50, ge=1, le=100)
 

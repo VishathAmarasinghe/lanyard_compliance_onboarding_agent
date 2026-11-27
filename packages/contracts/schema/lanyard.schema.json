@@ -830,6 +830,56 @@
       "title": "CandidateSummary",
       "type": "object"
     },
+    "CaseChanged": {
+      "additionalProperties": false,
+      "description": "A case changed state or version. The workflow sends it with Postgres NOTIFY on\n`lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).\nCarries no personal data: the client refetches what it shows.",
+      "properties": {
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null while in triage."
+        },
+        "state": {
+          "$ref": "#/$defs/CaseState"
+        },
+        "version": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "case_id",
+        "state",
+        "version",
+        "changed_at"
+      ],
+      "title": "CaseChanged",
+      "type": "object"
+    },
     "CaseDetail": {
       "additionalProperties": false,
       "description": "Everything the case page shows (architecture section 18, SPEC-17 R17-2).",
@@ -1178,6 +1228,11 @@
             }
           ],
           "default": null
+        },
+        "attention": {
+          "default": false,
+          "description": "Only cases that need a person: Needs review, triage, overdue sign-off.",
+          "type": "boolean"
         },
         "cursor": {
           "anyOf": [

@@ -414,6 +414,20 @@ export const ApprovalSummarySchema = z.strictObject({
   created_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.ApprovalSummary>;
 
+/**
+ * A case changed state or version. The workflow sends it with Postgres NOTIFY on
+ * `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
+ * Carries no personal data: the client refetches what it shows.
+ */
+export const CaseChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  state: CaseStateSchema,
+  version: z.number().int().gte(0),
+  changed_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.CaseChanged>;
+
 /** One entry of the case's append-only history. */
 export const CaseEventSchema = z.strictObject({
   seq: z.number().int().gte(1),
@@ -429,6 +443,7 @@ export const CaseListQuerySchema = z.strictObject({
   state: CaseStateSchema.nullable().default(null),
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
   priority: PrioritySchema.nullable().default(null),
+  attention: z.boolean().default(false),
   cursor: z.string().min(1).max(500).nullable().default(null),
   limit: z.number().int().gte(1).lte(100).default(50),
 }) satisfies z.ZodType<T.CaseListQuery>;

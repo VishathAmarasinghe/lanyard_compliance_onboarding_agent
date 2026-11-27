@@ -33,6 +33,7 @@ from lanyard_contracts.common import (
     RequirementId,
     ShortText,
     Slug,
+    TenantId,
 )
 from lanyard_contracts.documents import Evidence, Extraction, FieldStatus
 from lanyard_contracts.events import FailureReason, Recipient
@@ -231,6 +232,23 @@ class CaseDetail(CaseSummary):
     trace_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
 
 
+CASE_CHANGED_CHANNEL = "lanyard_case_changed"
+"""The Postgres NOTIFY channel the workflow announces case changes on (SPEC-09)."""
+
+
+class CaseChanged(ContractModel):
+    """A case changed state or version. The workflow sends it with Postgres NOTIFY on
+    `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
+    Carries no personal data: the client refetches what it shows."""
+
+    tenant_id: TenantId
+    case_id: CaseId
+    client_id: ClientId | None = Field(default=None, description="Null while in triage.")
+    state: CaseState
+    version: int = Field(ge=0)
+    changed_at: AwareDatetime
+
+
 # -------------------------------------------------------------------------------- case record
 
 
@@ -338,8 +356,10 @@ class CaseRecord(ContractModel):
 
 
 __all__ = [
+    "CASE_CHANGED_CHANNEL",
     "CandidateRecord",
     "CandidateSummary",
+    "CaseChanged",
     "CaseDetail",
     "CaseEvent",
     "CaseRecord",
