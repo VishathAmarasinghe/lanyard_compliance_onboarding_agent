@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 0 · Foundation | Not started | Full · Must (scope A4, A6, P1, P2) | `spec/03-database-schema` |
+| 0 · Foundation | Done | Full · Must (scope A4, A6, P1, P2) | `spec/03-database-schema` |
 
 ## Goal
 
@@ -33,9 +33,9 @@ SPEC-02.
 
 ## Acceptance
 
-- [ ] `make migrate` builds the schema from empty.
-- [ ] A query without a tenant set returns no rows (row-level security test).
-- [ ] Running `make seed` twice leaves one copy of everything.
+- [x] `make migrate` builds the schema from empty.
+- [x] A query without a tenant set returns no rows (row-level security test).
+- [x] Running `make seed` twice leaves one copy of everything.
 
 ## Commit plan
 
@@ -73,15 +73,15 @@ LangGraph creates its own checkpoint tables through the checkpointer's setup cal
 
 `cases` also gets `security_flag` (bool) and `rule_set_version` (the version the case started under, Arch §19).
 
-- [ ] Every table above exists after `make migrate`, with `tenant_id` and row-level security where it holds tenant data.
+- [x] Every table above exists after `make migrate`, with `tenant_id` and row-level security where it holds tenant data.
 
 **R03-2 · Coordinators see only their clients** (REVIEW G03, scope P1, P2). The API read views join `user_client_assignments`, and a session variable `app.user_id` (set with `SET LOCAL` next to `app.tenant_id`) limits `api_case_list`, `api_case_detail` and `api_approvals` to the user's clients. Admins and the compliance lead see every client. Lands in commit 5.
 
-- [ ] A view query as a coordinator assigned only to Lumio returns no Northbank or Orbit rows.
+- [x] A view query as a coordinator assigned only to Lumio returns no Northbank or Orbit rows.
 
 **R03-3 · Database roles per service** (Arch §7). Create one Postgres role per service (`lanyard_api`, `lanyard_workflow`, `lanyard_ingestion`) with grants that match §7: the API reads views and writes only users, sessions, uploads, inbound emails and its outbox rows. Lands in commit 5.
 
-- [ ] The API role cannot `UPDATE cases` (test).
+- [x] The API role cannot `UPDATE cases` (test).
 
 **R03-4 · A client is a folder of files** (REVIEW G16, scope A1, A4). The seed reads `config/clients/<client_id>/`:
 
@@ -94,7 +94,7 @@ config/clients/lumio/
 
 Policy documents live in `data/policies/<client_id>/` (Arch §26) and are ingested by SPEC-12; `settings.yaml` lists them. Country and agency layers live in `config/shared/rules.yaml` and `data/policies/shared/`. Each file is validated against the contracts before anything is written; an invalid file stops the seed with the file, field and rule named. The seed upserts by natural key, so re-running it is safe and a fourth client is a new folder plus `make seed` (SPEC-27, Could). Lands in commit 6.
 
-- [ ] A settings file with an unknown destination fails `make seed` with a message naming the file and field, and writes nothing.
+- [x] A settings file with an unknown destination fails `make seed` with a message naming the file and field, and writes nothing.
 
 **R03-5 · Seed content for the acts** (REVIEW G02, G20, scope A6). Commit 6 seeds:
 
@@ -106,11 +106,22 @@ Policy documents live in `data/policies/<client_id>/` (Arch §26) and are ingest
 - Identity numbers encrypted with the key from `.env`, plus the keyed hash for matching (Arch §16).
 - Candidate and client-contact email addresses come from `.env` (`DEMO_KASUN_EMAIL`, `DEMO_PRIYA_EMAIL`, `DEMO_ORBIT_CONTACT_EMAIL` and the rest), with `@example.test` defaults. For the real-inbox recording, set them to the test Gmail accounts you send from, so sender matching (SPEC-09) finds the placement.
 
-- [ ] After `make seed`, the demo placements (Kasun at Lumio, Priya at Northbank, the Orbit returning contractor's past placement) exist with start dates relative to today; `SCENARIO=twist` adds Kasun at Northbank.
+- [x] After `make seed`, the demo placements (Kasun at Lumio, Priya at Northbank, the Orbit returning contractor's past placement) exist with start dates relative to today; `SCENARIO=twist` adds Kasun at Northbank.
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | How do the views apply row-level security without giving the API access to the base tables? | The `api_*` views are owned by `lanyard_reader`, a role with no login and no `BYPASSRLS`. Its base-table reads go through the tenant policies, which read the caller's `app.tenant_id`. The API role is granted only the views, plus the tables it writes. Coordinator filtering is in `app.can_see_client()`, a `SECURITY DEFINER` function also owned by `lanyard_reader`. | Agent |
+| 2026-11-27 | Who sees a triage case, which has no client yet? | Everyone in the tenant, so any coordinator can pick its placement (PRD B6). | Agent |
+| 2026-11-27 | Can the migrations hold the service role passwords? | No. Migrations create the roles without passwords (fixed names `lanyard_api`, `lanyard_workflow`, `lanyard_ingestion`), and `make migrate` sets the passwords from `POSTGRES_*_PASSWORD`. It refuses to run if a `POSTGRES_*_USER` names a different role. | Agent |
+| 2026-11-27 | How are enum-like columns constrained? | Text columns with CHECK constraints whose values are written out in each migration, never imported, so a released migration never changes. `test_db_schema.py` fails if any CHECK drifts from its contract enum. | Agent |
+| 2026-11-27 | What are the keys of clients and cases? | Clients use the composite key `(tenant_id, id)` with the contract's client slug, and every reference uses both columns, so it can't cross tenants. A case's key is its reference (`TB-2026-0142`, the contract `CaseId`), allocated by `next_case_id()` per tenant and year. Other rows use UUIDv7 keys (Postgres 18). | Agent |
+| 2026-11-27 | Tables the architecture and R03-1 do not list | `client_settings_versions` (every saved settings version; cases record the one they used), `email_templates` (the client templates, so workers need no config folder), `client_contacts` (client senders, for matching an email such as Orbit's roster to its client), `case_counters`, and `mcp_tool_grants` (per-client MCP tools with the description hash pinned, architecture §19). | Agent |
+| 2026-11-27 | Natural keys for an idempotent seed | Candidates and placements carry the agency's own reference (`external_ref`, for example `PL-0001`), so a re-seed on another day updates the start dates instead of adding rows. Users are keyed on the lower-cased email. | Agent |
+| 2026-11-27 | What happens when a seeded rule set changes? | The seed fails, naming the file, unless the version is bumped. A rule set version is immutable because running cases keep the version they started under (architecture §19). Changed client settings get a new settings version automatically. | Agent |
+| 2026-11-27 | Grants the architecture doesn't spell out | The API may also insert into `audit_log` (logins are audited, §20) and write `mailbox_cursors` (R03-1). The ingestion worker inserts `knowledge_documents` rows. History in `case_events` and `audit_log` is append-only, enforced by a trigger. | Agent |
+| 2026-11-27 | How does the outbox relay (SPEC-04) read every tenant's rows under row-level security? | Not decided here. SPEC-04 can set each configured tenant in turn, or add a relay role. | Agent |
+| 2026-11-27 | Lumio's sheet backend values | `.env.example` says `SHEET_BACKEND=xlsx/google`, but the contract's `SheetBackend` is `xlsx/google_sheets`. Lumio's `settings.yaml` uses `google_sheets`; SPEC-15 should settle which one chooses the adapter. | Agent |
+| 2026-11-27 | Paths outside `packages/db/` | `config/` (the client folders and shared rules R03-4 requires), root `pyproject.toml` and `uv.lock` (workspace member; `testcontainers` and `types-pyyaml` for development), `Makefile` (`migrate`, `seed`, `test-integration`) and `.env.example` (`POSTGRES_HOST`, identity keys, demo passwords and addresses). Make targets read `.env.example` and then `.env`, so a `.env` copied before this spec still works. | Agent |
+| 2026-11-27 | Testcontainers on Docker Desktop | The Ryuk reaper is turned off in the test fixtures (it can't mount Docker Desktop's per-user socket and starts unreliably). The fixtures stop their own containers. | Agent |
