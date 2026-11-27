@@ -1,0 +1,46 @@
+# Workspace root: it holds shared tooling settings and is never built as a package.
+# Each Python package and service is a workspace member with its own pyproject.toml.
+# Add a member to `members` in the spec that creates it.
+
+[project]
+name = "lanyard-workspace"
+version = "0.0.0"
+description = "Lanyard monorepo workspace root (not a package)"
+requires-python = ">=3.12,<3.13"
+
+[tool.uv]
+package = false
+required-version = ">=0.10"
+
+[tool.uv.workspace]
+members = []
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["packages/ts-common", "apps"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers"
+markers = [
+  "integration: needs real infrastructure (Testcontainers or make up)",
+]
