@@ -1,0 +1,125 @@
+# Model roles, pinned snapshots, prices, retries, rate limits and the circuit breaker
+# (architecture section 13, SPEC-10, ADR-0032). Loaded by `py_common.llm.load_models_config`.
+#
+# - Every role has an OpenAI primary and an Anthropic fallback. Swapping the order after the
+#   SPEC-23 bake-off is a change to this file only.
+# - Models are pinned. A "latest" alias never loads. An OpenAI ID must carry a date suffix
+#   (gpt-x-YYYY-MM-DD) or be listed under `pinned_undated` with the page that shows OpenAI
+#   publishes it as its own snapshot (decided 2026-11-27, SPEC-10 decisions log).
+# - Anthropic IDs (claude-opus-5-5 and so on) are complete pinned versions as written.
+# - Prices are USD per 1M tokens. Anthropic cache writes cost 1.25x input; cache reads 0.1x.
+# - `accepts_temperature: false`: the API rejects `temperature` (and `top_p`, `top_k`), so the
+#   factory never sends it. Determinism comes from structured outputs and low effort.
+
+version: 1
+
+pinned_undated:
+  # OpenAI's model pages list each of these bare IDs as the model's only snapshot; there is no
+  # dated variant to pin. Re-check when OpenAI publishes dated snapshots.
+  - id: gpt-6.1-sol
+    source: https://developers.openai.com/api/docs/models/gpt-6.1-sol
+    checked: 2026-11-27
+  - id: gpt-6.1-terra
+    source: https://developers.openai.com/api/docs/models/gpt-6.1-terra
+    checked: 2026-11-27
+  - id: gpt-6-luna
+    source: https://developers.openai.com/api/docs/models/gpt-6-luna
+    checked: 2026-11-27
+
+models:
+  # OpenAI prices from developers.openai.com/api/docs/pricing (Standard tier, short context).
+  # Terra and Luna checked 2026-11-27; Sol checked 2026-10-30. Effort values were probed
+  # against the API on 2026-10-31.
+  gpt-6.1-sol:
+    provider: openai
+    price: { input: "2.00", cached_input: "0.10", output: "10.00" }
+    accepts_temperature: false
+    vision: true
+    efforts: [low, medium, high, xhigh, max]
+  gpt-6.1-terra:
+    provider: openai
+    price: { input: "1.00", cached_input: "0.05", output: "5.00" }
+    accepts_temperature: false
+    vision: true
+    efforts: [none, low, medium, high, xhigh, max]
+  gpt-6-luna:
+    provider: openai
+    price: { input: "0.10", cached_input: "0.01", output: "0.50" }
+    accepts_temperature: false
+    vision: true
+    efforts: [none, low, medium, high, xhigh, max]
+  # Anthropic prices from the Anthropic models table (cached 2026-11-03, confirmed 2026-11-27).
+  # Claude Haiku 5.5's price holds for prompts up to 100K tokens ($0.50 / $2.50 beyond); its
+  # cache-read price is not published in that table and is taken as 0.1x input.
+  claude-opus-5-5:
+    provider: anthropic
+    price: { input: "4.00", cached_input: "0.20", cache_write: "5.00", output: "20.00" }
+    accepts_temperature: false
+    vision: true
+    efforts: [low, medium, high, xhigh, max]
+  claude-sonnet-5-5:
+    provider: anthropic
+    price: { input: "2.00", cached_input: "0.10", cache_write: "2.50", output: "10.00" }
+    accepts_temperature: false
+    vision: true
+    efforts: [low, medium, high, xhigh, max]
+  claude-haiku-5-5:
+    provider: anthropic
+    price: { input: "0.10", cached_input: "0.01", cache_write: "0.125", output: "0.50" }
+    accepts_temperature: false
+    vision: true
+    efforts: [low, medium, high, xhigh, max]
+
+roles:
+  # The agent: judgement quality matters most.
+  agent:
+    primary: { model: gpt-6.1-sol, effort: medium, max_tokens: 16000, timeout_s: 180 }
+    fallback:
+      { model: claude-opus-5-5, effort: medium, max_tokens: 16000, timeout_s: 300, streaming: true }
+    retry: { max_retries: 2, initial_delay_s: 1.0, backoff_factor: 2.0, max_delay_s: 20.0 }
+  # read_document: photos and scans; runs in parallel, so cost matters.
+  reader:
+    primary: { model: gpt-6.1-terra, effort: low, max_tokens: 8000, timeout_s: 120 }
+    fallback:
+      { model: claude-sonnet-5-5, effort: low, max_tokens: 8000, timeout_s: 180, streaming: true }
+    retry: { max_retries: 2, initial_delay_s: 1.0, backoff_factor: 2.0, max_delay_s: 20.0 }
+  # Email triage, drafting, chunk headers.
+  utility:
+    primary: { model: gpt-6-luna, effort: low, max_tokens: 4000, timeout_s: 60 }
+    fallback: { model: claude-haiku-5-5, effort: low, max_tokens: 4000, timeout_s: 90 }
+    retry: { max_retries: 2, initial_delay_s: 0.5, backoff_factor: 2.0, max_delay_s: 10.0 }
+
+# Evaluation only: the judge always comes from the provider not under test, so no model grades
+# its own family. A judge never falls back: falling back would grade the family under test.
+judge:
+  when_openai_under_test:
+    { model: claude-opus-5-5, effort: medium, max_tokens: 4000, timeout_s: 300 }
+  when_anthropic_under_test:
+    { model: gpt-6.1-sol, effort: medium, max_tokens: 4000, timeout_s: 180 }
+
+# One vector space for index and queries. No fallback: vectors from different models cannot be
+# compared, so an outage means BM25-only retrieval (SPEC-13), never a second model.
+embeddings:
+  provider: openai
+  model: text-embedding-3-large
+  dimensions: 3072
+  price: { input: "0.13" }
+  batch_size: 64
+  timeout_s: 60
+  max_retries: 2
+
+# Shared token buckets in Valkey, one per provider and model, so adding workers never breaks a
+# provider limit (architecture section 22). Set these at or below the account's tier limits.
+# `urgent_reserve` is the share of each bucket only the urgent lane may spend.
+rate_limits:
+  default:
+    { tokens_per_minute: 200000, requests_per_minute: 500, urgent_reserve: 0.2, max_wait_s: 30 }
+  per_model:
+    gpt-6.1-sol: { tokens_per_minute: 400000, requests_per_minute: 500 }
+    gpt-6.1-terra: { tokens_per_minute: 400000, requests_per_minute: 1000 }
+    gpt-6-luna: { tokens_per_minute: 1000000, requests_per_minute: 2000 }
+    text-embedding-3-large: { tokens_per_minute: 1000000, requests_per_minute: 1000 }
+
+# When a primary's infrastructure failures over a window pass the threshold, calls go straight
+# to the fallback for the cool-down, and every such run is degraded (REVIEW G31).
+circuit_breaker: { window_s: 60, min_calls: 5, failure_rate: 0.5, cooldown_s: 120 }

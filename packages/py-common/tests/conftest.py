@@ -164,3 +164,23 @@ def s3_server() -> Iterator[S3Server]:
 
         wait_until(ready, what="SeaweedFS")
         yield S3Server(endpoint)
+
+
+# -------------------------------------------------------------------------------- valkey
+
+
+@pytest.fixture(scope="session")
+def valkey_server() -> Iterator[tuple[str, int]]:
+    """A throwaway Valkey (same image as the stack), default user, no persistence."""
+    from testcontainers.core.container import DockerContainer
+    from valkey import Valkey
+
+    container = (
+        DockerContainer(compose_image("valkey"))
+        .with_command("valkey-server --save '' --appendonly no")
+        .with_exposed_ports(6379)
+    )
+    with container:
+        host, port = container.get_container_host_ip(), exposed_port(container, 6379)
+        wait_until(lambda: Valkey(host=host, port=port).ping(), what="Valkey")
+        yield host, port
