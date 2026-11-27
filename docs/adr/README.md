@@ -1,0 +1,41 @@
+# Architecture decision records
+
+One file per decision, in the format of [`0000-template.md`](0000-template.md). A changed decision gets a new record that supersedes the old one; old records are never edited except to mark them superseded.
+
+ADR-001 to ADR-030 are the decisions in `docs/architecture.md` §27. Their one-line summaries are below; the full records are written in SPEC-27. ADR-031 onwards are decisions made after the architecture was written.
+
+| ADR | Decision | Rejected | Status | Record |
+| --- | --- | --- | --- | --- |
+| 001 | An agent inside a durable workflow | A pure workflow; a free-running agent | Accepted | SPEC-27 |
+| 002 | Orchestration in code with LangGraph | A visual builder such as n8n | Accepted | SPEC-27 |
+| 003 | Four process types split by trust and resource profile | A modular monolith; many microservices | Accepted | SPEC-27 |
+| 004 | TypeScript for the API and web app, Python for workers | One language everywhere | Accepted | SPEC-27 |
+| 005 | Scan first: quarantine, scan, clean, fail closed | Scanning as an agent tool | Accepted | SPEC-27 |
+| 006 | RabbitMQ | Dramatiq, Redis streams, Kafka | Accepted | SPEC-27 |
+| 007 | Separate lanes instead of message priority | Priority flags | Accepted | SPEC-27 |
+| 008 | Transactional outbox and inbox | Publishing after commit | Accepted | SPEC-27 |
+| 009 | Postgres as system of record with the LangGraph checkpointer | A separate workflow engine (Temporal) | Accepted | SPEC-27 |
+| 010 | Qdrant with one collection per client | pgvector; JWT payload filters | Accepted | SPEC-27 |
+| 011 | Hybrid retrieval, RRF, cross-encoder reranking, score threshold | Dense only | Accepted | SPEC-27 |
+| 012 | Contextual chunk headers | Plain chunks | Accepted | SPEC-27 |
+| 013 | OpenAI `text-embedding-3-large`; local `bge-reranker-v2-m3` | Local BGE-M3; a hosted reranker | Accepted | SPEC-27 |
+| 014 | Hosted LLMs from two providers, pinned snapshots | Self-hosted open-weight models | Accepted; providers named in ADR-032 | SPEC-27 |
+| 015 | LangChain middleware for retry and fallback; no model gateway | A LiteLLM proxy | Accepted | SPEC-27 |
+| 016 | Degraded mode: any fallback removes automatic Ready | Treating fallback output as equal | Accepted | SPEC-27 |
+| 017 | A policy gate in code; the agent only proposes | The agent decides the route | Accepted | SPEC-27 |
+| 018 | Actions run by the workflow through the outbox | Write tools in the agent | Accepted | SPEC-27 |
+| 019 | Confidence computed from checks | The model's own confidence | Accepted | SPEC-27 |
+| 020 | Prompts versioned in Langfuse, promoted only by CI, guarded by a watchdog | Prompts only in git; free label edits | Accepted | SPEC-27 |
+| 021 | Self-hosted Langfuse | LangSmith; Phoenix | Accepted | SPEC-27 |
+| 022 | OpenTelemetry GenAI conventions, version pinned | Vendor SDKs only | Accepted | SPEC-27 |
+| 023 | SeaweedFS for object storage | MinIO | Accepted | SPEC-27 |
+| 024 | Valkey for cache and rate limits | Redis | Accepted | SPEC-27 |
+| 025 | Two VMs on Docker Compose, k3s and KEDA later | Kubernetes now | Accepted | SPEC-27 |
+| 026 | Evaluation dataset in git, run as local data | Langfuse-hosted datasets only | Accepted | SPEC-27 |
+| 027 | SHA-pinned actions and hash-locked dependencies | Tags and version ranges | Accepted | SPEC-27 |
+| 028 | Simple login with Argon2id and sessions | An external identity provider | Accepted | SPEC-27 |
+| 029 | Server-Sent Events for live updates | WebSockets | Accepted | SPEC-27 |
+| 030 | Synthetic, watermarked data only | Real sample documents | Accepted | SPEC-27 |
+| 031 | Gmail API with Pub/Sub notifications for intake; Gmail API for sending | A parse-webhook email provider | Accepted | [0031](0031-gmail-for-email-intake-and-sending.md) |
+| 032 | OpenAI primary for every model role, Anthropic as the fallback | One provider; Anthropic primary | Accepted | [0032](0032-openai-primary-anthropic-fallback.md) |
+| 033 | Google Sheets for Lumio's spreadsheet, XLSX for tests | A local file only | Accepted | [0033](0033-google-sheets-for-lumio.md) |
