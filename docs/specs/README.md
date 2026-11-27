@@ -22,7 +22,7 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-01](phase-0-foundation/SPEC-01-contracts.md) | Contracts | 0 | 00 | You | Done |
 | [SPEC-02](phase-0-foundation/SPEC-02-local-infrastructure.md) | Local infrastructure | 0 | 00 | Platform | Done |
 | [SPEC-03](phase-0-foundation/SPEC-03-database-schema.md) | Database schema | 0 | 02 | Python | Done |
-| [SPEC-04](phase-0-foundation/SPEC-04-python-platform.md) | Python platform | 0 | 01, 03 | Python | Not started |
+| [SPEC-04](phase-0-foundation/SPEC-04-python-platform.md) | Python platform | 0 | 01, 03 | Python | Done |
 | **Gate A** | `make up` and `make check` pass; exactly-once messaging | | | | `v0.1.0` |
 | [SPEC-05](phase-1-intake-and-scan/SPEC-05-api-skeleton.md) | API service skeleton | 1 | 01, 03 | TypeScript | Not started |
 | [SPEC-06](phase-1-intake-and-scan/SPEC-06-email-intake.md) | Email intake and upload | 1 | 05 | TypeScript | Not started |
