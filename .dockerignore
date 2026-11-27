@@ -1,0 +1,20 @@
+# Keep the Docker build context small and free of local state. Each Dockerfile copies only the
+# workspace files it needs; this list stops the rest from being sent to the daemon at all.
+.git
+.venv
+**/node_modules
+**/.turbo
+**/.next
+**/__pycache__
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+.env
+.env.*
+!.env.example
+coverage
+dist
+build
+exports
+eval/reports
+data/samples

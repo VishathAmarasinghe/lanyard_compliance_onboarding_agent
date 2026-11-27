@@ -4,4 +4,40 @@
 # web app (SPEC-08), workflow lanes (SPEC-09), action runner (SPEC-15) and the rest.
 # Networks and volumes come from infra.yml, which `make up` loads first.
 
-services: {}
+services:
+  # Publishes outbox rows from the API and the workflow to RabbitMQ (SPEC-04 R04-3). It waits and
+  # retries until the broker users (rabbitmq-init) and the schema (make migrate) exist.
+  outbox-relay:
+    build:
+      context: ../..
+      dockerfile: packages/py-common/Dockerfile
+    image: lanyard/outbox-relay:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: outbox-relay
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_WORKFLOW_USER: ${POSTGRES_WORKFLOW_USER}
+      POSTGRES_WORKFLOW_PASSWORD: ${POSTGRES_WORKFLOW_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_RELAY_PASSWORD: ${RABBITMQ_RELAY_PASSWORD}
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
