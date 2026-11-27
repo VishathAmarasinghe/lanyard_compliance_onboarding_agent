@@ -1,0 +1,249 @@
+"""Row-level security, coordinator visibility and per-service grants (R03-2, R03-3; Docker)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from datetime import date
+
+import pytest
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
+
+pytestmark = pytest.mark.integration
+
+TENANT = "talentbridge"
+
+
+def _as(connection: Connection, tenant: str | None = TENANT, user: str | None = None) -> None:
+    """Set the transaction's tenant and user, as every service does with SET LOCAL."""
+    if tenant is not None:
+        connection.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant})
+    if user is not None:
+        connection.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": user})
+
+
+@pytest.fixture
+def world(connect: Callable[..., Engine]) -> Iterator[dict[str, str]]:
+    """Two tenants; TalentBridge with Lumio, Orbit and Northbank, one case each, and users."""
+    users: dict[str, str] = {}
+    with connect().begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO tenants VALUES ('talentbridge', 'TalentBridge', 'TB'), "
+                "('rival', 'Rival Staffing', 'RS')"
+            )
+        )
+        for tenant, client, country in (
+            (TENANT, "lumio", "LK"),
+            (TENANT, "orbit", "LK"),
+            (TENANT, "northbank", "GB"),
+            ("rival", "acme", "GB"),
+        ):
+            db.execute(
+                text(
+                    "INSERT INTO clients (tenant_id, id, name, country, auto_approval, "
+                    "automation_enabled, settings, settings_version) "
+                    "VALUES (:t, :c, :c, :country, false, true, '{}', 1)"
+                ),
+                {"t": tenant, "c": client, "country": country},
+            )
+        for number, (tenant, client) in enumerate(
+            ((TENANT, "lumio"), (TENANT, "orbit"), (TENANT, "northbank"), ("rival", "acme")),
+            start=1,
+        ):
+            prefix = "TB" if tenant == TENANT else "RS"
+            db.execute(
+                text(
+                    "INSERT INTO cases (id, tenant_id, client_id, start_date) "
+                    "VALUES (:id, :t, :c, :start)"
+                ),
+                {
+                    "id": f"{prefix}-2026-000{number}",
+                    "t": tenant,
+                    "c": client,
+                    "start": date(2026, 12, number),
+                },
+            )
+        db.execute(
+            text(
+                "INSERT INTO cases (id, tenant_id, triage) "
+                "VALUES ('TB-2026-0009', 'talentbridge', true)"
+            )
+        )
+        db.execute(
+            text(
+                "INSERT INTO approvals (tenant_id, case_id, action_type, payload, idempotency_key) "
+                "VALUES ('talentbridge', 'TB-2026-0003', 'save_record', '{}', 'k-northbank')"
+            )
+        )
+        for name, role, clients in (
+            ("lumio_coordinator", "coordinator", ["lumio"]),
+            ("dilini", "coordinator", ["lumio", "orbit"]),
+            ("lead", "compliance_lead", []),
+            ("admin", "admin", []),
+        ):
+            user_id = db.execute(
+                text(
+                    "INSERT INTO users (tenant_id, email, display_name, role, password_hash) "
+                    "VALUES (:t, :e, :n, :r, '$argon2id$v=19$m=65536,t=3,p=4$test') RETURNING id"
+                ),
+                {"t": TENANT, "e": f"{name}@example.test", "n": name, "r": role},
+            ).scalar_one()
+            users[name] = str(user_id)
+            for client in clients:
+                db.execute(
+                    text(
+                        "INSERT INTO user_client_assignments (tenant_id, user_id, client_id) "
+                        "VALUES (:t, :u, :c)"
+                    ),
+                    {"t": TENANT, "u": user_id, "c": client},
+                )
+    yield users
+
+
+@pytest.mark.parametrize("role", ["lanyard_api", "lanyard_workflow", "lanyard_ingestion"])
+def test_a_query_without_a_tenant_returns_no_rows(
+    connect: Callable[..., Engine], world: dict[str, str], role: str
+) -> None:
+    readable = {
+        "lanyard_api": "users",
+        "lanyard_workflow": "cases",
+        "lanyard_ingestion": "clients",
+    }[role]
+    with connect(role).begin() as db:
+        assert db.execute(text(f"SELECT count(*) FROM {readable}")).scalar() == 0  # noqa: S608
+        _as(db)
+        assert db.execute(text(f"SELECT count(*) FROM {readable}")).scalar_one() > 0  # noqa: S608
+
+
+def test_a_tenant_never_sees_another_tenants_rows(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    with connect("lanyard_workflow").begin() as db:
+        _as(db, "rival")
+        assert db.execute(text("SELECT id FROM cases")).scalars().all() == ["RS-2026-0004"]
+        _as(db, TENANT)
+        ids = set(db.execute(text("SELECT id FROM cases")).scalars())
+        assert "RS-2026-0004" not in ids and len(ids) == 4
+
+
+def test_a_service_cannot_write_rows_for_another_tenant(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    with (
+        pytest.raises(DBAPIError, match="row-level security"),
+        connect("lanyard_workflow").begin() as db,
+    ):
+        _as(db, TENANT)
+        db.execute(
+            text("INSERT INTO cases (id, tenant_id, triage) VALUES ('RS-2026-0099', 'rival', true)")
+        )
+
+
+def _case_list(connect: Callable[..., Engine], user: str | None) -> set[str]:
+    with connect("lanyard_api").begin() as db:
+        _as(db, TENANT, user)
+        return set(db.execute(text("SELECT case_id FROM api_case_list")).scalars())
+
+
+def test_a_coordinator_sees_only_assigned_clients(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    lumio_only = _case_list(connect, world["lumio_coordinator"])
+    assert lumio_only == {"TB-2026-0001", "TB-2026-0009"}  # Lumio, plus the triage case
+    with connect("lanyard_api").begin() as db:
+        _as(db, TENANT, world["lumio_coordinator"])
+        for view in ("api_case_detail", "api_approvals", "api_clients"):
+            clients = set(db.execute(text(f"SELECT client_id FROM {view}")).scalars())  # noqa: S608
+            assert not clients & {"orbit", "northbank"}, view
+    assert _case_list(connect, world["dilini"]) == {"TB-2026-0001", "TB-2026-0002", "TB-2026-0009"}
+
+
+@pytest.mark.parametrize("user", ["lead", "admin"])
+def test_the_compliance_lead_and_admins_see_every_client(
+    connect: Callable[..., Engine], world: dict[str, str], user: str
+) -> None:
+    assert _case_list(connect, world[user]) == {
+        "TB-2026-0001",
+        "TB-2026-0002",
+        "TB-2026-0003",
+        "TB-2026-0009",
+    }
+
+
+def test_no_user_means_no_cases(connect: Callable[..., Engine], world: dict[str, str]) -> None:
+    assert _case_list(connect, None) == set()
+
+
+def test_users_view_lists_each_users_clients(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    with connect("lanyard_api").begin() as db:
+        _as(db, TENANT)
+        result = db.execute(text("SELECT display_name, client_ids FROM api_users")).all()
+        rows: dict[str, list[str]] = {name: clients for name, clients in result}
+    assert rows["dilini"] == ["lumio", "orbit"]
+    assert rows["admin"] == ["lumio", "northbank", "orbit"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE cases SET state = 'ready'",
+        "SELECT * FROM cases",
+        "SELECT * FROM decisions",
+        "INSERT INTO case_events (tenant_id, case_id, seq, type, actor) "
+        "VALUES ('talentbridge', 'TB-2026-0001', 1, 'x', 'api')",
+    ],
+)
+def test_the_api_role_reads_views_and_cannot_touch_case_tables(
+    connect: Callable[..., Engine], world: dict[str, str], statement: str
+) -> None:
+    with pytest.raises(DBAPIError, match="permission denied"), connect("lanyard_api").begin() as db:
+        _as(db)
+        db.execute(text(statement))
+
+
+def test_the_api_may_write_only_api_outbox_rows(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    insert = text(
+        "INSERT INTO outbox (tenant_id, producer, message_id, event_type, routing_key, "
+        "idempotency_key, envelope) VALUES ('talentbridge', :producer, gen_random_uuid(), "
+        "'scan.requested', 'scan.requested', :key, '{}')"
+    )
+    with connect("lanyard_api").begin() as db:
+        _as(db)
+        db.execute(insert, {"producer": "api", "key": "k-api"})
+    with (
+        pytest.raises(DBAPIError, match="row-level security"),
+        connect("lanyard_api").begin() as db,
+    ):
+        _as(db)
+        db.execute(insert, {"producer": "workflow", "key": "k-workflow"})
+
+
+@pytest.mark.parametrize("table", ["cases", "candidates", "decisions"])
+def test_the_ingestion_role_never_touches_cases(
+    connect: Callable[..., Engine], world: dict[str, str], table: str
+) -> None:
+    with (
+        pytest.raises(DBAPIError, match="permission denied"),
+        connect("lanyard_ingestion").begin() as db,
+    ):
+        _as(db)
+        db.execute(text(f"SELECT 1 FROM {table}"))  # noqa: S608
+
+
+def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., Engine]) -> None:
+    with connect().connect() as db:
+        rows = db.execute(
+            text(
+                "SELECT rolname, rolbypassrls, rolsuper, rolcanlogin FROM pg_roles "
+                "WHERE rolname LIKE 'lanyard\\_%' AND rolname <> 'lanyard_admin'"
+            )
+        ).all()
+    roles = {name: (bypass, superuser, login) for name, bypass, superuser, login in rows}
+    assert set(roles) == {"lanyard_api", "lanyard_workflow", "lanyard_ingestion", "lanyard_reader"}
+    assert all(not bypass and not superuser for bypass, superuser, _ in roles.values())
+    assert roles["lanyard_reader"][2] is False  # the view owner cannot log in
