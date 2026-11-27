@@ -11,6 +11,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "lanyard-contracts",
     "lanyard-db",
+    "lanyard-py-common",
 ]
 
 [tool.uv]
@@ -21,14 +22,17 @@ required-version = ">=0.10"
 members = [
     "packages/contracts",
     "packages/db",
+    "packages/py-common",
 ]
 
 [tool.uv.sources]
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
+lanyard-py-common = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "boto3-stubs[s3]>=1.44.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
