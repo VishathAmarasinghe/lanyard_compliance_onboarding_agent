@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 0 · Foundation | In progress | Simple · Must (scope P6) | `spec/00-repo-bootstrap` |
+| 0 · Foundation | Done | Simple · Must (scope P6) | `spec/00-repo-bootstrap` |
 
 ## Goal
 
@@ -35,9 +35,9 @@ Repository root, `docs/`, `.claude/`, empty top-level folders.
 
 ## Acceptance
 
-- [ ] `make check` passes on the empty workspace.
-- [ ] `pre-commit run --all-files` passes.
-- [ ] An agent session refuses `git commit` because of the deny list.
+- [x] `make check` passes on the empty workspace.
+- [x] `pre-commit run --all-files` passes.
+- [x] An agent session refuses `git commit` because of the deny list.
 
 ## Commit plan
 
@@ -68,15 +68,15 @@ Keep `CLAUDE.md` short: rules, commands, where things live. Long design text bel
 | `eval/retrieval/` | SPEC-13 |
 | `deploy/compose/` (folder only; SPEC-02 R02-2 creates `app.yml`) | Every service spec (RULES rule 11) |
 
-- [ ] Every folder above exists after commit 1.
+- [x] Every folder above exists after commit 1.
 
 **R00-2 · Make targets added by later specs.** Add placeholder targets that print "added in SPEC-NN" so `make help` shows the whole surface from day one: `gen-check` (01), `send-email` (06), `export-graphs` (09), `ingest-demo` (12), `retention-run` (18), `eval-smoke` (23), `demo-reset`, `demo-act1`, `demo-twist`, `demo-act2`, `demo-act2-reply`, `demo-act3`, `demo-bad-day`, `demo-poya` (27). Lands in commit 3.
 
-- [ ] `make help` lists every target with a one-line description.
+- [x] `make help` lists every target with a one-line description.
 
 **R00-3 · Product documents and the split specs.** `docs/` already holds `architecture.md`, `product/prd.md`, `product/build-scope.md`, `product/brief.md`, `specs/lanyard-specs.md` and the split spec files (README, RULES, GATES, REVIEW, `_template.md`, one file per spec). Commit 4 stages `docs/architecture.md`, `docs/product/`, `docs/specs/lanyard-specs.md` and `docs/adr/`; a separate commit `docs(specs): split specs into one file per spec` stages the rest of `docs/specs/`. The copies at the repository root (`Lanyard — *.md`, `task_instructions.md`) are removed in commit 4 so there is one copy of each document.
 
-- [ ] No document exists twice in the repository.
+- [x] No document exists twice in the repository.
 
 **R00-4 · `CLAUDE.md` content.** Include RULES rules 1 to 14, the document precedence table, the `make` targets, and a pointer to `docs/specs/README.md` for the build order. Lands in commit 5.
 
@@ -88,7 +88,7 @@ Keep `CLAUDE.md` short: rules, commands, where things live. Long design text bel
 | 032 | OpenAI primary for every model role, Anthropic as the fallback; judge from the provider not under test | One provider; Anthropic primary | Two independent providers for fallback (Arch §13); OpenAI embeddings already chosen; confirmed by the SPEC-23 bake-off |
 | 033 | Google Sheets for Lumio's spreadsheet, with an XLSX backend for tests | A local file only | The scope asks for a real spreadsheet; same Google project as Gmail |
 
-- [ ] `docs/adr/` holds ADR-031 to ADR-033 and the index lists them.
+- [x] `docs/adr/` holds ADR-031 to ADR-033 and the index lists them.
 
 ## Decisions log
 

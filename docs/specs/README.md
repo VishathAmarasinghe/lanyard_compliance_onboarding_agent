@@ -18,7 +18,7 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 
 | Spec | Name | Phase | Depends on | Stream | Status |
 | --- | --- | --- | --- | --- | --- |
-| [SPEC-00](phase-0-foundation/SPEC-00-repo-bootstrap.md) | Repository bootstrap | 0 | — | You | In progress |
+| [SPEC-00](phase-0-foundation/SPEC-00-repo-bootstrap.md) | Repository bootstrap | 0 | — | You | Done |
 | [SPEC-01](phase-0-foundation/SPEC-01-contracts.md) | Contracts | 0 | 00 | You | Not started |
 | [SPEC-02](phase-0-foundation/SPEC-02-local-infrastructure.md) | Local infrastructure | 0 | 00 | Platform | Not started |
 | [SPEC-03](phase-0-foundation/SPEC-03-database-schema.md) | Database schema | 0 | 02 | Python | Not started |
