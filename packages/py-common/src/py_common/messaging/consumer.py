@@ -14,10 +14,15 @@ For each delivery:
 
 A handler raises `StaleMessage` to drop an out-of-date event (for example one whose
 `expected_case_version` has passed): it is recorded as handled and changes nothing else.
+
+`StatelessConsumer` settles messages the same way for a worker with no database (the scan
+worker, architecture section 7). Without an inbox, its handler's effects must be idempotent on
+their own: deterministic object keys and message IDs, so a redelivery repeats the same writes.
 """
 
 from __future__ import annotations
 
+import abc
 import enum
 import logging
 from collections.abc import Awaitable, Callable
@@ -62,6 +67,7 @@ class Outcome(enum.StrEnum):
     STALE = "stale"
     RETRIED = "retried"
     DEAD_LETTERED = "dead_lettered"
+    DEFERRED = "deferred"
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,18 @@ class MessageContext:
 Handler = Callable[[MessageContext], Awaitable[None]]
 
 
+@dataclass(frozen=True)
+class StatelessContext:
+    """What a handler without a database gets: the envelope and the delivery attempt."""
+
+    envelope: AnyEnvelope
+    attempt: int
+    queue: str
+
+
+StatelessHandler = Callable[[StatelessContext], Awaitable[None]]
+
+
 def attempt_of(headers: object) -> int:
     """How many times the message was retried already (0 on first delivery)."""
     if isinstance(headers, dict):
@@ -95,27 +113,27 @@ def _reason(error: BaseException) -> str:
     return mask(f"{type(error).__name__}: {error}")[:500]
 
 
-class Consumer:
-    """Consumes one queue with exactly-once effects through the inbox table."""
+class BaseConsumer(abc.ABC):
+    """Consumes one queue: parse, handle, then acknowledge, retry or dead-letter."""
 
     def __init__(
         self,
         *,
         name: str,
         queue: str,
-        handler: Handler,
-        db: Database,
         channel: AbstractChannel,
         retry_limit: int = RETRY_LIMIT,
     ) -> None:
         self.name = name
         self.queue_name = queue
-        self._handler = handler
-        self._db = db
         self._channel = channel
         self._retry_limit = retry_limit
         self._queue: AbstractQueue | None = None
         self._tag: str | None = None
+
+    @abc.abstractmethod
+    async def _handle(self, envelope: AnyEnvelope, attempt: int) -> Outcome:
+        """Apply the message's effects; raise to retry or dead-letter it."""
 
     async def start(self, *, prefetch: int = 1) -> None:
         """Start consuming. The queue must exist; services never declare topology."""
@@ -166,29 +184,6 @@ class Consumer:
             log.info("message %s", outcome.value)
             return outcome
 
-    async def _handle(self, envelope: AnyEnvelope, attempt: int) -> Outcome:
-        async with self._db.transaction(envelope.tenant_id) as connection:
-            recorded = await connection.execute(
-                _RECORD_INBOX,
-                {
-                    "tenant": envelope.tenant_id,
-                    "consumer": self.name,
-                    "message": envelope.message_id,
-                },
-            )
-            if recorded.first() is None:
-                return Outcome.DUPLICATE
-            context = MessageContext(envelope, connection, attempt, self.queue_name)
-            # A savepoint, so a handler that writes and then finds the event stale leaves
-            # nothing behind except the inbox row.
-            try:
-                async with connection.begin_nested():
-                    await self._handler(context)
-            except StaleMessage as stale:
-                log.info("message dropped as stale: %s", stale)
-                return Outcome.STALE
-            return Outcome.HANDLED
-
     async def _fail(
         self, message: AbstractIncomingMessage, error: Exception, attempt: int
     ) -> Outcome:
@@ -235,6 +230,16 @@ class Consumer:
         await message.ack()
         log.error("message dead-lettered after %d retries", attempt, exc_info=error)
 
+    async def defer(self, message: AbstractIncomingMessage) -> Outcome:
+        """Not now: send the message round the first delay queue without counting a failure
+        (back-pressure, for example a per-client concurrency cap), then acknowledge it."""
+        headers: HeadersType = dict(message.headers or {})
+        await self._channel.default_exchange.publish(
+            self._copy(message, headers), routing_key=retry_queue(self.queue_name, 1)
+        )
+        await message.ack()
+        return Outcome.DEFERRED
+
     @staticmethod
     def _copy(message: AbstractIncomingMessage, headers: HeadersType) -> Message:
         return Message(
@@ -250,3 +255,68 @@ class Consumer:
 
     def _where(self) -> dict[str, str]:
         return {"consumer": self.name, "queue": self.queue_name}
+
+
+class Consumer(BaseConsumer):
+    """Consumes one queue with exactly-once effects through the inbox table."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        queue: str,
+        handler: Handler,
+        db: Database,
+        channel: AbstractChannel,
+        retry_limit: int = RETRY_LIMIT,
+    ) -> None:
+        super().__init__(name=name, queue=queue, channel=channel, retry_limit=retry_limit)
+        self._handler = handler
+        self._db = db
+
+    async def _handle(self, envelope: AnyEnvelope, attempt: int) -> Outcome:
+        async with self._db.transaction(envelope.tenant_id) as connection:
+            recorded = await connection.execute(
+                _RECORD_INBOX,
+                {
+                    "tenant": envelope.tenant_id,
+                    "consumer": self.name,
+                    "message": envelope.message_id,
+                },
+            )
+            if recorded.first() is None:
+                return Outcome.DUPLICATE
+            context = MessageContext(envelope, connection, attempt, self.queue_name)
+            # A savepoint, so a handler that writes and then finds the event stale leaves
+            # nothing behind except the inbox row.
+            try:
+                async with connection.begin_nested():
+                    await self._handler(context)
+            except StaleMessage as stale:
+                log.info("message dropped as stale: %s", stale)
+                return Outcome.STALE
+            return Outcome.HANDLED
+
+
+class StatelessConsumer(BaseConsumer):
+    """Consumes one queue for a worker with no database; effects must be idempotent."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        queue: str,
+        handler: StatelessHandler,
+        channel: AbstractChannel,
+        retry_limit: int = RETRY_LIMIT,
+    ) -> None:
+        super().__init__(name=name, queue=queue, channel=channel, retry_limit=retry_limit)
+        self._handler = handler
+
+    async def _handle(self, envelope: AnyEnvelope, attempt: int) -> Outcome:
+        try:
+            await self._handler(StatelessContext(envelope, attempt, self.queue_name))
+        except StaleMessage as stale:
+            log.info("message dropped as stale: %s", stale)
+            return Outcome.STALE
+        return Outcome.HANDLED
