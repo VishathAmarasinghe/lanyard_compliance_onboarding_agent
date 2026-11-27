@@ -1,0 +1,35 @@
+# The case workflow (SPEC-09): matches settled uploads to cases and moves each case through its
+# states in a durable LangGraph graph with a Postgres checkpointer (architecture section 8).
+
+[project]
+name = "lanyard-workflow"
+version = "0.1.0"
+description = "Lanyard case workflow: files-ready intake, case matching, lanes and the case graph"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "langgraph>=1.2.24,<2",
+    "langgraph-checkpoint-postgres>=3.2.1,<4",
+    "psycopg[binary]>=3.3.9,<4",
+    "psycopg-pool>=3.3.3,<4",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "sqlalchemy[asyncio]>=2.1.8,<2.2",
+    "valkey>=6.2.0,<7",
+]
+
+[project.scripts]
+lanyard-workflow = "lanyard_workflow.__main__:main"
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_workflow"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

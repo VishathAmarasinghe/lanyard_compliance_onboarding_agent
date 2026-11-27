@@ -1,0 +1,34 @@
+# The scan worker (SPEC-07): every file is checked before anything else reads it. It runs on the
+# `scan` network only, with no internet and no database (architecture sections 7 and 20).
+
+[project]
+name = "lanyard-scan"
+version = "0.1.0"
+description = "Lanyard scan worker: true type, archive limits, ClamAV, macro and PDF checks, image normalisation"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "numpy>=2.5.5,<3",
+    "oletools>=0.60.2,<0.61",
+    "pillow>=13.0.0,<14",
+    "pillow-heif>=1.9.0,<2",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "pymupdf>=1.28.2,<1.29",
+]
+
+[project.scripts]
+lanyard-scan = "lanyard_scan.__main__:main"
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_scan"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

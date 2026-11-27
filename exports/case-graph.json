@@ -1,0 +1,206 @@
+{
+  "edges": [
+    {
+      "source": "__start__",
+      "target": "received"
+    },
+    {
+      "source": "checking",
+      "target": "gate"
+    },
+    {
+      "source": "client_signoff",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "gate",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "gate",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "gate",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "gate",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "source": "needs_review",
+      "target": "wait"
+    },
+    {
+      "source": "ready",
+      "target": "wait"
+    },
+    {
+      "source": "received",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "closed"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "wait"
+    },
+    {
+      "source": "waiting_on_candidate",
+      "target": "wait"
+    },
+    {
+      "source": "closed",
+      "target": "__end__"
+    }
+  ],
+  "nodes": [
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "__start__"
+      },
+      "id": "__start__",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "received"
+      },
+      "id": "received",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "checking"
+      },
+      "id": "checking",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "gate"
+      },
+      "id": "gate",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "waiting_on_candidate"
+      },
+      "id": "waiting_on_candidate",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "needs_review"
+      },
+      "id": "needs_review",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "client_signoff"
+      },
+      "id": "client_signoff",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "ready"
+      },
+      "id": "ready",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "wait"
+      },
+      "id": "wait",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "closed"
+      },
+      "id": "closed",
+      "type": "runnable"
+    },
+    {
+      "id": "__end__"
+    }
+  ]
+}

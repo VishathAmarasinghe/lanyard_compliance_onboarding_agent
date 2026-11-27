@@ -1,0 +1,182 @@
+"""The `scan.requested` handler (SPEC-07).
+
+For one file: read it from quarantine, check it, write clean copies, record its marker, publish
+`scan.passed` or `scan.failed` for each verdict, then, if the upload is settled, publish
+`case.files_ready` (case uploads) or `ingest.requested` (policy uploads, passed files only).
+
+The worker has no database, so every effect is idempotent by construction: object keys and
+message IDs are derived from the file and upload IDs. A redelivered job finds its marker,
+skips the scan, and republishes the same messages, which consumers deduplicate.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import uuid
+from typing import Protocol
+
+from lanyard_contracts.events import (
+    AnyEnvelope,
+    EventPayload,
+    FailedVerdict,
+    FailureReason,
+    FilesReady,
+    IngestRequested,
+    PassedVerdict,
+    ScanFailed,
+    ScanPassed,
+    ScanRequested,
+    ScanRequestedEnvelope,
+    build_envelope,
+)
+from lanyard_contracts.intake import UploadPurpose
+from py_common.log import log_context
+from py_common.messaging.consumer import StatelessContext
+from py_common.messaging.errors import PermanentError
+from py_common.storage import ObjectStore
+from py_common.telemetry import current_traceparent, tracer
+
+from lanyard_scan.pipeline import Item, Scanner, ScanOutput
+from lanyard_scan.settlement import Marker, Settlement
+
+log = logging.getLogger(__name__)
+
+NAMESPACE = uuid.UUID("6f2b9a1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b")
+
+
+def message_id(tenant_id: str, kind: str, key: uuid.UUID) -> uuid.UUID:
+    """The same message for the same effect, every time (consumers dedupe on it)."""
+    return uuid.uuid5(NAMESPACE, f"{tenant_id}:{kind}:{key}")
+
+
+class EnvelopePublisher(Protocol):
+    async def publish(self, envelope: AnyEnvelope, *, routing_key: str | None = None) -> None: ...
+
+
+class ScanWorker:
+    def __init__(
+        self,
+        scanner: Scanner,
+        store: ObjectStore,
+        settlement: Settlement,
+        publisher: EnvelopePublisher,
+    ) -> None:
+        self._scanner = scanner
+        self._store = store
+        self._settlement = settlement
+        self._publisher = publisher
+
+    async def handle(self, context: StatelessContext) -> None:
+        envelope = context.envelope
+        if not isinstance(envelope, ScanRequestedEnvelope):
+            raise PermanentError(f"the scan worker cannot handle {envelope.type.value}")
+        request = envelope.payload
+        file = request.file
+        with (
+            log_context(upload_id=str(file.upload_id), file_id=str(file.file_id)),
+            tracer("lanyard.scan").start_as_current_span("scan.file"),
+        ):
+            marker = await self._settlement.read(envelope.tenant_id, file.upload_id, file.file_id)
+            if marker is None:
+                marker = await self._check(envelope)
+            await self._announce(envelope, marker)
+            await self._settle(envelope)
+
+    async def _check(self, envelope: ScanRequestedEnvelope) -> Marker:
+        request = envelope.payload
+        file = request.file
+        item = Item(file.file_id, file.filename, file.sha256, file.source, file.parent_file_id)
+        data = await self._store.get(self._store.buckets.quarantine, request.quarantine_key)
+        if hashlib.sha256(data).hexdigest() != file.sha256:
+            outputs = [
+                ScanOutput(
+                    FailedVerdict(
+                        file_id=file.file_id,
+                        filename=file.filename,
+                        sha256=file.sha256,
+                        source=file.source,
+                        parent_file_id=file.parent_file_id,
+                        reason=FailureReason.CORRUPT,
+                        detail="the stored content does not match its recorded hash",
+                    ),
+                    None,
+                )
+            ]
+        else:
+            outputs = await self._scanner.scan(
+                item, data, tenant_id=envelope.tenant_id, upload_id=file.upload_id
+            )
+        # Clean copies first, then the marker: a marker always means its copies exist.
+        for output in outputs:
+            if output.clean is not None:
+                await self._store.put(
+                    self._store.buckets.clean,
+                    output.clean.key,
+                    output.clean.data,
+                    content_type=output.clean.content_type,
+                    metadata={
+                        "file-id": str(output.verdict.file_id),
+                        "sha256": output.verdict.sha256,
+                    },
+                )
+        marker = Marker(
+            file_id=file.file_id,
+            purpose=file.purpose,
+            case_id=envelope.case_id,
+            client_id=request.client_id,
+            verdicts=[output.verdict for output in outputs],
+        )
+        await self._settlement.write(envelope.tenant_id, file.upload_id, marker)
+        passed = sum(isinstance(v, PassedVerdict) for v in marker.verdicts)
+        log.info("file checked", extra={"passed": passed, "failed": len(marker.verdicts) - passed})
+        return marker
+
+    async def _publish(
+        self, envelope: ScanRequestedEnvelope, payload: EventPayload, kind: str, key: uuid.UUID
+    ) -> None:
+        await self._publisher.publish(
+            build_envelope(
+                payload,
+                tenant_id=envelope.tenant_id,
+                idempotency_key=f"{kind}:{key}",
+                case_id=envelope.case_id,
+                traceparent=current_traceparent() or envelope.traceparent,
+                message_id=message_id(envelope.tenant_id, kind, key),
+            )
+        )
+
+    async def _announce(self, envelope: ScanRequestedEnvelope, marker: Marker) -> None:
+        file = envelope.payload.file
+        for verdict in marker.verdicts:
+            if isinstance(verdict, PassedVerdict):
+                payload: EventPayload = ScanPassed(
+                    upload_id=file.upload_id, purpose=file.purpose, verdict=verdict
+                )
+                await self._publish(envelope, payload, "scan.passed", verdict.file_id)
+            else:
+                payload = ScanFailed(
+                    upload_id=file.upload_id, purpose=file.purpose, verdict=verdict
+                )
+                await self._publish(envelope, payload, "scan.failed", verdict.file_id)
+
+    async def _settle(self, envelope: ScanRequestedEnvelope) -> None:
+        request: ScanRequested = envelope.payload
+        upload_id = request.file.upload_id
+        markers = await self._settlement.settled(
+            envelope.tenant_id, upload_id, request.expected_file_count
+        )
+        if markers is None:
+            return
+        verdicts = [verdict for marker in markers for verdict in marker.verdicts]
+        if request.file.purpose is UploadPurpose.POLICY:
+            passed = [v for v in verdicts if isinstance(v, PassedVerdict)]
+            if not passed or request.client_id is None:
+                log.warning("policy upload settled with no passed file; nothing to ingest")
+                return
+            ingest = IngestRequested(upload_id=upload_id, client_id=request.client_id, files=passed)
+            await self._publish(envelope, ingest, "ingest.requested", upload_id)
+        else:
+            ready = FilesReady(upload_id=upload_id, verdicts=verdicts)
+            await self._publish(envelope, ready, "case.files_ready", upload_id)
+        log.info("upload settled", extra={"files": len(verdicts)})

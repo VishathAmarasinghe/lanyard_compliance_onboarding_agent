@@ -32,6 +32,9 @@ repos:
         entry: uv run mypy
         language: system
         types_or: [python, pyi]
+        # The same sources as `make typecheck`; test folders each have a conftest.py, which mypy
+        # cannot tell apart when they are checked together.
+        files: ^(packages/[^/]+/src|services/[^/]+/src|tools|eval|scripts)/
         require_serial: true
       - id: eslint
         name: eslint
