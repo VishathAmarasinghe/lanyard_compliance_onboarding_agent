@@ -1,0 +1,46 @@
+{
+  "document_id": "42876dae-aded-5c96-9b35-659449021871",
+  "file_id": "8cd942c0-3874-5004-ad8d-abdb724e9c76",
+  "pages": [1],
+  "data": {
+    "document_type": "right_to_work_evidence",
+    "full_name": {
+      "value": null,
+      "status": "not_found",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    },
+    "evidence_kind": {
+      "value": "share_code",
+      "status": "found",
+      "evidence": {
+        "source": "email_body",
+        "file_id": "8cd942c0-3874-5004-ad8d-abdb724e9c76",
+        "quote": "My share code is W4K 9PT 7QX."
+      },
+      "model_confidence": 0.9,
+      "confidence": 0.85
+    },
+    "share_code": {
+      "value": "W4K9PT7QX",
+      "status": "found",
+      "evidence": {
+        "source": "email_body",
+        "file_id": "8cd942c0-3874-5004-ad8d-abdb724e9c76",
+        "quote": "W4K 9PT 7QX"
+      },
+      "model_confidence": 0.95,
+      "confidence": 0.9
+    },
+    "nationality": {
+      "value": null,
+      "status": "not_found",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

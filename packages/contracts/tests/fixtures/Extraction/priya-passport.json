@@ -1,0 +1,161 @@
+{
+  "document_id": "26563c68-3690-51d1-bf4b-47f252acf143",
+  "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "passport",
+    "surname": {
+      "value": "Nair",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "NAIR"
+      },
+      "model_confidence": 0.93,
+      "checks": [],
+      "confidence": 0.93
+    },
+    "given_names": {
+      "value": "Priya Suresh",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "PRIYA SURESH"
+      },
+      "model_confidence": 0.93,
+      "checks": [],
+      "confidence": 0.93
+    },
+    "nationality": {
+      "value": "IND",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "INDIAN"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "passport_number": {
+      "value": "Z1234567",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "Z1234567"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-mrz-0142",
+          "check": "mrz_check_digits",
+          "outcome": "pass",
+          "detail": null
+        }
+      ],
+      "confidence": 0.95
+    },
+    "date_of_birth": {
+      "value": "1991-04-17",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "17 APR 1991"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-mrz-0142",
+          "check": "mrz_check_digits",
+          "outcome": "pass",
+          "detail": null
+        }
+      ],
+      "confidence": 0.95
+    },
+    "sex": {
+      "value": "F",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "F"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "issue_date": {
+      "value": "2019-06-03",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "03/06/2019"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "expiry_date": {
+      "value": "2029-06-02",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "02/06/2029"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "issuing_country": {
+      "value": "IND",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "REPUBLIC OF INDIA"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "mrz_line_1": {
+      "value": "P<INDNAIR<<PRIYA<SURESH<<<<<<<<<<<<<<<<<<<<<",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+        "page": 1,
+        "quote": "P<INDNAIR<<PRIYA<SURESH<<<<<<<<<<<<<<<<<<<<<"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "mrz_line_2": {
+      "value": null,
+      "status": "unreadable",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

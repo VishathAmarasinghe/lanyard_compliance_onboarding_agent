@@ -1,0 +1,25 @@
+{
+  "message_id": "2afcac59-830f-5532-a1db-51bcf93cbcff",
+  "type": "scan.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8:98d486fc-7d37-5f08-bf63-ac711dbc021e:scan",
+  "payload": {
+    "file": {
+      "upload_id": "7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8",
+      "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+      "sha256": "3c8ce9da40845af694096f5c4e881dbe3c8ce9da40845af694096f5c4e881dbe",
+      "filename": "kasun-documents.pdf",
+      "declared_type": "application/pdf",
+      "size": 1482113,
+      "source": "attachment",
+      "parent_file_id": null,
+      "purpose": "case"
+    },
+    "quarantine_key": "quarantine/talentbridge/7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8/3c8ce9da40845af694096f5c4e881dbe3c8ce9da40845af694096f5c4e881dbe",
+    "expected_file_count": 1,
+    "client_id": null
+  }
+}

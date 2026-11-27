@@ -1,0 +1,24 @@
+{
+  "model": "ReviewDecidedEnvelope",
+  "error": "payload.decision: Unable to extract tag using discriminator 'kind'",
+  "rejected_by_zod": true,
+  "data": {
+    "message_id": "779fbf3f-6b5f-50da-9bf8-d0e1edea34ee",
+    "type": "case.review_decided",
+    "schema_version": 1,
+    "tenant_id": "talentbridge",
+    "case_id": "TB-2026-0142",
+    "expected_case_version": 7,
+    "occurred_at": "2026-11-27T09:14:03Z",
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "idempotency_key": "TB-2026-0142:review:withdraw",
+    "payload": {
+      "review_id": "d518312f-ce35-5517-b169-373200ba9f1b",
+      "reviewer_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+      "decided_at": "2026-11-27T11:20:00+05:30",
+      "decision": {
+        "note": "no kind"
+      }
+    }
+  }
+}

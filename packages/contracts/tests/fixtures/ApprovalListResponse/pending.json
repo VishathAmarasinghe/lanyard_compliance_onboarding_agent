@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "approval_id": "75e03773-372f-5926-b1f3-7bded7dc9f50",
+      "case_id": "TB-2026-0142",
+      "action_type": "send_email",
+      "email_purpose": "candidate_request",
+      "recipient": "candidate",
+      "status": "pending",
+      "templated": true,
+      "preview": {
+        "to": ["priya.nair@example.test"],
+        "cc": [],
+        "subject": "Two items needed before Monday",
+        "body_text": "Dear Priya, please send your share code and the consent form."
+      },
+      "created_at": "2026-11-27T09:14:03Z"
+    },
+    {
+      "approval_id": "df37cf8d-eafb-57fc-a137-e94d6b19ee99",
+      "case_id": "TB-2026-0142",
+      "action_type": "send_email",
+      "email_purpose": "signoff_request",
+      "recipient": "client_hr",
+      "status": "pending",
+      "templated": false,
+      "preview": {
+        "to": ["hr@northbank.example.test"],
+        "cc": [],
+        "subject": "Two items needed before Monday",
+        "body_text": "Dear Priya, please send your share code and the consent form."
+      },
+      "created_at": "2026-11-27T09:14:03Z"
+    }
+  ],
+  "next_cursor": null
+}

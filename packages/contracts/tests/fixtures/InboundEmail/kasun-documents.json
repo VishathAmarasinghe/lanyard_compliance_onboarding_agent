@@ -1,0 +1,18 @@
+{
+  "email_id": "7529e998-1cc1-55ee-b0e0-b38af6855e74",
+  "message_id": "<CAKasun.0001@mail.example.test>",
+  "in_reply_to": null,
+  "references": [],
+  "provider_thread_id": "18c2f0a9b7d6e5f4",
+  "from": "kasun.perera@example.test",
+  "to": ["compliance@talentbridge.example.test"],
+  "cc": [],
+  "subject": "Documents for my Lumio onboarding",
+  "body_text": "Hi, please find my NIC, degree, contract and bank letter attached.",
+  "received_at": "2026-11-27T08:55:12+05:30",
+  "spf": "pass",
+  "dkim": "pass",
+  "links_found": [],
+  "is_forward": false,
+  "forwarded_from": null
+}

@@ -1,0 +1,81 @@
+{
+  "document_id": "785b8c43-eb87-5c48-a392-0ba7c57b61b0",
+  "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "police_clearance",
+    "full_name": {
+      "value": "Nimal Silva",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 1,
+        "quote": "NIMAL SILVA"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "identity_number": {
+      "value": "199234501234",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 1,
+        "quote": "199234501234"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "certificate_number": {
+      "value": "PCC/2026/118842",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 1,
+        "quote": "PCC/2026/118842"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "issue_date": {
+      "value": "2026-04-02",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 1,
+        "quote": "02-04-2026"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-age-0160",
+          "check": "check_dates",
+          "outcome": "fail",
+          "detail": "Issued 239 days before the start; limit is 183."
+        }
+      ],
+      "confidence": 0.95
+    },
+    "result": {
+      "value": "no_record",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 1,
+        "quote": "No adverse records"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    }
+  }
+}

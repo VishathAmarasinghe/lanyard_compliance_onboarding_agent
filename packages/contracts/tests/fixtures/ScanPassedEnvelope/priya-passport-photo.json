@@ -1,0 +1,31 @@
+{
+  "message_id": "5157759f-af19-50b6-95cd-ee757cc4d2b7",
+  "type": "scan.passed",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "5fe1a680-8736-5cdc-aa7c-5b003d3ae972:94adc0f1-4394-55a8-bd3d-f762f5e6a931:passed",
+  "payload": {
+    "upload_id": "5fe1a680-8736-5cdc-aa7c-5b003d3ae972",
+    "purpose": "case",
+    "verdict": {
+      "status": "passed",
+      "file_id": "94adc0f1-4394-55a8-bd3d-f762f5e6a931",
+      "filename": "IMG_2041.HEIC",
+      "sha256": "db61b9478bc25f4ebbb108bf7c317a04db61b9478bc25f4ebbb108bf7c317a04",
+      "source": "attachment",
+      "parent_file_id": null,
+      "name_mismatch": false,
+      "clean_key": "clean/talentbridge/5fe1a680-8736-5cdc-aa7c-5b003d3ae972/db61b9478bc25f4ebbb108bf7c317a04db61b9478bc25f4ebbb108bf7c317a04.jpg",
+      "true_type": "image/heic",
+      "page_count": 1,
+      "image_quality": {
+        "width_px": 3024,
+        "height_px": 4032,
+        "blur_score": 61.4,
+        "mean_brightness": 142.0
+      }
+    }
+  }
+}

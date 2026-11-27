@@ -1,0 +1,7 @@
+{
+  "user_id": "4a04b994-371e-5370-9415-301ee42e6ffc",
+  "email": "lead@talentbridge.example.test",
+  "display_name": "Compliance lead",
+  "role": "compliance_lead",
+  "client_ids": ["lumio", "orbit", "northbank"]
+}

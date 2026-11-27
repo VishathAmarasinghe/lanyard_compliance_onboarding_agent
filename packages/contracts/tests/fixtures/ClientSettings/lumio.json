@@ -1,0 +1,68 @@
+{
+  "client_id": "lumio",
+  "name": "Lumio",
+  "country": "LK",
+  "auto_approval_allowed": true,
+  "automation_enabled": true,
+  "default_confidence_threshold": 0.9,
+  "confidence_thresholds": {
+    "nic.nic_number": 0.95,
+    "offer_contract.signed": 0.9
+  },
+  "signoff": {
+    "required": false
+  },
+  "urgent_window_working_days": 3,
+  "reminder_interval_working_days": 2,
+  "chase_limit": 3,
+  "review_time_limit_hours": 8,
+  "escalation_working_days_before_start": 5,
+  "retention": {
+    "basis": "days_after_close",
+    "days": 365
+  },
+  "tone": "friendly",
+  "template_set": "lumio",
+  "handoff_destinations": ["sheet", "slack"],
+  "sheet": {
+    "backend": "google_sheets",
+    "spreadsheet": "1AbCdEfGhIjKlMnOpQrStUvWxYz-SPECIMEN",
+    "worksheet": "Placements"
+  },
+  "slack_channel": "#lumio-onboarding",
+  "approval_rules": [
+    {
+      "action": "send_email",
+      "mode": "approval_required"
+    },
+    {
+      "action": "notify_slack",
+      "mode": "automatic"
+    },
+    {
+      "action": "append_sheet_row",
+      "mode": "automatic"
+    },
+    {
+      "action": "save_record",
+      "mode": "automatic"
+    }
+  ],
+  "enabled_tools": [
+    "check_university",
+    "validate_nic",
+    "compare_names",
+    "check_dates",
+    "check_public_holiday"
+  ],
+  "allowed_mcp_tools": [],
+  "audit_sample_rate": 0.05,
+  "policy_documents": [
+    {
+      "path": "data/policies/lumio/onboarding-policy.pdf",
+      "title": "Lumio onboarding policy",
+      "version": "2026.1",
+      "effective_date": "2026-01-01"
+    }
+  ]
+}

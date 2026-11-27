@@ -1,0 +1,63 @@
+{
+  "document_id": "67f3a126-3d2c-55ea-8a3f-8a46e590513f",
+  "file_id": "6e756b73-20be-53c6-b49b-891eec8b4056",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "joiner_roster",
+    "header": ["Name", "Email", "Phone", "Role", "Start date", "NIC/Passport", "Contract"],
+    "rows": [
+      {
+        "row_number": 2,
+        "name": "Nimal Silva",
+        "email": "nimal.silva@example.test",
+        "phone": "+94 77 123 4567",
+        "role": "Network Engineer",
+        "start_date": "2026-12-01",
+        "identity_number": "199234501234",
+        "contract_type": "contractor",
+        "raw_cells": [
+          "Nimal Silva",
+          "nimal.silva@example.test",
+          "+94 77 123 4567",
+          "Network Engineer",
+          "01/12/2026",
+          "199234501234",
+          "Contractor"
+        ],
+        "issues": []
+      },
+      {
+        "row_number": 9,
+        "name": "Ruwan Fernando",
+        "email": null,
+        "phone": null,
+        "role": "=HYPERLINK(\"http://x\")",
+        "start_date": "2026-12-01",
+        "identity_number": null,
+        "contract_type": "contractor",
+        "raw_cells": [
+          "Ruwan Fernando",
+          "",
+          "",
+          "=HYPERLINK(\"http://x\")",
+          "2026-12-01",
+          "12345",
+          "contractor"
+        ],
+        "issues": [
+          {
+            "field": "email",
+            "code": "MISSING_EMAIL",
+            "message": "Email is empty."
+          },
+          {
+            "field": "identity_number",
+            "code": "INVALID_NIC",
+            "message": "12345 is not a valid NIC or passport number."
+          }
+        ]
+      }
+    ]
+  }
+}

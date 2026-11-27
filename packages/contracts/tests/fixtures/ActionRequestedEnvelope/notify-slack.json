@@ -1,0 +1,19 @@
+{
+  "message_id": "fc49ce73-91ac-5fa5-8ffc-a6838582a213",
+  "type": "action.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0141",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0141:notify_slack:8",
+  "payload": {
+    "action_id": "89814a26-a77c-5a13-9720-81e1d30b9d8f",
+    "approval_id": null,
+    "action": {
+      "type": "notify_slack",
+      "channel": "#lumio-onboarding",
+      "text": "Kasun P. is Ready for Lumio (starts 2026-12-11)."
+    }
+  }
+}

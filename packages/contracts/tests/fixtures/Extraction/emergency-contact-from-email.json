@@ -1,0 +1,38 @@
+{
+  "document_id": "2d9633d5-970a-5b56-9e3c-e5fa9b57c1dd",
+  "file_id": "7529e998-1cc1-55ee-b0e0-b38af6855e74",
+  "pages": [1],
+  "data": {
+    "document_type": "emergency_contact",
+    "name": {
+      "value": "Sunethra Perera",
+      "status": "found",
+      "evidence": {
+        "source": "email_body",
+        "file_id": "7529e998-1cc1-55ee-b0e0-b38af6855e74",
+        "quote": "Emergency contact: Sunethra Perera (mother)"
+      },
+      "model_confidence": 0.9,
+      "confidence": 0.9
+    },
+    "relationship": {
+      "value": "Mother",
+      "status": "found",
+      "evidence": {
+        "source": "email_body",
+        "file_id": "7529e998-1cc1-55ee-b0e0-b38af6855e74",
+        "quote": "(mother)"
+      },
+      "model_confidence": 0.9,
+      "confidence": 0.9
+    },
+    "phone": {
+      "value": null,
+      "status": "not_found",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

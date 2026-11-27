@@ -1,0 +1,15 @@
+{
+  "message_id": "8fc02cbc-35d0-5c27-bee0-9a5f7797612e",
+  "type": "case.files_ready",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "4bdd5fe4-2553-52e6-8041-a6ae77bcb42c",
+  "payload": {
+    "upload_id": "4bdd5fe4-2553-52e6-8041-a6ae77bcb42c",
+    "inbound_email_id": "72eb65a8-ece0-55a2-a17b-c3a8db19063f",
+    "message_id": "<CANoFiles.0003@mail.example.test>",
+    "verdicts": []
+  }
+}

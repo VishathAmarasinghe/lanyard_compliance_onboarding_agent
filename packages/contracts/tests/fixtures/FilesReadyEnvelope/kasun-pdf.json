@@ -1,0 +1,26 @@
+{
+  "message_id": "cb6d474f-bff9-5432-86cf-19d709b8a9de",
+  "type": "case.files_ready",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8",
+  "payload": {
+    "upload_id": "7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8",
+    "inbound_email_id": "7529e998-1cc1-55ee-b0e0-b38af6855e74",
+    "message_id": "<CAKasun.0001@mail.example.test>",
+    "verdicts": [
+      {
+        "status": "passed",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "filename": "kasun-documents.pdf",
+        "sha256": "3c8ce9da40845af694096f5c4e881dbe3c8ce9da40845af694096f5c4e881dbe",
+        "source": "attachment",
+        "clean_key": "clean/talentbridge/7d92b267-f342-5ac8-bdf4-9ab90dfcdbd8/3c8ce9da40845af694096f5c4e881dbe3c8ce9da40845af694096f5c4e881dbe.pdf",
+        "true_type": "application/pdf",
+        "page_count": 6
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "scope": "shared",
+  "layer": "agency",
+  "version": 3,
+  "effective_date": "2026-01-01",
+  "requirements": [
+    {
+      "requirement_id": "agency.photo_id",
+      "title": "Photo ID",
+      "document_type": "passport",
+      "conditions": {
+        "accepted_types": ["passport", "nic"]
+      },
+      "required_checks": ["compare_names"]
+    },
+    {
+      "requirement_id": "agency.contract",
+      "title": "Signed contract",
+      "document_type": "offer_contract"
+    },
+    {
+      "requirement_id": "agency.bank_details",
+      "title": "Bank details",
+      "document_type": "bank_details",
+      "conditions": {
+        "max_age_days": 90
+      }
+    },
+    {
+      "requirement_id": "agency.emergency_contact",
+      "title": "Emergency contact",
+      "document_type": "emergency_contact"
+    }
+  ]
+}

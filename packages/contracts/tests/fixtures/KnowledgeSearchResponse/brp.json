@@ -1,0 +1,17 @@
+{
+  "no_rule_found": false,
+  "chunks": [
+    {
+      "chunk_id": "policies__shared:uk-rtw-2026.1:s3.2",
+      "scope": "shared",
+      "document_title": "UK right-to-work policy",
+      "document_version": "2026.1",
+      "section_path": ["3 Acceptable evidence", "3.2 Residence permits"],
+      "clause": "3.2",
+      "page": 4,
+      "effective_date": "2026-01-01",
+      "text": "A BRP is not accepted; a share code is required.",
+      "score": 0.91
+    }
+  ]
+}

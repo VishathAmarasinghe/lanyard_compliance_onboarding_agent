@@ -1,0 +1,55 @@
+{
+  "route": "needs_review",
+  "items": [
+    {
+      "requirement_id": "gb.right_to_work",
+      "status": "not_accepted",
+      "evidence": [
+        {
+          "source": "file",
+          "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+          "page": 1,
+          "quote": "BIOMETRIC RESIDENCE PERMIT"
+        }
+      ]
+    },
+    {
+      "requirement_id": "northbank.background_consent",
+      "status": "missing",
+      "evidence": []
+    }
+  ],
+  "reasons": [
+    {
+      "code": "RTW_EVIDENCE_NOT_ACCEPTED",
+      "text": "A BRP is not accepted; a share code is required.",
+      "citations": ["policies__shared:uk-rtw-2026.1:s3.2"]
+    },
+    {
+      "code": "CONSENT_MISSING",
+      "text": "Northbank's background-check consent is missing.",
+      "citations": ["policies__northbank:client-policy-2026.2:s2.1"]
+    },
+    {
+      "code": "START_DATE_URGENT",
+      "text": "Starts in 2 working days.",
+      "citations": ["chk-urgency-0142"]
+    }
+  ],
+  "actions": [
+    {
+      "type": "send_email",
+      "recipient": "candidate",
+      "email_purpose": "candidate_request",
+      "draft_id": "draft-0142-1",
+      "reason_codes": ["RTW_EVIDENCE_NOT_ACCEPTED", "CONSENT_MISSING"]
+    },
+    {
+      "type": "save_record",
+      "recipient": null,
+      "email_purpose": null,
+      "draft_id": null,
+      "reason_codes": []
+    }
+  ]
+}

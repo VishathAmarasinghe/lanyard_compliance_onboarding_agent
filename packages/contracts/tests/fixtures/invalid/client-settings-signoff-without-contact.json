@@ -1,0 +1,52 @@
+{
+  "model": "ClientSettings",
+  "error": "signoff: sign-off is required, so hr_contact must be set",
+  "rejected_by_zod": false,
+  "data": {
+    "client_id": "northbank",
+    "name": "Northbank Financial",
+    "country": "GB",
+    "auto_approval_allowed": false,
+    "automation_enabled": true,
+    "default_confidence_threshold": 0.95,
+    "signoff": {
+      "required": true
+    },
+    "urgent_window_working_days": 5,
+    "reminder_interval_working_days": 1,
+    "chase_limit": 2,
+    "review_time_limit_hours": 4,
+    "escalation_working_days_before_start": 5,
+    "retention": {
+      "basis": "days_after_start",
+      "days": 30
+    },
+    "tone": "formal",
+    "template_set": "northbank",
+    "handoff_destinations": ["email"],
+    "approval_rules": [
+      {
+        "action": "send_email",
+        "mode": "approval_required"
+      },
+      {
+        "action": "send_email",
+        "email_purpose": "signoff_request",
+        "mode": "approval_required"
+      },
+      {
+        "action": "notify_slack",
+        "mode": "automatic"
+      }
+    ],
+    "enabled_tools": ["check_passport_mrz", "compare_names", "check_dates", "check_university"],
+    "policy_documents": [
+      {
+        "path": "data/policies/northbank/client-policy.pdf",
+        "title": "Northbank client policy",
+        "version": "2026.2",
+        "effective_date": "2026-09-01"
+      }
+    ]
+  }
+}

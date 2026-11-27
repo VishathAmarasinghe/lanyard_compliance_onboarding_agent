@@ -1,0 +1,21 @@
+{
+  "message_id": "9cbbb6d5-a1ef-5644-a0e2-9a35426cbe70",
+  "type": "case.review_decided",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "expected_case_version": 7,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:review:ask-for-more",
+  "payload": {
+    "review_id": "8167a5e1-3441-563f-a6f9-009fc509eb8e",
+    "reviewer_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+    "decided_at": "2026-11-27T11:20:00+05:30",
+    "decision": {
+      "kind": "ask_for_more",
+      "requirement_ids": ["gb.right_to_work", "northbank.background_consent"],
+      "note": "Please ask for the share code and the signed consent form."
+    }
+  }
+}

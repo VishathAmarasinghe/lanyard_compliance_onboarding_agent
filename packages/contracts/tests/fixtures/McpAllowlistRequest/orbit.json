@@ -1,0 +1,10 @@
+{
+  "client_id": "orbit",
+  "tools": [
+    {
+      "connection": "orbit-tickets",
+      "tool": "create_ticket",
+      "approval": "automatic"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "document_id": "402b9107-16a2-5674-9a06-8baef50521a0",
+  "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+  "schema_version": 1,
+  "pages": [5],
+  "data": {
+    "document_type": "bank_details",
+    "account_holder": {
+      "value": "K. Perera",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 5,
+        "quote": "A/C Holder: K. PERERA"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "bank_name": {
+      "value": "Bank of Ceylon",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 5,
+        "quote": "BANK OF CEYLON"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "branch": {
+      "value": "Kollupitiya",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 5,
+        "quote": "Kollupitiya Branch"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "account_number": {
+      "value": "****4321",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 5,
+        "quote": "XXXXXX4321"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "letter_date": {
+      "value": "2026-11-18",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 5,
+        "quote": "18.11.2026"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "client_id": "orbit",
+  "name": "Orbit Telecom",
+  "country": "LK",
+  "auto_approval_allowed": true,
+  "automation_enabled": true,
+  "default_confidence_threshold": 0.9,
+  "signoff": {
+    "required": false
+  },
+  "urgent_window_working_days": 3,
+  "reminder_interval_working_days": 2,
+  "chase_limit": 3,
+  "review_time_limit_hours": 8,
+  "escalation_working_days_before_start": 5,
+  "retention": {
+    "basis": "days_after_close",
+    "days": 90
+  },
+  "tone": "formal",
+  "template_set": "orbit",
+  "handoff_destinations": ["mcp_ticket", "slack"],
+  "slack_channel": "#orbit-onboarding",
+  "approval_rules": [
+    {
+      "action": "send_email",
+      "mode": "approval_required"
+    },
+    {
+      "action": "update_client_system",
+      "mode": "automatic"
+    }
+  ],
+  "enabled_tools": ["validate_nic", "compare_names", "check_dates", "check_public_holiday"],
+  "allowed_mcp_tools": [
+    {
+      "connection": "orbit-tickets",
+      "tool": "create_ticket",
+      "approval": "automatic"
+    },
+    {
+      "connection": "orbit-tickets",
+      "tool": "get_ticket"
+    }
+  ],
+  "policy_documents": [
+    {
+      "path": "data/policies/orbit/onboarding-policy-v3.pdf",
+      "title": "Orbit onboarding policy",
+      "version": "3",
+      "effective_date": "2026-06-01"
+    }
+  ]
+}

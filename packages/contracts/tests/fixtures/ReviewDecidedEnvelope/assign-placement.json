@@ -1,0 +1,20 @@
+{
+  "message_id": "86c13d3e-c3b0-5491-a9dd-874cb604e021",
+  "type": "case.review_decided",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "expected_case_version": 1,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:review:assign-placement",
+  "payload": {
+    "review_id": "cb1b0623-7fa2-5ad7-8a27-b59de9179321",
+    "reviewer_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+    "decided_at": "2026-11-27T11:20:00+05:30",
+    "decision": {
+      "kind": "assign_placement",
+      "placement_id": "24e73cb6-2ee6-5f29-8645-007638385987"
+    }
+  }
+}

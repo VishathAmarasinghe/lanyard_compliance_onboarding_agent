@@ -1,0 +1,16 @@
+{
+  "message_id": "8ea058ba-a2e5-53e5-bf84-b5e61c875f11",
+  "type": "case.timer_fired",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0143",
+  "expected_case_version": 4,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "fd965fe5-4281-5c7b-98ef-86169ec4ebd0:fired",
+  "payload": {
+    "job_id": "fd965fe5-4281-5c7b-98ef-86169ec4ebd0",
+    "kind": "reminder",
+    "fire_at": "2026-12-01T03:30:00Z"
+  }
+}

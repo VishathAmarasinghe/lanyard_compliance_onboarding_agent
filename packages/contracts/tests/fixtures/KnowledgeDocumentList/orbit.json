@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "document_id": "b31b670b-80d6-540d-9a4a-c988eacab373",
+      "scope": "orbit",
+      "title": "Orbit onboarding policy",
+      "version": "3",
+      "effective_date": "2026-06-01",
+      "active": true,
+      "status": "ready",
+      "uploaded_at": "2026-05-28T10:00:00Z"
+    }
+  ],
+  "next_cursor": null
+}

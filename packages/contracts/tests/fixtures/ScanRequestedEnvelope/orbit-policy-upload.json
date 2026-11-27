@@ -1,0 +1,25 @@
+{
+  "message_id": "4e41ca4e-57b0-5683-832d-7a1a4b0ff21d",
+  "type": "scan.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "9cb31198-d7dd-5ac3-a19c-07033064fc03:65e97694-a0ad-53b4-90de-38231c377a6c:scan",
+  "payload": {
+    "file": {
+      "upload_id": "9cb31198-d7dd-5ac3-a19c-07033064fc03",
+      "file_id": "65e97694-a0ad-53b4-90de-38231c377a6c",
+      "sha256": "947537c0ffa659929d48ea3cddff8622947537c0ffa659929d48ea3cddff8622",
+      "filename": "orbit-onboarding-policy-v3.pdf",
+      "declared_type": "application/pdf",
+      "size": 210331,
+      "source": "manual_upload",
+      "parent_file_id": null,
+      "purpose": "policy"
+    },
+    "quarantine_key": "quarantine/talentbridge/9cb31198-d7dd-5ac3-a19c-07033064fc03/947537c0ffa659929d48ea3cddff8622947537c0ffa659929d48ea3cddff8622",
+    "expected_file_count": 1,
+    "client_id": "orbit"
+  }
+}

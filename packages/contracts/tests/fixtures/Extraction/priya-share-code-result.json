@@ -1,0 +1,100 @@
+{
+  "document_id": "a4c9783d-4766-5a4a-a29b-271b5d40d007",
+  "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "share_code_result",
+    "full_name": {
+      "value": "Priya Suresh Nair",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "Priya Suresh Nair"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "date_of_birth": {
+      "value": "1991-04-17",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "17 April 1991"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "share_code": {
+      "value": "W4K9PT7QX",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "W4K 9PT 7QX"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "work_permission": {
+      "value": "Permission to work until 31 March 2028",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "They can work in the UK until 31 March 2028"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "permission_expiry_date": {
+      "value": "2028-03-31",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "31 March 2028"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "checked_on": {
+      "value": "2026-11-27",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "27 November 2026"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "reference_number": {
+      "value": "RTW-8841-2201",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 1,
+        "quote": "Reference RTW-8841-2201"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    }
+  }
+}

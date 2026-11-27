@@ -1,0 +1,56 @@
+{
+  "document_id": "1e19036a-811c-5ca5-b898-a709afa97565",
+  "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+  "schema_version": 1,
+  "pages": [2],
+  "data": {
+    "document_type": "signed_nda",
+    "signatory_name": {
+      "value": "Nimal Silva",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 2,
+        "quote": "Nimal Silva"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "client_name": {
+      "value": "Orbit Telecom",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 2,
+        "quote": "ORBIT TELECOM PLC"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "signed": {
+      "value": false,
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "cb1ff22c-0a2c-59f3-8759-7dc453c389f6",
+        "page": 2,
+        "quote": "Signature: ________"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "signed_date": {
+      "value": null,
+      "status": "not_found",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

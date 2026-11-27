@@ -1,0 +1,19 @@
+{
+  "case_id": "TB-2026-0142",
+  "client_name": "Northbank Financial",
+  "candidate_name": "Priya Nair",
+  "role": "QA Lead",
+  "start_date": "2026-11-30",
+  "summary": [
+    "Identity verified against the passport.",
+    "UK right-to-work check recorded by the coordinator."
+  ],
+  "documents": [
+    {
+      "document_id": "26563c68-3690-51d1-bf4b-47f252acf143",
+      "document_type": "passport",
+      "filename": "passport.jpg"
+    }
+  ],
+  "expires_at": "2026-11-30T09:00:00Z"
+}

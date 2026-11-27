@@ -1,0 +1,31 @@
+{
+  "client_id": "orbit",
+  "rule_sets": [
+    {
+      "scope": "orbit",
+      "layer": "client",
+      "version": 1,
+      "effective_date": "2026-06-01",
+      "requirements": [
+        {
+          "requirement_id": "orbit.police_clearance",
+          "title": "Police clearance issued in the last 6 months",
+          "document_type": "police_clearance",
+          "contract_types": ["contractor"],
+          "conditions": {
+            "max_age_days": 183
+          },
+          "required_checks": ["check_dates"]
+        },
+        {
+          "requirement_id": "orbit.nda",
+          "title": "Signed client NDA",
+          "document_type": "signed_nda",
+          "conditions": {
+            "pending_allowed_until_day": 14
+          }
+        }
+      ]
+    }
+  ]
+}

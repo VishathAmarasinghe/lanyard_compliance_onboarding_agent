@@ -1,0 +1,87 @@
+{
+  "message_id": "12b57306-a503-509d-bca7-c2190c1723b3",
+  "type": "case.files_ready",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0150",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "5225f470-261a-5732-93ea-8162643e5089",
+  "payload": {
+    "upload_id": "5225f470-261a-5732-93ea-8162643e5089",
+    "verdicts": [
+      {
+        "status": "failed",
+        "file_id": "9fd0081d-2a90-5930-b9ea-69e6021f7578",
+        "filename": "infected.bin",
+        "sha256": "9fd0081d2a905930b9ea69e6021f75789fd0081d2a905930b9ea69e6021f7578",
+        "source": "manual_upload",
+        "reason": "infected"
+      },
+      {
+        "status": "failed",
+        "file_id": "4decd1aa-6a6c-5a93-948b-70150440051c",
+        "filename": "encrypted.bin",
+        "sha256": "4decd1aa6a6c5a93948b70150440051c4decd1aa6a6c5a93948b70150440051c",
+        "source": "manual_upload",
+        "reason": "encrypted"
+      },
+      {
+        "status": "failed",
+        "file_id": "142af11d-09f0-5b0b-b433-deca893ca022",
+        "filename": "unsupported.bin",
+        "sha256": "142af11d09f05b0bb433deca893ca022142af11d09f05b0bb433deca893ca022",
+        "source": "manual_upload",
+        "reason": "unsupported"
+      },
+      {
+        "status": "failed",
+        "file_id": "c3004c04-3ee1-553d-9d8f-7ebff4ceebca",
+        "filename": "too_large.bin",
+        "sha256": "c3004c043ee1553d9d8f7ebff4ceebcac3004c043ee1553d9d8f7ebff4ceebca",
+        "source": "manual_upload",
+        "reason": "too_large"
+      },
+      {
+        "status": "failed",
+        "file_id": "26e2455b-c891-55ec-9a23-6f3e36fc3205",
+        "filename": "corrupt.bin",
+        "sha256": "26e2455bc89155ec9a236f3e36fc320526e2455bc89155ec9a236f3e36fc3205",
+        "source": "manual_upload",
+        "reason": "corrupt"
+      },
+      {
+        "status": "failed",
+        "file_id": "c829c4d0-84e8-5509-90c0-07cee0f5d3d3",
+        "filename": "macro.bin",
+        "sha256": "c829c4d084e8550990c007cee0f5d3d3c829c4d084e8550990c007cee0f5d3d3",
+        "source": "manual_upload",
+        "reason": "macro"
+      },
+      {
+        "status": "failed",
+        "file_id": "47fec432-1863-51f2-b594-ac21335915d8",
+        "filename": "active_content.bin",
+        "sha256": "47fec432186351f2b594ac21335915d847fec432186351f2b594ac21335915d8",
+        "source": "manual_upload",
+        "reason": "active_content"
+      },
+      {
+        "status": "failed",
+        "file_id": "707231c9-e31c-5a6b-8cf1-976c97d5aa91",
+        "filename": "archive_limit.bin",
+        "sha256": "707231c9e31c5a6b8cf1976c97d5aa91707231c9e31c5a6b8cf1976c97d5aa91",
+        "source": "manual_upload",
+        "reason": "archive_limit"
+      },
+      {
+        "status": "failed",
+        "file_id": "86ab2916-911c-5ea3-8f2b-eda42820b001",
+        "filename": "rejected_at_intake.bin",
+        "sha256": "86ab2916911c5ea38f2beda42820b00186ab2916911c5ea38f2beda42820b001",
+        "source": "manual_upload",
+        "reason": "rejected_at_intake"
+      }
+    ]
+  }
+}

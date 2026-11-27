@@ -1,0 +1,101 @@
+{
+  "document_id": "6b287bbc-fc8a-5e32-a1fd-37f21d5ec0d2",
+  "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "nic",
+    "full_name": {
+      "value": "Kasun Perera",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "K. PERERA"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "nic_number": {
+      "value": "199701234567",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "199701234567"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-nic-dob-0141",
+          "check": "nic_birth_date",
+          "outcome": "pass",
+          "detail": "Birth date encoded in the NIC matches 1997-01-12."
+        }
+      ],
+      "confidence": 0.95
+    },
+    "date_of_birth": {
+      "value": "1997-01-12",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "1997/01/12"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-nic-dob-0141",
+          "check": "nic_birth_date",
+          "outcome": "pass",
+          "detail": "Birth date encoded in the NIC matches 1997-01-12."
+        }
+      ],
+      "confidence": 0.95
+    },
+    "sex": {
+      "value": "M",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "M"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "address": {
+      "value": "12 Lake Road, Colombo 05",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "12 LAKE ROAD COLOMBO 05"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "issue_date": {
+      "value": "2015-03-02",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 1,
+        "quote": "2015.03.02"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    }
+  }
+}

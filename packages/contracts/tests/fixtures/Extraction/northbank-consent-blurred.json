@@ -1,0 +1,51 @@
+{
+  "document_id": "fb7c91d3-1da9-59c8-a48a-38acd0ee134c",
+  "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+  "schema_version": 1,
+  "pages": [3],
+  "data": {
+    "document_type": "background_check_consent",
+    "full_name": {
+      "value": "Priya Nair",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 3,
+        "quote": "Priya Nair"
+      },
+      "model_confidence": 0.7,
+      "checks": [],
+      "confidence": 0.7
+    },
+    "client_name": {
+      "value": "Northbank Financial",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "4fba6117-37fe-51d1-a067-3e9897080f6e",
+        "page": 3,
+        "quote": "Northbank Financial"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "signed": {
+      "value": null,
+      "status": "unreadable",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    },
+    "signed_date": {
+      "value": null,
+      "status": "unreadable",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

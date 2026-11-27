@@ -1,0 +1,21 @@
+{
+  "email_id": "8cd942c0-3874-5004-ad8d-abdb724e9c76",
+  "message_id": "<CAPriya.0002@mail.example.test>",
+  "in_reply_to": "<lanyard.TB-2026-0142.1@talentbridge.example.test>",
+  "references": ["<lanyard.TB-2026-0142.1@talentbridge.example.test>"],
+  "from": "dilini.coordinator@talentbridge.example.test",
+  "to": ["compliance@talentbridge.example.test"],
+  "subject": "Fwd: TB-2026-0142 share code",
+  "body_text": "---------- Forwarded message ----------\nMy share code is W4K 9PT 7QX. The consent form is here: https://drive.google.com/file/d/xyz",
+  "received_at": "2026-11-27T10:02:00Z",
+  "spf": "pass",
+  "dkim": "pass",
+  "links_found": [
+    {
+      "host": "drive.google.com",
+      "kind": "google_drive"
+    }
+  ],
+  "is_forward": true,
+  "forwarded_from": "priya.nair@example.test"
+}

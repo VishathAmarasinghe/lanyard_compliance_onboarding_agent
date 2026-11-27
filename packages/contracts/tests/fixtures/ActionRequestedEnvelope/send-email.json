@@ -1,0 +1,26 @@
+{
+  "message_id": "0645a0a4-c207-5526-a474-3f5abdfc81a4",
+  "type": "action.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:send_email:8",
+  "payload": {
+    "action_id": "4b1f106f-8576-55bf-aa6c-40237eed8c72",
+    "approval_id": "75e03773-372f-5926-b1f3-7bded7dc9f50",
+    "action": {
+      "type": "send_email",
+      "purpose": "candidate_request",
+      "recipient": "candidate",
+      "to": ["priya.nair@example.test"],
+      "cc": [],
+      "subject": "Two items needed before Monday",
+      "body_text": "Dear Priya, please send your share code and the signed consent form.",
+      "in_reply_to": "<CAPriya.0001@mail.example.test>",
+      "references": ["<CAPriya.0001@mail.example.test>"],
+      "provider_thread_id": "18c2f0a9b7d6e5aa"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "scope": "shared",
+  "layer": "country",
+  "country": "GB",
+  "version": 2,
+  "effective_date": "2026-01-01",
+  "requirements": [
+    {
+      "requirement_id": "gb.right_to_work",
+      "title": "UK right-to-work check before work starts",
+      "document_type": "share_code_result",
+      "conditions": {
+        "accepted_types": ["share_code_result", "passport"]
+      },
+      "coordinator_verification": true
+    }
+  ]
+}

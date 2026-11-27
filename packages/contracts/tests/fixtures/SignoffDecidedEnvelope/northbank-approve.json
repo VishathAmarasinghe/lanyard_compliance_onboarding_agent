@@ -1,0 +1,20 @@
+{
+  "message_id": "2622bbf9-5e13-59b8-9bec-571417d08098",
+  "type": "case.signoff_decided",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "expected_case_version": 11,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:signoff:11",
+  "payload": {
+    "token_id": "850ee8a5-2e04-5eab-a21e-a0fb0ecb534d",
+    "decided_at": "2026-11-28T10:00:00Z",
+    "signer_email": "hr@northbank.example.test",
+    "decision": {
+      "decision": "approve",
+      "comment": null
+    }
+  }
+}

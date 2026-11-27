@@ -1,0 +1,13 @@
+{
+  "type": "https://lanyard.example.test/problems/validation",
+  "title": "Invalid request body",
+  "status": 400,
+  "detail": "One field is invalid.",
+  "instance": "/v1/cases/TB-2026-0142/review",
+  "errors": [
+    {
+      "path": "decisions[0].reject_reason_code",
+      "message": "a reject decision needs reject_reason_code"
+    }
+  ]
+}

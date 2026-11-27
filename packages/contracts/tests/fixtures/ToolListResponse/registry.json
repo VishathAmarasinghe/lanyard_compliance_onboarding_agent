@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "name": "check_public_holiday",
+      "description": "Count working days before a start date in Sri Lanka, including Poya days.",
+      "version": "1.0.0",
+      "risk": "read",
+      "approval": "automatic",
+      "timeout_s": 2,
+      "enabled_for": ["lumio", "orbit"]
+    }
+  ]
+}

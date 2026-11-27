@@ -1,0 +1,95 @@
+{
+  "document_id": "00cbf03f-ce65-543b-8115-d039dc8b8b02",
+  "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+  "schema_version": 1,
+  "pages": [1],
+  "data": {
+    "document_type": "brp",
+    "full_name": {
+      "value": "Priya Suresh Nair",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "NAIR PRIYA SURESH"
+      },
+      "model_confidence": 0.88,
+      "checks": [],
+      "confidence": 0.88
+    },
+    "brp_number": {
+      "value": "ZU1234567",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "ZU1234567"
+      },
+      "model_confidence": 0.88,
+      "checks": [],
+      "confidence": 0.88
+    },
+    "date_of_birth": {
+      "value": "1991-04-17",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "17.04.1991"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "nationality": {
+      "value": "IND",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "IND"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "permit_type": {
+      "value": "Skilled Worker",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "SKILLED WORKER"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "expiry_date": {
+      "value": "2024-12-31",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "c2e15b81-7684-5b90-b3a5-14fcd77786c9",
+        "page": 1,
+        "quote": "31.12.2024"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "remarks": {
+      "value": null,
+      "status": "not_found",
+      "evidence": null,
+      "model_confidence": 0.0,
+      "checks": [],
+      "confidence": 0.0
+    }
+  }
+}

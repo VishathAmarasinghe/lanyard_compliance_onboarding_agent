@@ -1,0 +1,25 @@
+{
+  "message_id": "5ede5bf5-c95f-5fe5-904f-c8962785a9bc",
+  "type": "case.review_decided",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "expected_case_version": 7,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:review:correct-field",
+  "payload": {
+    "review_id": "5aabc4b3-fa37-5941-8d5d-09dabb64d002",
+    "reviewer_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+    "decided_at": "2026-11-27T11:20:00+05:30",
+    "decision": {
+      "kind": "correct_field",
+      "correction": {
+        "document_id": "26563c68-3690-51d1-bf4b-47f252acf143",
+        "field_path": "date_of_birth",
+        "new_value": "1991-04-17",
+        "reason": "Glare hid the day; MRZ line 2 confirms it."
+      }
+    }
+  }
+}

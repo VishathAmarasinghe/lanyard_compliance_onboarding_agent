@@ -119,7 +119,7 @@ gen: ## Export JSON Schema and generate TypeScript types and Zod
 
 .PHONY: gen-check
 gen-check: ## Fail if generated contracts are out of date
-	$(call not_yet,SPEC-01)
+	$(UV) run python -m lanyard_contracts.codegen --check
 
 .PHONY: export-graphs
 export-graphs: ## Write the case and agent graphs and tool manifest to exports/

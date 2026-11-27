@@ -1,0 +1,94 @@
+{
+  "document_id": "f015180d-bd7d-518b-85df-dfc60e0e50e0",
+  "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+  "schema_version": 1,
+  "pages": [2],
+  "data": {
+    "document_type": "degree_certificate",
+    "holder_name": {
+      "value": "Kasun Perera",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "KASUN PERERA"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "degree": {
+      "value": "Bachelor of Science",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "BACHELOR OF SCIENCE"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "field_of_study": {
+      "value": "Computer Science",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "COMPUTER SCIENCE"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "university": {
+      "value": "University of Moratuwa",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "UNIVERSITY OF MORATUWA"
+      },
+      "model_confidence": 0.95,
+      "checks": [
+        {
+          "check_id": "chk-uni-0141",
+          "check": "check_university",
+          "outcome": "pass",
+          "detail": null
+        }
+      ],
+      "confidence": 0.95
+    },
+    "award_date": {
+      "value": "2019-08-30",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "30th August 2019"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    },
+    "certificate_number": {
+      "value": "UOM-2019-04417",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "98d486fc-7d37-5f08-bf63-ac711dbc021e",
+        "page": 2,
+        "quote": "No. UOM-2019-04417"
+      },
+      "model_confidence": 0.95,
+      "checks": [],
+      "confidence": 0.95
+    }
+  }
+}

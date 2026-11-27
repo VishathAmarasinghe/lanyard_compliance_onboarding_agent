@@ -1,0 +1,18 @@
+{
+  "upload_id": "eef31947-0bdb-51df-ae58-720f5885dfa8",
+  "case_id": "TB-2026-0142",
+  "files": [
+    {
+      "file_id": "94e40232-70ad-511f-ad2c-8fb1f636b078",
+      "filename": "consent.pdf",
+      "status": "queued_for_scan",
+      "reason": null
+    },
+    {
+      "file_id": "3a6e0f3c-a325-5f74-a2e3-142410ba1c0e",
+      "filename": "video.mov",
+      "status": "rejected_at_intake",
+      "reason": "too_large"
+    }
+  ]
+}

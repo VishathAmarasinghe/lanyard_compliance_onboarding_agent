@@ -1,0 +1,25 @@
+{
+  "message_id": "3278c7f8-4e35-5ebd-b937-627313bc690e",
+  "type": "scan.failed",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "f5e6edb3-9fc9-5a81-9cd2-e63df672cb5c:268e4a01-7bee-54a1-8104-871c92a3717f:failed",
+  "payload": {
+    "upload_id": "f5e6edb3-9fc9-5a81-9cd2-e63df672cb5c",
+    "purpose": "case",
+    "verdict": {
+      "status": "failed",
+      "file_id": "268e4a01-7bee-54a1-8104-871c92a3717f",
+      "filename": "invoice.pdf",
+      "sha256": "9045129a7779557b925f8857bae0cf759045129a7779557b925f8857bae0cf75",
+      "source": "attachment",
+      "parent_file_id": null,
+      "name_mismatch": true,
+      "reason": "infected",
+      "true_type": "text/plain",
+      "detail": "ClamAV: Eicar-Signature"
+    }
+  }
+}

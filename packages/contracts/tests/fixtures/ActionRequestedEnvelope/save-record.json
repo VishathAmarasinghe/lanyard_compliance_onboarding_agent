@@ -1,0 +1,18 @@
+{
+  "message_id": "54b92474-1920-583b-ba07-3c12cb921afa",
+  "type": "action.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0141",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0141:save_record:8",
+  "payload": {
+    "action_id": "95da2a27-055f-5e6b-b331-a8940a97a452",
+    "approval_id": null,
+    "action": {
+      "type": "save_record",
+      "placement_id": "24e73cb6-2ee6-5f29-8645-007638385987"
+    }
+  }
+}

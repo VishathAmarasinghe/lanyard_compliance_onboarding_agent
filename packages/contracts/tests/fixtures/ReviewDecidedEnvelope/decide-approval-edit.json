@@ -1,0 +1,30 @@
+{
+  "message_id": "06258973-6ff1-5472-9260-b2fce71e0699",
+  "type": "case.review_decided",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0142",
+  "expected_case_version": 7,
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0142:review:decide-approval-edit",
+  "payload": {
+    "review_id": "dad35558-e3f2-5372-b8c3-a2d4b5e83726",
+    "reviewer_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+    "decided_at": "2026-11-27T11:20:00+05:30",
+    "decision": {
+      "kind": "decide_approval",
+      "approval_id": "75e03773-372f-5926-b1f3-7bded7dc9f50",
+      "batch_approval_id": null,
+      "decision": {
+        "decision": "edit",
+        "edited_email": {
+          "subject": "Two items needed before Monday",
+          "body_text": "Dear Priya,\n\nPlease send your share code and the signed consent form.\n\nKind regards,\nTalentBridge"
+        },
+        "reject_reason_code": null,
+        "note": "Softened the tone."
+      }
+    }
+  }
+}

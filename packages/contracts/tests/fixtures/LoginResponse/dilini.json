@@ -1,0 +1,10 @@
+{
+  "user": {
+    "user_id": "bd47b2e2-a5cd-5596-9077-8cde22848103",
+    "email": "dilini.coordinator@talentbridge.example.test",
+    "display_name": "Dilini",
+    "role": "coordinator",
+    "client_ids": ["lumio", "orbit"]
+  },
+  "csrf_token": "csrf-specimen-0123456789abcdef"
+}

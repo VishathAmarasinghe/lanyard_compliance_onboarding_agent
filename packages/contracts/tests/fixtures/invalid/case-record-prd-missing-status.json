@@ -1,0 +1,136 @@
+{
+  "model": "CaseRecord",
+  "error": "candidate.full_name.status: Input should be 'found', 'not_found' or 'unreadable'",
+  "rejected_by_zod": true,
+  "data": {
+    "schema_version": 1,
+    "case_id": "TB-2026-0142",
+    "client": "northbank",
+    "placement": {
+      "placement_id": "fa7411eb-b41d-5ce4-acf1-d1462eab57c9",
+      "role": "QA Lead",
+      "country": "GB",
+      "contract_type": "fixed_term",
+      "location": "London",
+      "start_date": "2026-11-30",
+      "end_date": null
+    },
+    "candidate": {
+      "full_name": {
+        "value": null,
+        "confidence": 0,
+        "status": "missing"
+      }
+    },
+    "documents": [
+      {
+        "document_id": "26563c68-3690-51d1-bf4b-47f252acf143",
+        "file": "passport.jpg",
+        "type": "passport",
+        "quality": "rotated, glare"
+      },
+      {
+        "document_id": "00cbf03f-ce65-543b-8115-d039dc8b8b02",
+        "file": "brp.jpg",
+        "type": "brp",
+        "quality": null
+      },
+      {
+        "document_id": "f60ec0c4-10cf-5800-9d64-43e9b51e40b2",
+        "file": "offer.pdf",
+        "type": "offer_contract"
+      }
+    ],
+    "checks": [
+      {
+        "check": "names_consistent",
+        "result": "pass",
+        "requirement_id": null,
+        "note": "Surname-first order on passport",
+        "rule": null
+      },
+      {
+        "check": "right_to_work_evidence",
+        "result": "fail",
+        "requirement_id": "gb.right_to_work",
+        "rule": {
+          "source": "UK right-to-work policy",
+          "section": "3.2",
+          "text": "A BRP is not accepted; a share code is required.",
+          "chunk_id": "policies__shared:uk-rtw-2026.1:s3.2",
+          "version": "2026.1"
+        }
+      },
+      {
+        "check": "background_check_consent",
+        "result": "missing",
+        "requirement_id": "northbank.background_consent",
+        "rule": {
+          "source": "Northbank client policy",
+          "section": "2.1"
+        }
+      }
+    ],
+    "state": "needs_review",
+    "route": "needs_review",
+    "priority": "urgent",
+    "degraded": false,
+    "reasons": [
+      {
+        "code": "RTW_EVIDENCE_NOT_ACCEPTED",
+        "text": "A BRP is not accepted; a share code is required.",
+        "citations": ["policies__shared:uk-rtw-2026.1:s3.2"]
+      },
+      {
+        "code": "CONSENT_MISSING",
+        "text": "Northbank's background-check consent is missing.",
+        "citations": ["policies__northbank:client-policy-2026.2:s2.1"]
+      },
+      {
+        "code": "START_DATE_URGENT",
+        "text": "Starts in 2 working days.",
+        "citations": ["chk-urgency-0142"]
+      }
+    ],
+    "next_actions": [
+      {
+        "type": "send_email",
+        "to": "candidate",
+        "needs_approval": true
+      }
+    ],
+    "versions": {
+      "rule_set_version": 3,
+      "settings_version": 2,
+      "model_snapshots": {
+        "agent": "gpt-5.2-2026-10-14",
+        "reader": "gpt-5.2-mini-2026-10-14"
+      },
+      "prompt_versions": {
+        "lanyard/agent/system": 14,
+        "lanyard/read/passport": 6
+      },
+      "index_versions": {
+        "policies__northbank": "policies__northbank__v4",
+        "policies__shared": "policies__shared__v7"
+      },
+      "policy_versions": {
+        "Northbank client policy": "2026.2",
+        "UK right-to-work policy": "2026.1"
+      },
+      "tool_versions": {
+        "search_policy": "1.2.0",
+        "check_passport_mrz": "1.0.0"
+      }
+    },
+    "cost": {
+      "model_calls": 9,
+      "tool_calls": 17,
+      "tokens_in": 48210,
+      "tokens_out": 3920,
+      "cost_usd": "0.2141",
+      "duration_ms": 71250
+    },
+    "generated_at": "2026-11-27T09:14:03Z"
+  }
+}

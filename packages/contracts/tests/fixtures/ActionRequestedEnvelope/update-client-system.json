@@ -1,0 +1,25 @@
+{
+  "message_id": "7128e882-8402-570f-8091-782ab17c027b",
+  "type": "action.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0160",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0160:update_client_system:8",
+  "payload": {
+    "action_id": "83b65edb-2fa4-5e3d-bda2-13400647a661",
+    "approval_id": null,
+    "action": {
+      "type": "update_client_system",
+      "connection_id": "5dac6d40-29e9-55eb-93f1-2c9f030c5102",
+      "tool_name": "create_ticket",
+      "arguments": {
+        "summary": "Onboard contractor TB-2026-0160",
+        "priority": 3,
+        "laptop": true,
+        "notes": null
+      }
+    }
+  }
+}

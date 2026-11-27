@@ -1,0 +1,26 @@
+{
+  "message_id": "12d73d74-80d1-52f1-8a64-dd56ccfe0fb1",
+  "type": "action.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": "TB-2026-0141",
+  "occurred_at": "2026-11-27T09:14:03Z",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "idempotency_key": "TB-2026-0141:append_sheet_row:8",
+  "payload": {
+    "action_id": "d336cb17-552a-53bd-9646-33aa802a6e50",
+    "approval_id": null,
+    "action": {
+      "type": "append_sheet_row",
+      "cells": [
+        "TB-2026-0141",
+        "Kasun Perera",
+        "Associate Software Engineer",
+        "2026-12-11",
+        "Ready",
+        "2026-11-27T09:16:00Z",
+        "TB-2026-0141:append_sheet_row:8"
+      ]
+    }
+  }
+}

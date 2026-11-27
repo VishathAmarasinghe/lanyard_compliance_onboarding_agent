@@ -1,0 +1,18 @@
+{
+  "scope": "shared",
+  "layer": "country",
+  "country": "LK",
+  "version": 1,
+  "effective_date": "2026-01-01",
+  "requirements": [
+    {
+      "requirement_id": "lk.identity",
+      "title": "Valid Sri Lankan identity document",
+      "document_type": "nic",
+      "conditions": {
+        "accepted_types": ["nic", "passport"]
+      },
+      "required_checks": ["validate_nic"]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "connection_id": "5dac6d40-29e9-55eb-93f1-2c9f030c5102",
+  "name": "orbit-tickets",
+  "url": "http://fake-orbit-mcp:8080/mcp",
+  "transport": "streamable_http",
+  "status": "discovered",
+  "created_at": "2026-11-27T09:14:03Z"
+}

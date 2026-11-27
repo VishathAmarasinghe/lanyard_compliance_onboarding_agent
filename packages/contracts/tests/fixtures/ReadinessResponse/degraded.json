@@ -1,0 +1,8 @@
+{
+  "status": "fail",
+  "checks": {
+    "postgres": "ok",
+    "rabbitmq": "ok",
+    "valkey": "fail"
+  }
+}
