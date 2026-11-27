@@ -115,7 +115,7 @@ seed: ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twi
 
 .PHONY: gen
 gen: ## Export JSON Schema and generate TypeScript types and Zod
-	$(call not_yet,SPEC-01)
+	$(UV) run python -m lanyard_contracts.codegen
 
 .PHONY: gen-check
 gen-check: ## Fail if generated contracts are out of date

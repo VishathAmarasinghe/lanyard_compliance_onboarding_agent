@@ -1,0 +1,7481 @@
+{
+  "$defs": {
+    "Accepted": {
+      "additionalProperties": false,
+      "description": "A 202 answer: the request was recorded and will be processed.",
+      "properties": {
+        "status": {
+          "const": "accepted",
+          "default": "accepted",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The record created, when there is one."
+        }
+      },
+      "title": "Accepted",
+      "type": "object"
+    },
+    "ActionParams": {
+      "description": "The parameters of one outbound action, chosen by `type`.",
+      "discriminator": {
+        "mapping": {
+          "append_sheet_row": "#/$defs/AppendSheetRowAction",
+          "notify_slack": "#/$defs/NotifySlackAction",
+          "save_record": "#/$defs/SaveRecordAction",
+          "send_email": "#/$defs/SendEmailAction",
+          "update_client_system": "#/$defs/UpdateClientSystemAction"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SaveRecordAction"
+        },
+        {
+          "$ref": "#/$defs/SendEmailAction"
+        },
+        {
+          "$ref": "#/$defs/NotifySlackAction"
+        },
+        {
+          "$ref": "#/$defs/AppendSheetRowAction"
+        },
+        {
+          "$ref": "#/$defs/UpdateClientSystemAction"
+        }
+      ],
+      "title": "ActionParams"
+    },
+    "ActionRequested": {
+      "additionalProperties": false,
+      "description": "Run one outbound action. The envelope's idempotency key makes a retry harmless.",
+      "properties": {
+        "action_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "approval_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The approval that released the action, when one was needed."
+        },
+        "action": {
+          "$ref": "#/$defs/ActionParams"
+        }
+      },
+      "required": [
+        "action_id",
+        "action"
+      ],
+      "title": "ActionRequested",
+      "type": "object"
+    },
+    "ActionRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `action.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "action.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ActionRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "case_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "ActionRequestedEnvelope",
+      "type": "object"
+    },
+    "ActionType": {
+      "description": "Outbound actions. The agent only names them; the workflow runs them after the gate.",
+      "enum": [
+        "save_record",
+        "send_email",
+        "notify_slack",
+        "append_sheet_row",
+        "update_client_system"
+      ],
+      "title": "ActionType",
+      "type": "string"
+    },
+    "AppendSheetRowAction": {
+      "additionalProperties": false,
+      "description": "Append one row to the client's spreadsheet; every cell is written as text.",
+      "properties": {
+        "type": {
+          "const": "append_sheet_row",
+          "type": "string"
+        },
+        "cells": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "cells"
+      ],
+      "title": "AppendSheetRowAction",
+      "type": "object"
+    },
+    "ApprovalDecision": {
+      "additionalProperties": false,
+      "description": "Body of `POST /approvals/{id}`: approve, edit or reject one outbound action.",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/ApprovalVerdict"
+        },
+        "edited_email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailEdit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required to edit."
+        },
+        "reject_reason_code": {
+          "anyOf": [
+            {
+              "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required to reject."
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "title": "ApprovalDecision",
+      "type": "object"
+    },
+    "ApprovalListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /approvals`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ApprovalSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ApprovalListResponse",
+      "type": "object"
+    },
+    "ApprovalMode": {
+      "description": "Whether an action runs on its own or waits for a person.",
+      "enum": [
+        "automatic",
+        "approval_required"
+      ],
+      "title": "ApprovalMode",
+      "type": "string"
+    },
+    "ApprovalRule": {
+      "additionalProperties": false,
+      "description": "The approval rule for one action, optionally for one email purpose only.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ActionType"
+        },
+        "email_purpose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailPurpose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mode": {
+          "$ref": "#/$defs/ApprovalMode"
+        }
+      },
+      "required": [
+        "action",
+        "mode"
+      ],
+      "title": "ApprovalRule",
+      "type": "object"
+    },
+    "ApprovalStatus": {
+      "description": "Lifecycle of an outbound action waiting for a person.",
+      "enum": [
+        "pending",
+        "approved",
+        "edited",
+        "rejected",
+        "sent"
+      ],
+      "title": "ApprovalStatus",
+      "type": "string"
+    },
+    "ApprovalSummary": {
+      "additionalProperties": false,
+      "description": "One outbound action waiting for approval.",
+      "properties": {
+        "approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "action_type": {
+          "$ref": "#/$defs/ActionType"
+        },
+        "email_purpose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailPurpose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "recipient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recipient"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/ApprovalStatus"
+        },
+        "templated": {
+          "description": "Rendered from a candidate template, so it may be batch-approved.",
+          "type": "boolean"
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailPreview"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "case_id",
+        "action_type",
+        "status",
+        "templated",
+        "created_at"
+      ],
+      "title": "ApprovalSummary",
+      "type": "object"
+    },
+    "ApprovalVerdict": {
+      "description": "A person's decision on one outbound action.",
+      "enum": [
+        "approve",
+        "edit",
+        "reject"
+      ],
+      "title": "ApprovalVerdict",
+      "type": "string"
+    },
+    "AskForMore": {
+      "additionalProperties": false,
+      "description": "Send the case to Waiting on candidate with a drafted request for these items.",
+      "properties": {
+        "kind": {
+          "const": "ask_for_more",
+          "type": "string"
+        },
+        "requirement_ids": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Points to include in the draft."
+        }
+      },
+      "required": [
+        "kind",
+        "requirement_ids"
+      ],
+      "title": "AskForMore",
+      "type": "object"
+    },
+    "AssignPlacement": {
+      "additionalProperties": false,
+      "description": "Triage: the coordinator picks the placement for an unmatched email (PRD B6).",
+      "properties": {
+        "kind": {
+          "const": "assign_placement",
+          "type": "string"
+        },
+        "placement_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "placement_id"
+      ],
+      "title": "AssignPlacement",
+      "type": "object"
+    },
+    "AuthResult": {
+      "description": "SPF or DKIM result as reported by the email provider.",
+      "enum": [
+        "pass",
+        "fail",
+        "softfail",
+        "neutral",
+        "none",
+        "temperror",
+        "permerror"
+      ],
+      "title": "AuthResult",
+      "type": "string"
+    },
+    "BackgroundCheckConsentData": {
+      "additionalProperties": false,
+      "description": "A background-check consent form.",
+      "properties": {
+        "document_type": {
+          "const": "background_check_consent",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "client_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "signed": {
+          "$ref": "#/$defs/BoolField"
+        },
+        "signed_date": {
+          "$ref": "#/$defs/DateField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "client_name",
+        "signed",
+        "signed_date"
+      ],
+      "title": "BackgroundCheckConsentData",
+      "type": "object"
+    },
+    "BankDetailsData": {
+      "additionalProperties": false,
+      "description": "A bank letter or bank details form.",
+      "properties": {
+        "document_type": {
+          "const": "bank_details",
+          "type": "string"
+        },
+        "account_holder": {
+          "$ref": "#/$defs/StrField"
+        },
+        "bank_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "branch": {
+          "$ref": "#/$defs/StrField"
+        },
+        "account_number": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "letter_date": {
+          "$ref": "#/$defs/DateField"
+        }
+      },
+      "required": [
+        "document_type",
+        "account_holder",
+        "bank_name",
+        "branch",
+        "account_number",
+        "letter_date"
+      ],
+      "title": "BankDetailsData",
+      "type": "object"
+    },
+    "BatchApprovalRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /approvals/batch`: approve many drafted candidate requests at once.",
+      "properties": {
+        "approval_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "approval_ids"
+      ],
+      "title": "BatchApprovalRequest",
+      "type": "object"
+    },
+    "BatchApprovalResponse": {
+      "additionalProperties": false,
+      "description": "`POST /approvals/batch`: each approval keeps its own status and audit entry.",
+      "properties": {
+        "batch_approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "approval_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "batch_approval_id",
+        "approval_ids"
+      ],
+      "title": "BatchApprovalResponse",
+      "type": "object"
+    },
+    "BoolField": {
+      "additionalProperties": false,
+      "description": "An extracted yes or no, such as whether a document is signed.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "BoolField",
+      "type": "object"
+    },
+    "BrpData": {
+      "additionalProperties": false,
+      "description": "A UK biometric residence permit. Not accepted as right-to-work evidence since April 2022.",
+      "properties": {
+        "document_type": {
+          "const": "brp",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "brp_number": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "date_of_birth": {
+          "$ref": "#/$defs/DateField",
+          "x-lanyard-sensitive": true
+        },
+        "nationality": {
+          "$ref": "#/$defs/StrField"
+        },
+        "permit_type": {
+          "$ref": "#/$defs/StrField"
+        },
+        "expiry_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "remarks": {
+          "$ref": "#/$defs/StrField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "brp_number",
+        "date_of_birth",
+        "nationality",
+        "permit_type",
+        "expiry_date",
+        "remarks"
+      ],
+      "title": "BrpData",
+      "type": "object"
+    },
+    "CandidateRecord": {
+      "additionalProperties": false,
+      "description": "The candidate's details in the case record, each with its source.",
+      "properties": {
+        "full_name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "date_of_birth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "nationality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "nic_number": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "passport_number": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        }
+      },
+      "title": "CandidateRecord",
+      "type": "object"
+    },
+    "CandidateSummary": {
+      "additionalProperties": false,
+      "description": "The candidate, as shown to staff.",
+      "properties": {
+        "candidate_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "full_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        }
+      },
+      "required": [
+        "candidate_id",
+        "full_name"
+      ],
+      "title": "CandidateSummary",
+      "type": "object"
+    },
+    "CaseDetail": {
+      "additionalProperties": false,
+      "description": "Everything the case page shows (architecture section 18, SPEC-17 R17-2).",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/CaseState"
+        },
+        "priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "candidate_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "working_days_to_start": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "review_due_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "top_reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reason_count": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "triage": {
+          "default": false,
+          "description": "No confident placement match yet.",
+          "type": "boolean"
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "security_flag": {
+          "default": false,
+          "type": "boolean"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlacementSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/DocumentSummary"
+          },
+          "type": "array"
+        },
+        "failed_files": {
+          "items": {
+            "$ref": "#/$defs/FailedFile"
+          },
+          "type": "array"
+        },
+        "extractions": {
+          "items": {
+            "$ref": "#/$defs/Extraction"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ItemStatus"
+          },
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/Reason"
+          },
+          "type": "array"
+        },
+        "rtw_checks": {
+          "items": {
+            "$ref": "#/$defs/RtwCheckRecord"
+          },
+          "type": "array"
+        },
+        "timeline": {
+          "items": {
+            "$ref": "#/$defs/CaseEvent"
+          },
+          "type": "array"
+        },
+        "versions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VersionsUsed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CostSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pending_approvals": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "case_id",
+        "version",
+        "state",
+        "priority",
+        "lane",
+        "updated_at"
+      ],
+      "title": "CaseDetail",
+      "type": "object"
+    },
+    "CaseEvent": {
+      "additionalProperties": false,
+      "description": "One entry of the case's append-only history.",
+      "properties": {
+        "seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": {
+          "description": "For example 'state_changed', 'email_received'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "actor": {
+          "description": "'system', 'candidate', or a user ID.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The state after the event."
+        }
+      },
+      "required": [
+        "seq",
+        "type",
+        "at",
+        "actor",
+        "summary"
+      ],
+      "title": "CaseEvent",
+      "type": "object"
+    },
+    "CaseListQuery": {
+      "additionalProperties": false,
+      "description": "Query parameters of `GET /cases`. The default order is urgency: priority, start date.",
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Priority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "title": "CaseListQuery",
+      "type": "object"
+    },
+    "CaseListResponse": {
+      "additionalProperties": false,
+      "description": "A page of the inbox.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CaseSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CaseListResponse",
+      "type": "object"
+    },
+    "CaseRecord": {
+      "additionalProperties": false,
+      "description": "The case as one JSON record: what was found, checked against which rule, and why the\ncase took its route (PRD \"Data captured\", REVIEW G04). Written to the placement on save.",
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "client": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementRecord"
+        },
+        "candidate": {
+          "$ref": "#/$defs/CandidateRecord"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RecordDocument"
+          },
+          "type": "array"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/RecordCheck"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/CaseState"
+        },
+        "route": {
+          "$ref": "#/$defs/Route"
+        },
+        "priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/Reason"
+          },
+          "type": "array"
+        },
+        "next_actions": {
+          "items": {
+            "$ref": "#/$defs/RecordAction"
+          },
+          "type": "array"
+        },
+        "versions": {
+          "$ref": "#/$defs/VersionsUsed"
+        },
+        "cost": {
+          "$ref": "#/$defs/CostSummary"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id",
+        "client",
+        "placement",
+        "candidate",
+        "documents",
+        "checks",
+        "state",
+        "route",
+        "priority",
+        "reasons",
+        "versions",
+        "cost",
+        "generated_at"
+      ],
+      "title": "CaseRecord",
+      "type": "object"
+    },
+    "CaseReviewDecision": {
+      "description": "Body of `POST /cases/{id}/review`.",
+      "discriminator": {
+        "mapping": {
+          "ask_for_more": "#/$defs/AskForMore",
+          "assign_placement": "#/$defs/AssignPlacement",
+          "decide_reasons": "#/$defs/DecideReasons",
+          "reject": "#/$defs/RejectCase",
+          "set_document_type": "#/$defs/SetDocumentType",
+          "withdraw": "#/$defs/Withdraw"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DecideReasons"
+        },
+        {
+          "$ref": "#/$defs/AskForMore"
+        },
+        {
+          "$ref": "#/$defs/Withdraw"
+        },
+        {
+          "$ref": "#/$defs/RejectCase"
+        },
+        {
+          "$ref": "#/$defs/AssignPlacement"
+        },
+        {
+          "$ref": "#/$defs/SetDocumentType"
+        }
+      ],
+      "title": "CaseReviewDecision"
+    },
+    "CaseState": {
+      "description": "The seven case states (architecture section 8). Only the workflow changes state.",
+      "enum": [
+        "received",
+        "checking",
+        "waiting_on_candidate",
+        "needs_review",
+        "client_signoff",
+        "ready",
+        "closed"
+      ],
+      "title": "CaseState",
+      "type": "string"
+    },
+    "CaseSummary": {
+      "additionalProperties": false,
+      "description": "One row of the inbox. Client and placement fields are null while a case is in triage.",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/CaseState"
+        },
+        "priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "candidate_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "working_days_to_start": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "review_due_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "top_reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reason_count": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "triage": {
+          "default": false,
+          "description": "No confident placement match yet.",
+          "type": "boolean"
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "security_flag": {
+          "default": false,
+          "type": "boolean"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id",
+        "version",
+        "state",
+        "priority",
+        "lane",
+        "updated_at"
+      ],
+      "title": "CaseSummary",
+      "type": "object"
+    },
+    "CheckOutcome": {
+      "description": "Result of a code check.",
+      "enum": [
+        "pass",
+        "fail",
+        "inconclusive"
+      ],
+      "title": "CheckOutcome",
+      "type": "string"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "description": "One code check (MRZ digits, NIC birth date, dates, name match). Reasons cite `check_id`.",
+      "properties": {
+        "check_id": {
+          "description": "A retrieved chunk ID or a code-check ID.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "check": {
+          "description": "The check's name, for example 'mrz_check_digits'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/CheckOutcome"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "check_id",
+        "check",
+        "outcome"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "ClearanceResult": {
+      "description": "The outcome printed on a police clearance certificate.",
+      "enum": [
+        "no_record",
+        "record_found"
+      ],
+      "title": "ClearanceResult",
+      "type": "string"
+    },
+    "ClearanceResultField": {
+      "additionalProperties": false,
+      "description": "The result printed on a police clearance.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClearanceResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "ClearanceResultField",
+      "type": "object"
+    },
+    "ClientRulesResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/rules`: the client's rule sets, newest version first.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "rule_sets": {
+          "items": {
+            "$ref": "#/$defs/RuleSet"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client_id",
+        "rule_sets"
+      ],
+      "title": "ClientRulesResponse",
+      "type": "object"
+    },
+    "ClientSettings": {
+      "additionalProperties": false,
+      "description": "One client's settings, validated before anything is written (scope A4).",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "auto_approval_allowed": {
+          "type": "boolean"
+        },
+        "automation_enabled": {
+          "description": "The client's kill switch for automatic Ready.",
+          "type": "boolean"
+        },
+        "default_confidence_threshold": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "confidence_thresholds": {
+          "patternProperties": {
+            "^[a-z_]+\\.[a-z_][a-z0-9_]*$": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "propertyNames": {
+            "description": "'<document_type>.<field>', for example 'passport.date_of_birth'."
+          },
+          "type": "object"
+        },
+        "signoff": {
+          "$ref": "#/$defs/SignoffSettings"
+        },
+        "urgent_window_working_days": {
+          "maximum": 60,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reminder_interval_working_days": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "chase_limit": {
+          "maximum": 20,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_time_limit_hours": {
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "escalation_working_days_before_start": {
+          "maximum": 60,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retention": {
+          "$ref": "#/$defs/RetentionRule"
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone"
+        },
+        "template_set": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "handoff_destinations": {
+          "items": {
+            "$ref": "#/$defs/HandoffDestination"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SheetSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "slack_channel": {
+          "anyOf": [
+            {
+              "pattern": "^#?[a-z0-9][a-z0-9_-]{0,79}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handoff_email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the 'email' hand-off goes; defaults to the HR contact."
+        },
+        "approval_rules": {
+          "items": {
+            "$ref": "#/$defs/ApprovalRule"
+          },
+          "type": "array"
+        },
+        "enabled_tools": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowed_mcp_tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolGrant"
+          },
+          "type": "array"
+        },
+        "audit_sample_rate": {
+          "default": 0,
+          "description": "Share of automatic Ready cases sampled for audit (REVIEW G37).",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "policy_documents": {
+          "items": {
+            "$ref": "#/$defs/PolicyDocumentRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client_id",
+        "name",
+        "country",
+        "auto_approval_allowed",
+        "automation_enabled",
+        "default_confidence_threshold",
+        "signoff",
+        "urgent_window_working_days",
+        "reminder_interval_working_days",
+        "chase_limit",
+        "review_time_limit_hours",
+        "escalation_working_days_before_start",
+        "retention",
+        "tone",
+        "template_set",
+        "handoff_destinations"
+      ],
+      "title": "ClientSettings",
+      "type": "object"
+    },
+    "ClientSettingsResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version.",
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "effective_from": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/ClientSettings"
+        }
+      },
+      "required": [
+        "version",
+        "effective_from",
+        "settings"
+      ],
+      "title": "ClientSettingsResponse",
+      "type": "object"
+    },
+    "ContractType": {
+      "description": "Kind of engagement; rule sets can differ by contract type.",
+      "enum": [
+        "contractor",
+        "fixed_term",
+        "permanent"
+      ],
+      "title": "ContractType",
+      "type": "string"
+    },
+    "ContractTypeField": {
+      "additionalProperties": false,
+      "description": "An extracted contract type, mapped to Lanyard's values.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "ContractTypeField",
+      "type": "object"
+    },
+    "CorrectField": {
+      "additionalProperties": false,
+      "description": "A field correction, as forwarded to the workflow.",
+      "properties": {
+        "kind": {
+          "const": "correct_field",
+          "type": "string"
+        },
+        "correction": {
+          "$ref": "#/$defs/FieldCorrection"
+        }
+      },
+      "required": [
+        "kind",
+        "correction"
+      ],
+      "title": "CorrectField",
+      "type": "object"
+    },
+    "CostSummary": {
+      "additionalProperties": false,
+      "description": "Token, call and cost totals for a run or a case (REVIEW G25).",
+      "properties": {
+        "model_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens_in": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens_out": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model_calls",
+        "tool_calls",
+        "tokens_in",
+        "tokens_out",
+        "cost_usd",
+        "duration_ms"
+      ],
+      "title": "CostSummary",
+      "type": "object"
+    },
+    "Country": {
+      "description": "ISO 3166-1 alpha-2 codes of the countries Lanyard has rules for.",
+      "enum": [
+        "LK",
+        "GB"
+      ],
+      "title": "Country",
+      "type": "string"
+    },
+    "CurrentUser": {
+      "additionalProperties": false,
+      "description": "`GET /auth/me`. Coordinators see only their assigned clients (REVIEW G03).",
+      "properties": {
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "email": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "display_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/UserRole"
+        },
+        "client_ids": {
+          "description": "Assigned clients; every client for admins and the compliance lead.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "user_id",
+        "email",
+        "display_name",
+        "role",
+        "client_ids"
+      ],
+      "title": "CurrentUser",
+      "type": "object"
+    },
+    "DateField": {
+      "additionalProperties": false,
+      "description": "An extracted date, normalised to YYYY-MM-DD.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "DateField",
+      "type": "object"
+    },
+    "DecideApproval": {
+      "additionalProperties": false,
+      "description": "An approval decision, as forwarded to the workflow to resume the action step.",
+      "properties": {
+        "kind": {
+          "const": "decide_approval",
+          "type": "string"
+        },
+        "approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "batch_approval_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when the decision came from a batch approval."
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision"
+        }
+      },
+      "required": [
+        "kind",
+        "approval_id",
+        "decision"
+      ],
+      "title": "DecideApproval",
+      "type": "object"
+    },
+    "DecideReasons": {
+      "additionalProperties": false,
+      "description": "One decision per reason in the review packet.",
+      "properties": {
+        "kind": {
+          "const": "decide_reasons",
+          "type": "string"
+        },
+        "decisions": {
+          "items": {
+            "$ref": "#/$defs/ReasonDecision"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "decisions"
+      ],
+      "title": "DecideReasons",
+      "type": "object"
+    },
+    "DecisionAccepted": {
+      "additionalProperties": false,
+      "description": "The answer to a review, correction, right-to-work or approval request.",
+      "properties": {
+        "status": {
+          "const": "accepted",
+          "default": "accepted",
+          "type": "string"
+        },
+        "review_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "review_id",
+        "case_id"
+      ],
+      "title": "DecisionAccepted",
+      "type": "object"
+    },
+    "DegreeCertificateData": {
+      "additionalProperties": false,
+      "description": "A degree certificate.",
+      "properties": {
+        "document_type": {
+          "const": "degree_certificate",
+          "type": "string"
+        },
+        "holder_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "degree": {
+          "$ref": "#/$defs/StrField"
+        },
+        "field_of_study": {
+          "$ref": "#/$defs/StrField"
+        },
+        "university": {
+          "$ref": "#/$defs/StrField"
+        },
+        "award_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "certificate_number": {
+          "$ref": "#/$defs/StrField"
+        }
+      },
+      "required": [
+        "document_type",
+        "holder_name",
+        "degree",
+        "field_of_study",
+        "university",
+        "award_date",
+        "certificate_number"
+      ],
+      "title": "DegreeCertificateData",
+      "type": "object"
+    },
+    "DocumentData": {
+      "description": "The typed data of one document, chosen by `document_type`.",
+      "discriminator": {
+        "mapping": {
+          "background_check_consent": "#/$defs/BackgroundCheckConsentData",
+          "bank_details": "#/$defs/BankDetailsData",
+          "brp": "#/$defs/BrpData",
+          "degree_certificate": "#/$defs/DegreeCertificateData",
+          "emergency_contact": "#/$defs/EmergencyContactData",
+          "joiner_roster": "#/$defs/JoinerRosterData",
+          "nic": "#/$defs/NicData",
+          "offer_contract": "#/$defs/OfferContractData",
+          "passport": "#/$defs/PassportData",
+          "police_clearance": "#/$defs/PoliceClearanceData",
+          "right_to_work_evidence": "#/$defs/RightToWorkEvidenceData",
+          "share_code_result": "#/$defs/ShareCodeResultData",
+          "signed_nda": "#/$defs/SignedNdaData",
+          "unknown": "#/$defs/UnknownDocumentData"
+        },
+        "propertyName": "document_type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PassportData"
+        },
+        {
+          "$ref": "#/$defs/NicData"
+        },
+        {
+          "$ref": "#/$defs/BrpData"
+        },
+        {
+          "$ref": "#/$defs/ShareCodeResultData"
+        },
+        {
+          "$ref": "#/$defs/RightToWorkEvidenceData"
+        },
+        {
+          "$ref": "#/$defs/DegreeCertificateData"
+        },
+        {
+          "$ref": "#/$defs/PoliceClearanceData"
+        },
+        {
+          "$ref": "#/$defs/SignedNdaData"
+        },
+        {
+          "$ref": "#/$defs/BackgroundCheckConsentData"
+        },
+        {
+          "$ref": "#/$defs/BankDetailsData"
+        },
+        {
+          "$ref": "#/$defs/OfferContractData"
+        },
+        {
+          "$ref": "#/$defs/EmergencyContactData"
+        },
+        {
+          "$ref": "#/$defs/JoinerRosterData"
+        },
+        {
+          "$ref": "#/$defs/UnknownDocumentData"
+        }
+      ],
+      "title": "DocumentData"
+    },
+    "DocumentSummary": {
+      "additionalProperties": false,
+      "description": "A document on a case: a passed file, or one document split out of it.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_type": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "quality_notes": {
+          "description": "For example 'rotated', 'glare', 'low light'.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name_mismatch": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "document_id",
+        "file_id",
+        "filename",
+        "document_type",
+        "pages"
+      ],
+      "title": "DocumentSummary",
+      "type": "object"
+    },
+    "DocumentType": {
+      "description": "Every kind of document Lanyard recognises (architecture section 11, PRD C8).",
+      "enum": [
+        "passport",
+        "nic",
+        "brp",
+        "share_code_result",
+        "right_to_work_evidence",
+        "degree_certificate",
+        "police_clearance",
+        "signed_nda",
+        "background_check_consent",
+        "bank_details",
+        "offer_contract",
+        "emergency_contact",
+        "joiner_roster",
+        "unknown"
+      ],
+      "title": "DocumentType",
+      "type": "string"
+    },
+    "EmailEdit": {
+      "additionalProperties": false,
+      "description": "A reviewer's edit of a drafted email. Recipients cannot be edited (scope P7).",
+      "properties": {
+        "subject": {
+          "maxLength": 998,
+          "minLength": 1,
+          "type": "string"
+        },
+        "body_text": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "body_text"
+      ],
+      "title": "EmailEdit",
+      "type": "object"
+    },
+    "EmailPreview": {
+      "additionalProperties": false,
+      "description": "The drafted email, exactly as it would be sent.",
+      "properties": {
+        "to": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "cc": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "maxLength": 998,
+          "minLength": 1,
+          "type": "string"
+        },
+        "body_text": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "to",
+        "subject",
+        "body_text"
+      ],
+      "title": "EmailPreview",
+      "type": "object"
+    },
+    "EmailPurpose": {
+      "description": "Why an email is sent; picks the template and the approval rule.",
+      "enum": [
+        "candidate_request",
+        "reminder",
+        "resend_request",
+        "welcome",
+        "signoff_request",
+        "client_handoff"
+      ],
+      "title": "EmailPurpose",
+      "type": "string"
+    },
+    "EmergencyContactData": {
+      "additionalProperties": false,
+      "description": "An emergency contact, from a form or from the email body (REVIEW C14).",
+      "properties": {
+        "document_type": {
+          "const": "emergency_contact",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "relationship": {
+          "$ref": "#/$defs/StrField"
+        },
+        "phone": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        }
+      },
+      "required": [
+        "document_type",
+        "name",
+        "relationship",
+        "phone"
+      ],
+      "title": "EmergencyContactData",
+      "type": "object"
+    },
+    "Envelope": {
+      "description": "Any message on the wire, parsed into its envelope class by `type`.",
+      "discriminator": {
+        "mapping": {
+          "action.requested": "#/$defs/ActionRequestedEnvelope",
+          "case.files_ready": "#/$defs/FilesReadyEnvelope",
+          "case.review_decided": "#/$defs/ReviewDecidedEnvelope",
+          "case.signoff_decided": "#/$defs/SignoffDecidedEnvelope",
+          "case.timer_fired": "#/$defs/TimerFiredEnvelope",
+          "ingest.requested": "#/$defs/IngestRequestedEnvelope",
+          "scan.failed": "#/$defs/ScanFailedEnvelope",
+          "scan.passed": "#/$defs/ScanPassedEnvelope",
+          "scan.requested": "#/$defs/ScanRequestedEnvelope"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ScanRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/ScanPassedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/ScanFailedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/FilesReadyEnvelope"
+        },
+        {
+          "$ref": "#/$defs/ReviewDecidedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/SignoffDecidedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/TimerFiredEnvelope"
+        },
+        {
+          "$ref": "#/$defs/ActionRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/IngestRequestedEnvelope"
+        }
+      ],
+      "title": "Envelope"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "Where a value was read: the file (or email body), the page and the exact text.",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/EvidenceSource",
+          "default": "file"
+        },
+        "file_id": {
+          "description": "The file ID, or the inbound email ID when source is 'email_body'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for files."
+        },
+        "quote": {
+          "description": "The exact text as read.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional box on the page; vision readers rarely give one."
+        }
+      },
+      "required": [
+        "file_id",
+        "quote"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "EvidenceSource": {
+      "description": "What the evidence points at: a file, or the body of the email (REVIEW G05).",
+      "enum": [
+        "file",
+        "email_body"
+      ],
+      "title": "EvidenceSource",
+      "type": "string"
+    },
+    "Extraction": {
+      "additionalProperties": false,
+      "description": "One document read from a file: its pages, its typed data and any security flags.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "data": {
+          "$ref": "#/$defs/DocumentData"
+        },
+        "identities_detected": {
+          "default": 1,
+          "description": "More than one means several people's documents in one file.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "security_flags": {
+          "items": {
+            "$ref": "#/$defs/SecurityFlag"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "file_id",
+        "pages",
+        "data"
+      ],
+      "title": "Extraction",
+      "type": "object"
+    },
+    "FailedFile": {
+      "additionalProperties": false,
+      "description": "A file that did not pass the scan, with its reason.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/FailureReason"
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "reason"
+      ],
+      "title": "FailedFile",
+      "type": "object"
+    },
+    "FailedVerdict": {
+      "additionalProperties": false,
+      "description": "A refused file. It stays in quarantine and never reaches the clean bucket.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 of the file's bytes.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "parent_file_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name_mismatch": {
+          "default": false,
+          "description": "The file name claims a different type than the content.",
+          "type": "boolean"
+        },
+        "status": {
+          "const": "failed",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/FailureReason"
+        },
+        "true_type": {
+          "anyOf": [
+            {
+              "description": "A lower-case media type, for example 'application/pdf'.",
+              "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Internal detail for staff; never sent to the candidate."
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "sha256",
+        "source",
+        "status",
+        "reason"
+      ],
+      "title": "FailedVerdict",
+      "type": "object"
+    },
+    "FailureReason": {
+      "description": "Why a file was refused. Closed list: anything else is a scanner error and retries.",
+      "enum": [
+        "infected",
+        "encrypted",
+        "unsupported",
+        "too_large",
+        "corrupt",
+        "macro",
+        "active_content",
+        "archive_limit",
+        "rejected_at_intake"
+      ],
+      "title": "FailureReason",
+      "type": "string"
+    },
+    "FieldCorrection": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "field_path": {
+          "description": "Dotted path of a field in an extraction, for example 'date_of_birth'.",
+          "maxLength": 200,
+          "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*|\\[[0-9]+\\])*$",
+          "type": "string"
+        },
+        "new_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "field_path",
+        "new_value",
+        "reason"
+      ],
+      "title": "FieldCorrection",
+      "type": "object"
+    },
+    "FieldProblem": {
+      "additionalProperties": false,
+      "description": "One invalid field in a request.",
+      "properties": {
+        "path": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "message"
+      ],
+      "title": "FieldProblem",
+      "type": "object"
+    },
+    "FieldStatus": {
+      "description": "Whether a value was read. The PRD's \"missing\" is `not_found` (REVIEW C02).",
+      "enum": [
+        "found",
+        "not_found",
+        "unreadable"
+      ],
+      "title": "FieldStatus",
+      "type": "string"
+    },
+    "FileSource": {
+      "description": "Where a file came from inside an email or upload.",
+      "enum": [
+        "attachment",
+        "inline_image",
+        "archive_member",
+        "forwarded_attachment",
+        "manual_upload"
+      ],
+      "title": "FileSource",
+      "type": "string"
+    },
+    "FileVerdict": {
+      "description": "The scan result for one file: passed with a clean copy, or failed with a reason.",
+      "discriminator": {
+        "mapping": {
+          "failed": "#/$defs/FailedVerdict",
+          "passed": "#/$defs/PassedVerdict"
+        },
+        "propertyName": "status"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PassedVerdict"
+        },
+        {
+          "$ref": "#/$defs/FailedVerdict"
+        }
+      ],
+      "title": "FileVerdict"
+    },
+    "FilesReady": {
+      "additionalProperties": false,
+      "description": "Every file of a case upload is settled. Valid with no files (an email with no attachment).",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "inbound_email_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The email the files came with; none for a manual upload."
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "maxLength": 998,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "That email's Message-ID, for thread matching."
+        },
+        "verdicts": {
+          "items": {
+            "$ref": "#/$defs/FileVerdict"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "upload_id"
+      ],
+      "title": "FilesReady",
+      "type": "object"
+    },
+    "FilesReadyEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.files_ready`; `case_id` is set when a manual upload names a case.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.files_ready",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/FilesReady"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "FilesReadyEnvelope",
+      "type": "object"
+    },
+    "HandoffDestination": {
+      "description": "Where a Ready case is handed off (PRD F23).",
+      "enum": [
+        "sheet",
+        "mcp_ticket",
+        "email",
+        "slack"
+      ],
+      "title": "HandoffDestination",
+      "type": "string"
+    },
+    "HealthResponse": {
+      "additionalProperties": false,
+      "description": "`GET /healthz`.",
+      "properties": {
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "type": "string"
+        }
+      },
+      "title": "HealthResponse",
+      "type": "object"
+    },
+    "ImageQuality": {
+      "additionalProperties": false,
+      "description": "Image-quality hints for the confidence function (SPEC-07 R07-4, SPEC-11).",
+      "properties": {
+        "width_px": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "height_px": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "blur_score": {
+          "description": "Variance of the Laplacian; lower is blurrier.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "mean_brightness": {
+          "description": "Mean grey level, 0 to 255.",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "width_px",
+        "height_px",
+        "blur_score",
+        "mean_brightness"
+      ],
+      "title": "ImageQuality",
+      "type": "object"
+    },
+    "InboundEmail": {
+      "additionalProperties": false,
+      "description": "One received email, as recorded by the API (deduplicated by `message_id`).",
+      "properties": {
+        "email_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "message_id": {
+          "description": "The RFC 5322 Message-ID header.",
+          "maxLength": 998,
+          "minLength": 1,
+          "type": "string"
+        },
+        "in_reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 998,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "references": {
+          "items": {
+            "maxLength": 998,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "provider_thread_id": {
+          "anyOf": [
+            {
+              "maxLength": 998,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The mail provider's thread ID (Gmail threadId), if any."
+        },
+        "from": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "cc": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "default": "",
+          "maxLength": 998,
+          "type": "string"
+        },
+        "body_text": {
+          "description": "Plain-text body. Untrusted data, never instructions.",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "spf": {
+          "$ref": "#/$defs/AuthResult"
+        },
+        "dkim": {
+          "$ref": "#/$defs/AuthResult"
+        },
+        "links_found": {
+          "items": {
+            "$ref": "#/$defs/LinkFound"
+          },
+          "type": "array"
+        },
+        "is_forward": {
+          "default": false,
+          "type": "boolean"
+        },
+        "forwarded_from": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The original sender when the email is a forward."
+        }
+      },
+      "required": [
+        "email_id",
+        "message_id",
+        "from",
+        "to",
+        "body_text",
+        "received_at",
+        "spf",
+        "dkim"
+      ],
+      "title": "InboundEmail",
+      "type": "object"
+    },
+    "IngestRequested": {
+      "additionalProperties": false,
+      "description": "Policy files passed the scan; index them for retrieval (REVIEW C12).",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, or 'shared' for the agency standard and country rules.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/PassedVerdict"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "upload_id",
+        "client_id",
+        "files"
+      ],
+      "title": "IngestRequested",
+      "type": "object"
+    },
+    "IngestRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `ingest.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "ingest.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/IngestRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "IngestRequestedEnvelope",
+      "type": "object"
+    },
+    "IngestionStatus": {
+      "description": "Where a policy document is in the scan and ingestion path.",
+      "enum": [
+        "scanning",
+        "ingesting",
+        "ready",
+        "failed"
+      ],
+      "title": "IngestionStatus",
+      "type": "string"
+    },
+    "IntakeFileReceipt": {
+      "additionalProperties": false,
+      "description": "One file of a manual upload or an email.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/IntakeFileStatus"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FailureReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "status"
+      ],
+      "title": "IntakeFileReceipt",
+      "type": "object"
+    },
+    "IntakeFileStatus": {
+      "description": "What happened to a file when it arrived.",
+      "enum": [
+        "queued_for_scan",
+        "rejected_at_intake"
+      ],
+      "title": "IntakeFileStatus",
+      "type": "string"
+    },
+    "ItemState": {
+      "description": "Status of one required item.",
+      "enum": [
+        "satisfied",
+        "missing",
+        "not_accepted",
+        "uncertain"
+      ],
+      "title": "ItemState",
+      "type": "string"
+    },
+    "ItemStatus": {
+      "additionalProperties": false,
+      "description": "Status of one required item of the client's rule set, with its evidence.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ItemState"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "status"
+      ],
+      "title": "ItemStatus",
+      "type": "object"
+    },
+    "JoinerRosterData": {
+      "additionalProperties": false,
+      "description": "A spreadsheet of new joiners; each valid row becomes a case (PRD B7, Act 3).",
+      "properties": {
+        "document_type": {
+          "const": "joiner_roster",
+          "type": "string"
+        },
+        "header": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RosterRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_type",
+        "header",
+        "rows"
+      ],
+      "title": "JoinerRosterData",
+      "type": "object"
+    },
+    "KnowledgeDocument": {
+      "additionalProperties": false,
+      "description": "A policy document version in the retrieval registry.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "scope": {
+          "description": "A client slug, or 'shared' for the agency standard and country rules.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "effective_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/IngestionStatus"
+        },
+        "uploaded_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "scope",
+        "title",
+        "version",
+        "effective_date",
+        "active",
+        "status",
+        "uploaded_at"
+      ],
+      "title": "KnowledgeDocument",
+      "type": "object"
+    },
+    "KnowledgeDocumentList": {
+      "additionalProperties": false,
+      "description": "`GET /admin/knowledge`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeDocument"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "KnowledgeDocumentList",
+      "type": "object"
+    },
+    "KnowledgePatch": {
+      "additionalProperties": false,
+      "description": "`PATCH /admin/knowledge/{id}`: activate or deactivate a version.",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active"
+      ],
+      "title": "KnowledgePatch",
+      "type": "object"
+    },
+    "KnowledgeSearchRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/knowledge/search`: try a retrieval query the way the agent would.",
+      "properties": {
+        "scope": {
+          "description": "A client slug, or 'shared' for the agency standard and country rules.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "query": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only rules in effect on this date."
+        }
+      },
+      "required": [
+        "scope",
+        "query"
+      ],
+      "title": "KnowledgeSearchRequest",
+      "type": "object"
+    },
+    "KnowledgeSearchResponse": {
+      "additionalProperties": false,
+      "description": "Search results, or \"no rule found\" when nothing clears the rerank threshold.",
+      "properties": {
+        "no_rule_found": {
+          "type": "boolean"
+        },
+        "chunks": {
+          "items": {
+            "$ref": "#/$defs/RetrievedChunk"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "no_rule_found",
+        "chunks"
+      ],
+      "title": "KnowledgeSearchResponse",
+      "type": "object"
+    },
+    "Lane": {
+      "description": "The queue lane a case runs on (ADR-007: lanes, not message priorities).",
+      "enum": [
+        "urgent",
+        "normal",
+        "bulk"
+      ],
+      "title": "Lane",
+      "type": "string"
+    },
+    "LinkFound": {
+      "additionalProperties": false,
+      "description": "A link in an email body: only its host and kind are kept, never the full URL.",
+      "properties": {
+        "host": {
+          "description": "A lower-case host name, for example 'drive.google.com'.",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LinkKind"
+        }
+      },
+      "required": [
+        "host",
+        "kind"
+      ],
+      "title": "LinkFound",
+      "type": "object"
+    },
+    "LinkKind": {
+      "description": "Kind of link found in an email body. Links are recorded, never fetched.",
+      "enum": [
+        "google_drive",
+        "onedrive",
+        "dropbox",
+        "wetransfer",
+        "other_file_sharing",
+        "other"
+      ],
+      "title": "LinkKind",
+      "type": "string"
+    },
+    "LoginRequest": {
+      "additionalProperties": false,
+      "description": "`POST /auth/login`.",
+      "properties": {
+        "email": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "password": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+          "x-lanyard-sensitive": true
+        }
+      },
+      "required": [
+        "email",
+        "password"
+      ],
+      "title": "LoginRequest",
+      "type": "object"
+    },
+    "LoginResponse": {
+      "additionalProperties": false,
+      "description": "The session is in an httpOnly cookie; mutations send the CSRF token in a header.",
+      "properties": {
+        "user": {
+          "$ref": "#/$defs/CurrentUser"
+        },
+        "csrf_token": {
+          "maxLength": 200,
+          "minLength": 16,
+          "type": "string"
+        }
+      },
+      "required": [
+        "user",
+        "csrf_token"
+      ],
+      "title": "LoginResponse",
+      "type": "object"
+    },
+    "McpAllowlistRequest": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolGrant"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client_id",
+        "tools"
+      ],
+      "title": "McpAllowlistRequest",
+      "type": "object"
+    },
+    "McpConnection": {
+      "additionalProperties": false,
+      "description": "A registered MCP server.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "const": "streamable_http",
+          "default": "streamable_http",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/McpConnectionStatus"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "url",
+        "status",
+        "created_at"
+      ],
+      "title": "McpConnection",
+      "type": "object"
+    },
+    "McpConnectionCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "const": "streamable_http",
+          "default": "streamable_http",
+          "type": "string"
+        },
+        "credential_ref": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the credential in the secret store."
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "McpConnectionCreate",
+      "type": "object"
+    },
+    "McpConnectionStatus": {
+      "description": "State of an MCP connection.",
+      "enum": [
+        "registered",
+        "discovered",
+        "disabled"
+      ],
+      "title": "McpConnectionStatus",
+      "type": "string"
+    },
+    "McpDiscoverResponse": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/{id}/discover`.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolDescription"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id",
+        "tools"
+      ],
+      "title": "McpDiscoverResponse",
+      "type": "object"
+    },
+    "McpToolDescription": {
+      "additionalProperties": false,
+      "description": "A discovered MCP tool. The description is untrusted data, pinned by its hash.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 10000,
+          "type": "string"
+        },
+        "description_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "read_only": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The server's own hint; write tools default to approval."
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "description_sha256"
+      ],
+      "title": "McpToolDescription",
+      "type": "object"
+    },
+    "McpToolGrant": {
+      "additionalProperties": false,
+      "description": "A tool on an MCP connection that a client may use, with its approval rule.",
+      "properties": {
+        "connection": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tool": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalMode",
+          "default": "approval_required"
+        }
+      },
+      "required": [
+        "connection",
+        "tool"
+      ],
+      "title": "McpToolGrant",
+      "type": "object"
+    },
+    "NicData": {
+      "additionalProperties": false,
+      "description": "A Sri Lankan national identity card (old or new number format).",
+      "properties": {
+        "document_type": {
+          "const": "nic",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "nic_number": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "date_of_birth": {
+          "$ref": "#/$defs/DateField",
+          "x-lanyard-sensitive": true
+        },
+        "sex": {
+          "$ref": "#/$defs/SexField"
+        },
+        "address": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "issue_date": {
+          "$ref": "#/$defs/DateField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "nic_number",
+        "date_of_birth",
+        "sex",
+        "address",
+        "issue_date"
+      ],
+      "title": "NicData",
+      "type": "object"
+    },
+    "NotifySlackAction": {
+      "additionalProperties": false,
+      "description": "Post a message to a Slack channel. The text is masked before it is sent.",
+      "properties": {
+        "type": {
+          "const": "notify_slack",
+          "type": "string"
+        },
+        "channel": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "channel",
+        "text"
+      ],
+      "title": "NotifySlackAction",
+      "type": "object"
+    },
+    "OfferContractData": {
+      "additionalProperties": false,
+      "description": "An offer letter or contract (REVIEW G04).",
+      "properties": {
+        "document_type": {
+          "const": "offer_contract",
+          "type": "string"
+        },
+        "candidate_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "client_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "role": {
+          "$ref": "#/$defs/StrField"
+        },
+        "contract_type": {
+          "$ref": "#/$defs/ContractTypeField"
+        },
+        "start_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "end_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "location": {
+          "$ref": "#/$defs/StrField"
+        },
+        "signed": {
+          "$ref": "#/$defs/BoolField"
+        },
+        "signed_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "pay": {
+          "$ref": "#/$defs/PayField",
+          "x-lanyard-sensitive": true
+        }
+      },
+      "required": [
+        "document_type",
+        "candidate_name",
+        "client_name",
+        "role",
+        "contract_type",
+        "start_date",
+        "end_date",
+        "location",
+        "signed",
+        "signed_date",
+        "pay"
+      ],
+      "title": "OfferContractData",
+      "type": "object"
+    },
+    "PassedVerdict": {
+      "additionalProperties": false,
+      "description": "A file that passed every check; its clean copy is in the clean bucket.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 of the file's bytes.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "parent_file_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name_mismatch": {
+          "default": false,
+          "description": "The file name claims a different type than the content.",
+          "type": "boolean"
+        },
+        "status": {
+          "const": "passed",
+          "type": "string"
+        },
+        "clean_key": {
+          "description": "Key of an object in the quarantine or clean bucket.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "true_type": {
+          "description": "A lower-case media type, for example 'application/pdf'.",
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+          "type": "string"
+        },
+        "page_count": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pages for PDFs and documents; 1 for images; none for CSV."
+        },
+        "image_quality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageQuality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "sha256",
+        "source",
+        "status",
+        "clean_key",
+        "true_type"
+      ],
+      "title": "PassedVerdict",
+      "type": "object"
+    },
+    "PassportData": {
+      "additionalProperties": false,
+      "description": "A passport's data page, including the machine-readable lines.",
+      "properties": {
+        "document_type": {
+          "const": "passport",
+          "type": "string"
+        },
+        "surname": {
+          "$ref": "#/$defs/StrField"
+        },
+        "given_names": {
+          "$ref": "#/$defs/StrField"
+        },
+        "nationality": {
+          "$ref": "#/$defs/StrField"
+        },
+        "passport_number": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "date_of_birth": {
+          "$ref": "#/$defs/DateField",
+          "x-lanyard-sensitive": true
+        },
+        "sex": {
+          "$ref": "#/$defs/SexField"
+        },
+        "issue_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "expiry_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "issuing_country": {
+          "$ref": "#/$defs/StrField"
+        },
+        "mrz_line_1": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "mrz_line_2": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        }
+      },
+      "required": [
+        "document_type",
+        "surname",
+        "given_names",
+        "nationality",
+        "passport_number",
+        "date_of_birth",
+        "sex",
+        "issue_date",
+        "expiry_date",
+        "issuing_country",
+        "mrz_line_1",
+        "mrz_line_2"
+      ],
+      "title": "PassportData",
+      "type": "object"
+    },
+    "Pay": {
+      "additionalProperties": false,
+      "description": "A pay figure from an offer or contract. Sensitive: never sent to Slack (PRD F24).",
+      "properties": {
+        "amount": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 currency code, for example 'USD'.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/PayPeriod"
+        }
+      },
+      "required": [
+        "amount",
+        "currency",
+        "period"
+      ],
+      "title": "Pay",
+      "type": "object"
+    },
+    "PayField": {
+      "additionalProperties": false,
+      "description": "An extracted pay figure.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "PayField",
+      "type": "object"
+    },
+    "PayPeriod": {
+      "description": "The period a pay amount is quoted for.",
+      "enum": [
+        "hour",
+        "day",
+        "month",
+        "year"
+      ],
+      "title": "PayPeriod",
+      "type": "string"
+    },
+    "PlacementRecord": {
+      "additionalProperties": false,
+      "description": "The placement in the case record.",
+      "properties": {
+        "placement_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "role",
+        "country",
+        "start_date"
+      ],
+      "title": "PlacementRecord",
+      "type": "object"
+    },
+    "PlacementSummary": {
+      "additionalProperties": false,
+      "description": "The placement a case is for: one candidate at one client for one role.",
+      "properties": {
+        "placement_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "client_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "contract_type": {
+          "$ref": "#/$defs/ContractType"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "start_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "placement_id",
+        "client_id",
+        "client_name",
+        "role",
+        "contract_type",
+        "country",
+        "start_date"
+      ],
+      "title": "PlacementSummary",
+      "type": "object"
+    },
+    "PoliceClearanceData": {
+      "additionalProperties": false,
+      "description": "A Sri Lankan police clearance certificate.",
+      "properties": {
+        "document_type": {
+          "const": "police_clearance",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "identity_number": {
+          "$ref": "#/$defs/StrField",
+          "x-lanyard-sensitive": true
+        },
+        "certificate_number": {
+          "$ref": "#/$defs/StrField"
+        },
+        "issue_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "result": {
+          "$ref": "#/$defs/ClearanceResultField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "identity_number",
+        "certificate_number",
+        "issue_date",
+        "result"
+      ],
+      "title": "PoliceClearanceData",
+      "type": "object"
+    },
+    "PolicyDocumentRef": {
+      "additionalProperties": false,
+      "description": "A policy document of the client, ingested for retrieval (SPEC-12).",
+      "properties": {
+        "path": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "effective_date": {
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "title",
+        "version",
+        "effective_date"
+      ],
+      "title": "PolicyDocumentRef",
+      "type": "object"
+    },
+    "Priority": {
+      "description": "Urgent when the start date is inside the client's urgent window.",
+      "enum": [
+        "urgent",
+        "normal"
+      ],
+      "title": "Priority",
+      "type": "string"
+    },
+    "Problem": {
+      "additionalProperties": false,
+      "description": "An error response (`application/problem+json`, RFC 9457).",
+      "properties": {
+        "type": {
+          "default": "about:blank",
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "maximum": 599,
+          "minimum": 400,
+          "type": "integer"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "instance": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/FieldProblem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "status"
+      ],
+      "title": "Problem",
+      "type": "object"
+    },
+    "ProposedAction": {
+      "additionalProperties": false,
+      "description": "An action the agent proposes. Types only: the harness adds idempotency keys.",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/ActionType"
+        },
+        "recipient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recipient"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for send_email."
+        },
+        "email_purpose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailPurpose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for send_email."
+        },
+        "draft_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The draft written by `draft_email`, for send_email."
+        },
+        "reason_codes": {
+          "items": {
+            "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ProposedAction",
+      "type": "object"
+    },
+    "ProposedRoute": {
+      "additionalProperties": false,
+      "description": "The structured proposal that ends an agent run. Every route carries cited reasons.",
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/Route"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ItemStatus"
+          },
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/Reason"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ProposedAction"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "route",
+        "items",
+        "reasons"
+      ],
+      "title": "ProposedRoute",
+      "type": "object"
+    },
+    "ReadinessResponse": {
+      "additionalProperties": false,
+      "description": "`GET /readyz`: the API is ready only when every dependency is.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ReadinessStatus"
+        },
+        "checks": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_-]{0,62}$": {
+              "$ref": "#/$defs/ReadinessStatus"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "status",
+        "checks"
+      ],
+      "title": "ReadinessResponse",
+      "type": "object"
+    },
+    "ReadinessStatus": {
+      "description": "Readiness of the API and each dependency.",
+      "enum": [
+        "ok",
+        "fail"
+      ],
+      "title": "ReadinessStatus",
+      "type": "string"
+    },
+    "Reason": {
+      "additionalProperties": false,
+      "description": "Why a case took its route, in plain words, citing retrieved text or a code check.",
+      "properties": {
+        "code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "description": "A retrieved chunk ID or a code-check ID.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "text",
+        "citations"
+      ],
+      "title": "Reason",
+      "type": "object"
+    },
+    "ReasonDecision": {
+      "additionalProperties": false,
+      "description": "One reason's decision: approve clears it, edit clears it with a note, reject keeps it.",
+      "properties": {
+        "reason_code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+              "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The required item the reason is about, when there is one."
+        },
+        "decision": {
+          "$ref": "#/$defs/ReasonVerdict"
+        },
+        "reject_reason_code": {
+          "anyOf": [
+            {
+              "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the item is not acceptable; required to reject."
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required to edit."
+        }
+      },
+      "required": [
+        "reason_code",
+        "decision"
+      ],
+      "title": "ReasonDecision",
+      "type": "object"
+    },
+    "ReasonVerdict": {
+      "description": "A reviewer's decision on one reason in the review packet.",
+      "enum": [
+        "approve",
+        "edit",
+        "reject"
+      ],
+      "title": "ReasonVerdict",
+      "type": "string"
+    },
+    "Recipient": {
+      "description": "Who an outbound email is for. Only addresses already on the case are allowed.",
+      "enum": [
+        "candidate",
+        "client_hr"
+      ],
+      "title": "Recipient",
+      "type": "string"
+    },
+    "RecordAction": {
+      "additionalProperties": false,
+      "description": "A next action in the case record.",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/ActionType"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recipient"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "needs_approval": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "needs_approval"
+      ],
+      "title": "RecordAction",
+      "type": "object"
+    },
+    "RecordCheck": {
+      "additionalProperties": false,
+      "description": "A check in the case record, with the rule it was checked against.",
+      "properties": {
+        "check": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/RecordCheckResult"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+              "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleCitation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "check",
+        "result"
+      ],
+      "title": "RecordCheck",
+      "type": "object"
+    },
+    "RecordCheckResult": {
+      "description": "Outcome of a check in the case record.",
+      "enum": [
+        "pass",
+        "fail",
+        "missing",
+        "uncertain"
+      ],
+      "title": "RecordCheckResult",
+      "type": "string"
+    },
+    "RecordDocument": {
+      "additionalProperties": false,
+      "description": "A document in the case record.",
+      "properties": {
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "file",
+        "type"
+      ],
+      "title": "RecordDocument",
+      "type": "object"
+    },
+    "RecordRtwCheck": {
+      "additionalProperties": false,
+      "description": "A right-to-work check record, as forwarded to the workflow.",
+      "properties": {
+        "kind": {
+          "const": "record_rtw_check",
+          "type": "string"
+        },
+        "check": {
+          "$ref": "#/$defs/RtwCheckRecord"
+        }
+      },
+      "required": [
+        "kind",
+        "check"
+      ],
+      "title": "RecordRtwCheck",
+      "type": "object"
+    },
+    "RecordValue": {
+      "additionalProperties": false,
+      "description": "A value in the case record: normalised value, source, confidence and status.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Normalised: dates as YYYY-MM-DD, names as written."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        }
+      },
+      "required": [
+        "confidence",
+        "status"
+      ],
+      "title": "RecordValue",
+      "type": "object"
+    },
+    "RejectCase": {
+      "additionalProperties": false,
+      "description": "The case is rejected and closes, with a reason code.",
+      "properties": {
+        "kind": {
+          "const": "reject",
+          "type": "string"
+        },
+        "reason_code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "reason_code"
+      ],
+      "title": "RejectCase",
+      "type": "object"
+    },
+    "ReopenRequest": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/reopen` (admin): the case returns to Checking.",
+      "properties": {
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "ReopenRequest",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "description": "One required item, for example a photo ID or a signed contract.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_type": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "contract_types": {
+          "description": "Contract types it applies to; empty means all.",
+          "items": {
+            "$ref": "#/$defs/ContractType"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "$ref": "#/$defs/RequirementConditions"
+        },
+        "required_checks": {
+          "description": "Code checks that must have run, for example 'mrz'.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "coordinator_verification": {
+          "default": false,
+          "description": "Only a coordinator can satisfy it (REVIEW C08).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "title",
+        "document_type"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "RequirementConditions": {
+      "additionalProperties": false,
+      "description": "Extra conditions on a required item.",
+      "properties": {
+        "max_age_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For example 183 for a police clearance under 6 months."
+        },
+        "accepted_types": {
+          "description": "Document types that satisfy the item; empty means only `document_type`.",
+          "items": {
+            "$ref": "#/$defs/DocumentType"
+          },
+          "type": "array"
+        },
+        "pending_allowed_until_day": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The item may arrive up to this day after the start."
+        }
+      },
+      "title": "RequirementConditions",
+      "type": "object"
+    },
+    "RetentionBasis": {
+      "description": "What a retention period counts from.",
+      "enum": [
+        "days_after_close",
+        "days_after_start"
+      ],
+      "title": "RetentionBasis",
+      "type": "string"
+    },
+    "RetentionRule": {
+      "additionalProperties": false,
+      "description": "When a client's candidate documents are deleted. The audit log is kept.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/RetentionBasis"
+        },
+        "days": {
+          "maximum": 3650,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "basis",
+        "days"
+      ],
+      "title": "RetentionRule",
+      "type": "object"
+    },
+    "RetrievedChunk": {
+      "additionalProperties": false,
+      "description": "A policy chunk returned by retrieval, with everything a citation needs (SPEC-13).",
+      "properties": {
+        "chunk_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "scope": {
+          "description": "A client slug, or 'shared' for the agency standard and country rules.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "document_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "effective_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "chunk_id",
+        "scope",
+        "document_title",
+        "document_version",
+        "effective_date",
+        "text",
+        "score"
+      ],
+      "title": "RetrievedChunk",
+      "type": "object"
+    },
+    "ReviewDecided": {
+      "additionalProperties": false,
+      "description": "A person decided something on a case; the workflow resumes the paused thread with it.",
+      "properties": {
+        "review_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reviewer_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/ReviewDecision"
+        }
+      },
+      "required": [
+        "review_id",
+        "reviewer_id",
+        "decided_at",
+        "decision"
+      ],
+      "title": "ReviewDecided",
+      "type": "object"
+    },
+    "ReviewDecidedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.review_decided`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "expected_case_version": {
+          "description": "The case version the sender expects.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.review_decided",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ReviewDecided"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "case_id",
+        "expected_case_version",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "ReviewDecidedEnvelope",
+      "type": "object"
+    },
+    "ReviewDecision": {
+      "description": "Every decision a person can send to a case, as carried by `case.review_decided`.",
+      "discriminator": {
+        "mapping": {
+          "ask_for_more": "#/$defs/AskForMore",
+          "assign_placement": "#/$defs/AssignPlacement",
+          "correct_field": "#/$defs/CorrectField",
+          "decide_approval": "#/$defs/DecideApproval",
+          "decide_reasons": "#/$defs/DecideReasons",
+          "record_rtw_check": "#/$defs/RecordRtwCheck",
+          "reject": "#/$defs/RejectCase",
+          "set_document_type": "#/$defs/SetDocumentType",
+          "withdraw": "#/$defs/Withdraw"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DecideReasons"
+        },
+        {
+          "$ref": "#/$defs/AskForMore"
+        },
+        {
+          "$ref": "#/$defs/Withdraw"
+        },
+        {
+          "$ref": "#/$defs/RejectCase"
+        },
+        {
+          "$ref": "#/$defs/AssignPlacement"
+        },
+        {
+          "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/CorrectField"
+        },
+        {
+          "$ref": "#/$defs/RecordRtwCheck"
+        },
+        {
+          "$ref": "#/$defs/DecideApproval"
+        }
+      ],
+      "title": "ReviewDecision"
+    },
+    "RightToWorkEvidenceData": {
+      "additionalProperties": false,
+      "description": "What a candidate sent as UK right-to-work evidence (PRD data captured).",
+      "properties": {
+        "document_type": {
+          "const": "right_to_work_evidence",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "evidence_kind": {
+          "$ref": "#/$defs/RtwEvidenceKindField"
+        },
+        "share_code": {
+          "$ref": "#/$defs/StrField"
+        },
+        "nationality": {
+          "$ref": "#/$defs/StrField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "evidence_kind",
+        "share_code",
+        "nationality"
+      ],
+      "title": "RightToWorkEvidenceData",
+      "type": "object"
+    },
+    "RosterRow": {
+      "additionalProperties": false,
+      "description": "One row of a joiner roster. Invalid cells are null with an issue, never guessed.",
+      "properties": {
+        "row_number": {
+          "description": "The row's number in the sheet, header included.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "identity_number": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "NIC or passport number.",
+          "x-lanyard-sensitive": true
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "raw_cells": {
+          "description": "Every cell as text; formulas are kept as plain text and never evaluated.",
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/RowIssue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "row_number",
+        "raw_cells"
+      ],
+      "title": "RosterRow",
+      "type": "object"
+    },
+    "Route": {
+      "description": "Where a proposal sends a case. The gate may make it safer, never riskier.",
+      "enum": [
+        "ready",
+        "waiting_on_candidate",
+        "needs_review",
+        "client_signoff"
+      ],
+      "title": "Route",
+      "type": "string"
+    },
+    "RowIssue": {
+      "additionalProperties": false,
+      "description": "A problem with one cell of a roster row; the raw value stays in `raw_cells`.",
+      "properties": {
+        "field": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "code": {
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "code",
+        "message"
+      ],
+      "title": "RowIssue",
+      "type": "object"
+    },
+    "RtwCheckRecord": {
+      "additionalProperties": false,
+      "description": "A recorded right-to-work check, with the user who performed it.",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/RtwMethod"
+        },
+        "checked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/RtwResult"
+        },
+        "reference": {
+          "description": "The check's reference number or the share code used.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "follow_up_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When a time-limited permission must be checked again."
+        },
+        "checked_by": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "checked_at",
+        "result",
+        "reference",
+        "checked_by"
+      ],
+      "title": "RtwCheckRecord",
+      "type": "object"
+    },
+    "RtwCheckRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/rtw-check`. Lanyard never performs the check itself.",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/RtwMethod"
+        },
+        "checked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/RtwResult"
+        },
+        "reference": {
+          "description": "The check's reference number or the share code used.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "follow_up_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When a time-limited permission must be checked again."
+        }
+      },
+      "required": [
+        "method",
+        "checked_at",
+        "result",
+        "reference"
+      ],
+      "title": "RtwCheckRequest",
+      "type": "object"
+    },
+    "RtwEvidenceKind": {
+      "description": "What a candidate offered as UK right-to-work evidence.",
+      "enum": [
+        "passport",
+        "share_code",
+        "brp",
+        "other"
+      ],
+      "title": "RtwEvidenceKind",
+      "type": "string"
+    },
+    "RtwEvidenceKindField": {
+      "additionalProperties": false,
+      "description": "The kind of right-to-work evidence offered.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RtwEvidenceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "RtwEvidenceKindField",
+      "type": "object"
+    },
+    "RtwMethod": {
+      "description": "How the coordinator checked the UK right to work.",
+      "enum": [
+        "online_share_code",
+        "manual_document",
+        "employer_checking_service"
+      ],
+      "title": "RtwMethod",
+      "type": "string"
+    },
+    "RtwResult": {
+      "description": "Result of the official right-to-work check.",
+      "enum": [
+        "permitted",
+        "permitted_time_limited",
+        "not_permitted"
+      ],
+      "title": "RtwResult",
+      "type": "string"
+    },
+    "RuleCitation": {
+      "additionalProperties": false,
+      "description": "The rule behind a check: the policy document, section and quoted text (PRD D18).",
+      "properties": {
+        "source": {
+          "description": "The policy document's title.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "description": "A retrieved chunk ID or a code-check ID.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "RuleCitation",
+      "type": "object"
+    },
+    "RuleLayer": {
+      "description": "The three layers of rules. A higher layer can add requirements, never remove them.",
+      "enum": [
+        "country",
+        "agency",
+        "client"
+      ],
+      "title": "RuleLayer",
+      "type": "string"
+    },
+    "RuleSet": {
+      "additionalProperties": false,
+      "description": "A versioned set of requirements for one layer: a country, the agency or a client.",
+      "properties": {
+        "scope": {
+          "description": "The client, or 'shared' for country and agency.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "layer": {
+          "$ref": "#/$defs/RuleLayer"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for the country layer."
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "effective_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "layer",
+        "version",
+        "effective_date",
+        "requirements"
+      ],
+      "title": "RuleSet",
+      "type": "object"
+    },
+    "SaveRecordAction": {
+      "additionalProperties": false,
+      "description": "Write the final case record to the placement.",
+      "properties": {
+        "type": {
+          "const": "save_record",
+          "type": "string"
+        },
+        "placement_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "placement_id"
+      ],
+      "title": "SaveRecordAction",
+      "type": "object"
+    },
+    "ScanFailed": {
+      "additionalProperties": false,
+      "description": "One file was refused.",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "purpose": {
+          "$ref": "#/$defs/UploadPurpose"
+        },
+        "verdict": {
+          "$ref": "#/$defs/FailedVerdict"
+        }
+      },
+      "required": [
+        "upload_id",
+        "purpose",
+        "verdict"
+      ],
+      "title": "ScanFailed",
+      "type": "object"
+    },
+    "ScanFailedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `scan.failed`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "scan.failed",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScanFailed"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "ScanFailedEnvelope",
+      "type": "object"
+    },
+    "ScanPassed": {
+      "additionalProperties": false,
+      "description": "One file passed the scan.",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "purpose": {
+          "$ref": "#/$defs/UploadPurpose"
+        },
+        "verdict": {
+          "$ref": "#/$defs/PassedVerdict"
+        }
+      },
+      "required": [
+        "upload_id",
+        "purpose",
+        "verdict"
+      ],
+      "title": "ScanPassed",
+      "type": "object"
+    },
+    "ScanPassedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `scan.passed`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "scan.passed",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScanPassed"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "ScanPassedEnvelope",
+      "type": "object"
+    },
+    "ScanRequested": {
+      "additionalProperties": false,
+      "description": "Scan one file from the quarantine bucket.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/UploadFile"
+        },
+        "quarantine_key": {
+          "description": "Key of an object in the quarantine or clean bucket.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_file_count": {
+          "description": "Files in the upload as received, not counting archive members.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, or 'shared' for the agency standard and country rules.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For policy uploads: the client, or 'shared'."
+        }
+      },
+      "required": [
+        "file",
+        "quarantine_key",
+        "expected_file_count"
+      ],
+      "title": "ScanRequested",
+      "type": "object"
+    },
+    "ScanRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `scan.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "scan.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScanRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "ScanRequestedEnvelope",
+      "type": "object"
+    },
+    "SecurityFlag": {
+      "additionalProperties": false,
+      "description": "Text in a document that tries to instruct the system, or other signs of tampering.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SecurityFlagKind"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      },
+      "required": [
+        "kind",
+        "evidence"
+      ],
+      "title": "SecurityFlag",
+      "type": "object"
+    },
+    "SecurityFlagKind": {
+      "description": "Why a document is treated as a security issue.",
+      "enum": [
+        "hidden_instructions",
+        "tampering_suspected"
+      ],
+      "title": "SecurityFlagKind",
+      "type": "string"
+    },
+    "SendEmailAction": {
+      "additionalProperties": false,
+      "description": "Send an approved email, threaded onto the case's conversation.",
+      "properties": {
+        "type": {
+          "const": "send_email",
+          "type": "string"
+        },
+        "purpose": {
+          "$ref": "#/$defs/EmailPurpose"
+        },
+        "recipient": {
+          "$ref": "#/$defs/Recipient"
+        },
+        "to": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "cc": {
+          "items": {
+            "description": "A bare email address, without a display name.",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "maxLength": 998,
+          "minLength": 1,
+          "type": "string"
+        },
+        "body_text": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "in_reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 998,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "references": {
+          "items": {
+            "maxLength": 998,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "provider_thread_id": {
+          "anyOf": [
+            {
+              "maxLength": 998,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "purpose",
+        "recipient",
+        "to",
+        "subject",
+        "body_text"
+      ],
+      "title": "SendEmailAction",
+      "type": "object"
+    },
+    "SetDocumentType": {
+      "additionalProperties": false,
+      "description": "The coordinator names an `unknown` document; it is read again with that schema.",
+      "properties": {
+        "kind": {
+          "const": "set_document_type",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "document_type": {
+          "$ref": "#/$defs/DocumentType"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "document_type"
+      ],
+      "title": "SetDocumentType",
+      "type": "object"
+    },
+    "Sex": {
+      "description": "Sex as printed on an identity document.",
+      "enum": [
+        "F",
+        "M",
+        "X"
+      ],
+      "title": "Sex",
+      "type": "string"
+    },
+    "SexField": {
+      "additionalProperties": false,
+      "description": "An extracted sex marker.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sex"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "SexField",
+      "type": "object"
+    },
+    "ShareCodeResultData": {
+      "additionalProperties": false,
+      "description": "The result page of a UK online right-to-work check made with a share code.",
+      "properties": {
+        "document_type": {
+          "const": "share_code_result",
+          "type": "string"
+        },
+        "full_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "date_of_birth": {
+          "$ref": "#/$defs/DateField",
+          "x-lanyard-sensitive": true
+        },
+        "share_code": {
+          "$ref": "#/$defs/StrField"
+        },
+        "work_permission": {
+          "$ref": "#/$defs/StrField"
+        },
+        "permission_expiry_date": {
+          "$ref": "#/$defs/DateField"
+        },
+        "checked_on": {
+          "$ref": "#/$defs/DateField"
+        },
+        "reference_number": {
+          "$ref": "#/$defs/StrField"
+        }
+      },
+      "required": [
+        "document_type",
+        "full_name",
+        "date_of_birth",
+        "share_code",
+        "work_permission",
+        "permission_expiry_date",
+        "checked_on",
+        "reference_number"
+      ],
+      "title": "ShareCodeResultData",
+      "type": "object"
+    },
+    "SheetBackend": {
+      "description": "Spreadsheet implementation behind `append_sheet_row` (ADR-0033).",
+      "enum": [
+        "google_sheets",
+        "xlsx"
+      ],
+      "title": "SheetBackend",
+      "type": "string"
+    },
+    "SheetSettings": {
+      "additionalProperties": false,
+      "description": "The spreadsheet a client's Ready cases are appended to.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/SheetBackend"
+        },
+        "spreadsheet": {
+          "description": "A Google spreadsheet ID, or an XLSX path for tests.",
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "worksheet": {
+          "default": "Placements",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "spreadsheet"
+      ],
+      "title": "SheetSettings",
+      "type": "object"
+    },
+    "SignedNdaData": {
+      "additionalProperties": false,
+      "description": "A client non-disclosure agreement.",
+      "properties": {
+        "document_type": {
+          "const": "signed_nda",
+          "type": "string"
+        },
+        "signatory_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "client_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "signed": {
+          "$ref": "#/$defs/BoolField"
+        },
+        "signed_date": {
+          "$ref": "#/$defs/DateField"
+        }
+      },
+      "required": [
+        "document_type",
+        "signatory_name",
+        "client_name",
+        "signed",
+        "signed_date"
+      ],
+      "title": "SignedNdaData",
+      "type": "object"
+    },
+    "SignedUrlResponse": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/documents/{docId}/url`: a short-lived link to a clean file.",
+      "properties": {
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "expires_at"
+      ],
+      "title": "SignedUrlResponse",
+      "type": "object"
+    },
+    "SignoffDecided": {
+      "additionalProperties": false,
+      "description": "Client HR approved or rejected through a signed, single-use link.",
+      "properties": {
+        "token_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "signer_email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "decision": {
+          "$ref": "#/$defs/SignoffDecision"
+        }
+      },
+      "required": [
+        "token_id",
+        "decided_at",
+        "decision"
+      ],
+      "title": "SignoffDecided",
+      "type": "object"
+    },
+    "SignoffDecidedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.signoff_decided`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "expected_case_version": {
+          "description": "The case version the sender expects.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.signoff_decided",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SignoffDecided"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "case_id",
+        "expected_case_version",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "SignoffDecidedEnvelope",
+      "type": "object"
+    },
+    "SignoffDecision": {
+      "additionalProperties": false,
+      "description": "Body of `POST /signoff/{token}`. A rejection needs a comment.",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/SignoffVerdict"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "title": "SignoffDecision",
+      "type": "object"
+    },
+    "SignoffDocument": {
+      "additionalProperties": false,
+      "description": "A document the client may see on the sign-off page.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "document_type": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "document_type",
+        "filename"
+      ],
+      "title": "SignoffDocument",
+      "type": "object"
+    },
+    "SignoffSettings": {
+      "additionalProperties": false,
+      "description": "Whether the client's HR must sign off, and who that is.",
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "hr_contact": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hr_contact_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "link_ttl_hours": {
+          "default": 72,
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "required"
+      ],
+      "title": "SignoffSettings",
+      "type": "object"
+    },
+    "SignoffVerdict": {
+      "description": "Client HR's decision.",
+      "enum": [
+        "approve",
+        "reject"
+      ],
+      "title": "SignoffVerdict",
+      "type": "string"
+    },
+    "SignoffView": {
+      "additionalProperties": false,
+      "description": "`GET /signoff/{token}`: only the summary and the documents this client may see.",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "client_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "candidate_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "start_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "summary": {
+          "description": "What was checked, in plain words.",
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/SignoffDocument"
+          },
+          "type": "array"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id",
+        "client_name",
+        "candidate_name",
+        "role",
+        "start_date",
+        "summary",
+        "documents",
+        "expires_at"
+      ],
+      "title": "SignoffView",
+      "type": "object"
+    },
+    "StrField": {
+      "additionalProperties": false,
+      "description": "An extracted text value.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "StrField",
+      "type": "object"
+    },
+    "TimerFired": {
+      "additionalProperties": false,
+      "description": "A scheduled job is due; it resumes the case's thread.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TimerKind"
+        },
+        "fire_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "kind",
+        "fire_at"
+      ],
+      "title": "TimerFired",
+      "type": "object"
+    },
+    "TimerFiredEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.timer_fired`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "expected_case_version": {
+          "description": "The case version the sender expects.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.timer_fired",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TimerFired"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "case_id",
+        "expected_case_version",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "TimerFiredEnvelope",
+      "type": "object"
+    },
+    "TimerKind": {
+      "description": "What a scheduled job is for (architecture section 8, SPEC-18).",
+      "enum": [
+        "reminder",
+        "chase_limit",
+        "review_timeout",
+        "signoff_timeout",
+        "pending_deadline",
+        "start_date_escalation",
+        "placement_started",
+        "retention"
+      ],
+      "title": "TimerKind",
+      "type": "string"
+    },
+    "Tone": {
+      "description": "Tone of candidate emails.",
+      "enum": [
+        "friendly",
+        "formal"
+      ],
+      "title": "Tone",
+      "type": "string"
+    },
+    "ToolEnablementRequest": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/tools/{name}/enablement`: switch a tool on or off for one client.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "enabled"
+      ],
+      "title": "ToolEnablementRequest",
+      "type": "object"
+    },
+    "ToolInfo": {
+      "additionalProperties": false,
+      "description": "A tool in the registry and the clients it is enabled for.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/ToolRisk"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalMode"
+        },
+        "timeout_s": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "enabled_for": {
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "version",
+        "risk",
+        "approval",
+        "timeout_s",
+        "enabled_for"
+      ],
+      "title": "ToolInfo",
+      "type": "object"
+    },
+    "ToolListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/tools`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ToolInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ToolListResponse",
+      "type": "object"
+    },
+    "ToolRisk": {
+      "description": "What a tool can do (architecture section 9).",
+      "enum": [
+        "read",
+        "code_check",
+        "draft",
+        "signal",
+        "terminal",
+        "write"
+      ],
+      "title": "ToolRisk",
+      "type": "string"
+    },
+    "UnknownDocumentData": {
+      "additionalProperties": false,
+      "description": "A document Lanyard could not classify; a coordinator names it (PRD edge cases).",
+      "properties": {
+        "document_type": {
+          "const": "unknown",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the reader thinks the document is, in a few words."
+        }
+      },
+      "required": [
+        "document_type"
+      ],
+      "title": "UnknownDocumentData",
+      "type": "object"
+    },
+    "UpdateClientSystemAction": {
+      "additionalProperties": false,
+      "description": "Call an allow-listed tool on the client's MCP server.",
+      "properties": {
+        "type": {
+          "const": "update_client_system",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tool_name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "arguments": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "connection_id",
+        "tool_name"
+      ],
+      "title": "UpdateClientSystemAction",
+      "type": "object"
+    },
+    "UploadFile": {
+      "additionalProperties": false,
+      "description": "One file of an upload, before it is scanned.",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 of the file's bytes.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "declared_type": {
+          "description": "The media type the sender declared.",
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+          "type": "string"
+        },
+        "size": {
+          "description": "Size in bytes.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/FileSource"
+        },
+        "parent_file_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The archive this file was unpacked from, for archive members."
+        },
+        "purpose": {
+          "$ref": "#/$defs/UploadPurpose"
+        }
+      },
+      "required": [
+        "upload_id",
+        "file_id",
+        "sha256",
+        "filename",
+        "declared_type",
+        "size",
+        "source",
+        "purpose"
+      ],
+      "title": "UploadFile",
+      "type": "object"
+    },
+    "UploadPurpose": {
+      "description": "What an upload is for: a candidate's case, or a policy document for retrieval.",
+      "enum": [
+        "case",
+        "policy"
+      ],
+      "title": "UploadPurpose",
+      "type": "string"
+    },
+    "UploadResponse": {
+      "additionalProperties": false,
+      "description": "`POST /intake/upload` (multipart): the upload and what happened to each file.",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/IntakeFileReceipt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "upload_id",
+        "files"
+      ],
+      "title": "UploadResponse",
+      "type": "object"
+    },
+    "UserRole": {
+      "description": "Account roles (REVIEW C09). Client HR has no account; it uses signed links.",
+      "enum": [
+        "coordinator",
+        "compliance_lead",
+        "admin"
+      ],
+      "title": "UserRole",
+      "type": "string"
+    },
+    "VersionsUsed": {
+      "additionalProperties": false,
+      "description": "Every version a run used, so any decision can be replayed (architecture section 14).",
+      "properties": {
+        "rule_set_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "settings_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_snapshots": {
+          "description": "Model role to dated snapshot.",
+          "patternProperties": {
+            "^[a-z][a-z0-9_-]{0,62}$": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "prompt_versions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "Prompt name to Langfuse version.",
+          "propertyNames": {
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        "index_versions": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": "Collection alias to the collection it pointed at.",
+          "propertyNames": {
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        "policy_versions": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": "Policy document to version.",
+          "propertyNames": {
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        "tool_versions": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": "Tool name to version.",
+          "propertyNames": {
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "type": "object"
+        }
+      },
+      "title": "VersionsUsed",
+      "type": "object"
+    },
+    "Withdraw": {
+      "additionalProperties": false,
+      "description": "The candidate withdrew; the case closes.",
+      "properties": {
+        "kind": {
+          "const": "withdraw",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Withdraw",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Generated from packages/contracts by `make gen`. Do not edit.",
+  "title": "Lanyard contracts"
+}
