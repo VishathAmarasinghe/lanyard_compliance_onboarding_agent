@@ -1,0 +1,11 @@
+Subject: Northbank Financial | Reminder: documents outstanding ({case_id})
+
+Dear {candidate_name},
+
+The following items remain outstanding ahead of your start on {start_date}:
+
+{missing_items}
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge, on behalf of Northbank Financial

@@ -1,0 +1,14 @@
+Subject: Documents required for your Orbit Telecom placement ({case_id})
+
+Dear {candidate_name},
+
+To complete your onboarding for the {role} role at Orbit Telecom, starting on {start_date}, please
+provide the following:
+
+{missing_items}
+
+Please reply to this email with the documents attached. Accepted formats: {accepted_formats}.
+
+Kind regards,
+{coordinator_name}
+TalentBridge

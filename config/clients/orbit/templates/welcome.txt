@@ -1,0 +1,10 @@
+Subject: Onboarding complete: Orbit Telecom ({case_id})
+
+Dear {candidate_name},
+
+Your onboarding documents for the {role} role at Orbit Telecom are complete. Orbit Telecom will
+contact you with your start arrangements for {start_date}.
+
+Kind regards,
+{coordinator_name}
+TalentBridge

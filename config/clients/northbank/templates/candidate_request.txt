@@ -1,0 +1,14 @@
+Subject: Northbank Financial | Documents required before your start ({case_id})
+
+Dear {candidate_name},
+
+Northbank Financial requires the following before you can begin as {role} on {start_date}:
+
+{missing_items}
+
+Please reply to this email with the documents attached. Accepted formats: {accepted_formats}.
+We will never ask for passwords or access to your accounts.
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge, on behalf of Northbank Financial

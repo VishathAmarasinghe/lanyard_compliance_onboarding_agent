@@ -1,0 +1,11 @@
+Subject: Reminder: documents outstanding for your Orbit Telecom placement ({case_id})
+
+Dear {candidate_name},
+
+This is a reminder that the following items are still required before your start on {start_date}:
+
+{missing_items}
+
+Kind regards,
+{coordinator_name}
+TalentBridge

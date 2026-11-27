@@ -1,0 +1,10 @@
+Subject: Northbank Financial | Onboarding complete ({case_id})
+
+Dear {candidate_name},
+
+Northbank Financial has approved your onboarding for the {role} role. Northbank HR will contact
+you with your first-day arrangements for {start_date}.
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge, on behalf of Northbank Financial

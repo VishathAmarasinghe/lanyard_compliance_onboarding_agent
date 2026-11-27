@@ -1,0 +1,13 @@
+Subject: Friendly reminder: documents for your Lumio start
+
+Hi {candidate_first_name},
+
+Just a quick nudge: we are still waiting for the items below before your start on {start_date}.
+
+{missing_items}
+
+Reply with the files attached whenever you are ready.
+
+Thanks,
+{coordinator_name}
+TalentBridge

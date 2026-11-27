@@ -1,0 +1,14 @@
+Subject: A few more documents for your Lumio start, {candidate_first_name}
+
+Hi {candidate_first_name},
+
+Thanks for sending your documents! To get you ready to start at Lumio as {role} on {start_date},
+we still need:
+
+{missing_items}
+
+You can reply to this email with the files attached. We accept {accepted_formats}.
+
+Thanks,
+{coordinator_name}
+TalentBridge

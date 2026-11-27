@@ -1,0 +1,10 @@
+Subject: You're all set for Lumio, {candidate_first_name}!
+
+Hi {candidate_first_name},
+
+Great news: everything is in order for your start at Lumio as {role} on {start_date}.
+The Lumio team will be in touch with your first-day details.
+
+Welcome aboard,
+{coordinator_name}
+TalentBridge

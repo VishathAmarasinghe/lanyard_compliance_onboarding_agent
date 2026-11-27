@@ -1,0 +1,15 @@
+# Northbank's additions on top of the UK right-to-work check and the agency standard.
+- scope: northbank
+  layer: client
+  version: 1
+  effective_date: 2026-01-01
+  requirements:
+    - requirement_id: northbank.background_consent
+      title: Signed background-check consent
+      document_type: background_check_consent
+    - requirement_id: northbank.degree_verification
+      title: Degree verified with the issuing university
+      document_type: degree_certificate
+      required_checks: [check_university]
+      # Verification with the university is a coordinator step (REVIEW C08).
+      coordinator_verification: true

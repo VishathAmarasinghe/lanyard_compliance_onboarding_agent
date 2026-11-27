@@ -1,0 +1,12 @@
+Subject: Sign-off requested: {candidate_name}, {role} ({case_id})
+
+Dear Northbank HR,
+
+TalentBridge has completed its checks for {candidate_name}, starting as {role} on {start_date}.
+Please review the summary and approve or reject using this link: {signoff_link}
+
+The link can be used once and expires on {signoff_expires}.
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge

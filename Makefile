@@ -116,8 +116,8 @@ migrate: .env ## Apply database migrations and set the service role passwords
 	$(UV_ENV) python -m lanyard_db.migrate
 
 .PHONY: seed
-seed: ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twist adds the twist)
-	$(call not_yet,SPEC-03)
+seed: .env ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twist adds the twist)
+	$(UV_ENV) python -m lanyard_db.seed $(if $(SCENARIO),--scenario $(SCENARIO))
 
 ##@ Contracts and exports
 

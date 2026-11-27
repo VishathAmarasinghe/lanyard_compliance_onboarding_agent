@@ -1,0 +1,52 @@
+# Country and agency rule layers (PRD "Three layers of rules"). Client additions live in
+# config/clients/<client_id>/rules.yaml. A higher layer can add requirements, never remove them.
+# A rule set version is immutable once seeded: change a rule by adding a new version with a new
+# effective date, so running cases keep the version they started under.
+
+- scope: shared
+  layer: country
+  country: LK
+  version: 1
+  effective_date: 2026-01-01
+  requirements:
+    - requirement_id: lk.identity
+      title: Valid Sri Lankan identity document
+      document_type: nic
+      conditions:
+        accepted_types: [nic, passport]
+      required_checks: [validate_nic]
+
+- scope: shared
+  layer: country
+  country: GB
+  version: 1
+  effective_date: 2026-01-01
+  requirements:
+    - requirement_id: gb.right_to_work
+      title: UK right-to-work check completed before work starts
+      document_type: share_code_result
+      conditions:
+        accepted_types: [share_code_result, passport]
+      # The coordinator performs and records the official check; Lanyard never does (REVIEW G21).
+      coordinator_verification: true
+
+- scope: shared
+  layer: agency
+  version: 1
+  effective_date: 2026-01-01
+  requirements:
+    - requirement_id: agency.photo_id
+      title: Photo ID
+      document_type: passport
+      conditions:
+        accepted_types: [passport, nic]
+      required_checks: [compare_names]
+    - requirement_id: agency.contract
+      title: Signed contract
+      document_type: offer_contract
+    - requirement_id: agency.bank_details
+      title: Bank details
+      document_type: bank_details
+    - requirement_id: agency.emergency_contact
+      title: Emergency contact
+      document_type: emergency_contact

@@ -1,0 +1,10 @@
+Subject: Ready to start: {candidate_name}, {role} ({case_id})
+
+Dear Northbank HR,
+
+{candidate_name} is ready to start as {role} on {start_date}. Every requirement has been verified
+and your sign-off is recorded.
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge
