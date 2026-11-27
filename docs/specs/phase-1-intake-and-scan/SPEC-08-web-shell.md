@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 1 · Intake and scan | Not started | Simple · Must | `spec/08-web-shell` |
+| 1 · Intake and scan | Done | Simple · Must | `spec/08-web-shell` |
 
 ## Goal
 
@@ -31,9 +31,9 @@ SPEC-05.
 
 ## Acceptance
 
-- [ ] Login and logout work; a coordinator cannot open admin routes.
-- [ ] A case state change updates the inbox without a reload.
-- [ ] The Playwright smoke test passes.
+- [x] Login and logout work; a coordinator cannot open admin routes.
+- [x] A case state change updates the inbox without a reload.
+- [x] The Playwright smoke test passes.
 
 ## Commit plan
 
@@ -53,7 +53,7 @@ Add shadcn/ui components through its CLI, so the source lands in the repo where 
 
 **R08-1 · Inbox shows only what needs the user, most urgent first** (PRD H28, REVIEW G03). Default sort is the API's urgency order. Default filter shows states that need a person (Needs review, Client sign-off overdue, triage); a toggle shows all. Extra badges: `triage` (unmatched email), `security` (security flag), `degraded`. The client filter lists only the user's assigned clients. Lands in commit 4.
 
-- [ ] Logged in as the Northbank coordinator, the inbox and its client filter show no Lumio or Orbit case.
+- [x] Logged in as the Northbank coordinator, the inbox and its client filter show no Lumio or Orbit case.
 
 **R08-2 · Three roles in navigation** (REVIEW C09). `coordinator`: Inbox, Approvals, Batches. `compliance_lead`: those plus Rules and Knowledge. `admin`: everything, including Clients, Tools, MCP and Users. Lands in commit 2.
 
@@ -61,7 +61,11 @@ Add shadcn/ui components through its CLI, so the source lands in the repo where 
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Middleware in Next.js 16? | Renamed `proxy.ts`. It makes the optimistic check (session cookie; role for admin paths); every page checks again through a session DAL that asks the API, as the Next.js authentication guide recommends | Claude (agent) |
+| 2026-11-27 | How does the browser reach the API? | Same-origin `/v1/*`, rewritten by Next.js to `API_INTERNAL_URL` (a build argument, since rewrites are written into the build); Caddy routes `/v1` directly in production (SPEC-25) | Claude (agent) |
+| 2026-11-27 | Turbopack or webpack? | webpack (`--webpack`): the shared contracts use Node-style `.js` import specifiers for `.ts` files, and Turbopack has no extension alias | Claude (agent) |
+| 2026-11-27 | shadcn/ui version? | CLI 4.23.1, `radix-nova` style. v4 replaces `form` with `field`; `cn` comes from shadcn's `cn` package | Claude (agent) |
+| 2026-11-27 | What needs a person? | Needs review, triage, and client sign-off past its deadline: the API's `attention` filter, on by default, with a switch for every case | Claude (agent) |
+| 2026-11-27 | Screens of later specs? | Navigation and role guards exist now; the pages say which spec brings them | Claude (agent) |

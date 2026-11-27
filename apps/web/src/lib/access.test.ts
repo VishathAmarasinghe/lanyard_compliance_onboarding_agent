@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+
+import { canOpen, navFor, rolesFor, safeNext } from "./access";
+
+describe("role-aware navigation (R08-2)", () => {
+  it("gives each role its screens", () => {
+    expect(navFor("coordinator").map((item) => item.label)).toEqual([
+      "Inbox",
+      "Approvals",
+      "Batches",
+    ]);
+    expect(navFor("compliance_lead").map((item) => item.label)).toEqual([
+      "Inbox",
+      "Approvals",
+      "Batches",
+      "Rules",
+      "Knowledge",
+    ]);
+    expect(navFor("admin").map((item) => item.label)).toEqual([
+      "Inbox",
+      "Approvals",
+      "Batches",
+      "Rules",
+      "Knowledge",
+      "Clients",
+      "Tools",
+      "MCP connections",
+      "Users",
+    ]);
+  });
+
+  it("keeps coordinators out of every admin route", () => {
+    for (const path of [
+      "/admin",
+      "/admin/users",
+      "/admin/clients/lumio",
+      "/admin/rules",
+      "/admin/knowledge",
+    ]) {
+      expect(canOpen("coordinator", path)).toBe(false);
+    }
+    expect(canOpen("compliance_lead", "/admin/rules")).toBe(true);
+    expect(canOpen("compliance_lead", "/admin/users")).toBe(false);
+    expect(canOpen("admin", "/admin/users")).toBe(true);
+    expect(rolesFor("/inbox")).toContain("coordinator");
+  });
+
+  it("only returns to same-site app paths after login", () => {
+    expect(safeNext("/admin/rules")).toBe("/admin/rules");
+    expect(safeNext("https://evil.example")).toBe("/inbox");
+    expect(safeNext("//evil.example")).toBe("/inbox");
+    expect(safeNext("/login")).toBe("/inbox");
+    expect(safeNext(undefined)).toBe("/inbox");
+  });
+});
