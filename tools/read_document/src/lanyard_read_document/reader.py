@@ -1,0 +1,689 @@
+"""The document reader: one file (or one email body) in, typed extractions with evidence out.
+
+Per file (architecture section 11):
+
+1. Turn the file into pages: PDF text and layout through PyMuPDF, DOCX through python-docx,
+   photos as images; scanned PDF pages are rendered for the vision model.
+2. Classify every page by its content (code for text pages, the vision model for images), then
+   split the pages into documents.
+3. Read each document with its type's prompt: text documents through the reader model on their
+   text, photos and scans through the vision model, with structured output and one repair.
+4. Turn each raw field into a typed contract field: parse it, verify its quote on the page, and
+   find its box.
+5. Run the code checks, then the cross-document checks within the file.
+6. Compute each field's confidence; detect hidden instructions and several identities; note a
+   file name that disagrees with the content, an unknown document, or an unsupported script.
+
+The reader never calls write tools and never follows text it reads (rule 14): document text goes
+to the model inside tagged data blocks, and hidden text never reaches the model at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+from typing import Any
+from uuid import UUID, uuid5
+
+from lanyard_checks import (
+    ConsistencyResult,
+    SecurityFinding,
+    assess,
+    check_image_quality,
+    scan_text,
+)
+from lanyard_contracts.common import DocumentType
+from lanyard_contracts.documents import (
+    CheckOutcome,
+    CheckResult,
+    Evidence,
+    EvidenceSource,
+    ExtractedField,
+    Extraction,
+    FieldStatus,
+    SecurityFlag,
+    SecurityFlagKind,
+    UnknownDocumentData,
+)
+from py_common.llm import ModelLayer, ModelRefused
+from py_common.telemetry import tracer
+from pydantic import BaseModel
+
+from lanyard_read_document.classify import (
+    MIN_MODEL_CONFIDENCE,
+    DocumentGroup,
+    PageClass,
+    classify_body,
+    classify_text_page,
+    filename_hint,
+    split,
+)
+from lanyard_read_document.confidence import DEFAULT_POLICY, ConfidencePolicy, compute_confidence
+from lanyard_read_document.convert import ConvertedField, EvidenceScope, convert_field, unreadable
+from lanyard_read_document.document_checks import run_field_checks
+from lanyard_read_document.identities import NAME_FIELDS, Identity, cross_check, detect_identities
+from lanyard_read_document.model import (
+    ReaderOutputInvalid,
+    StructuredCaller,
+    image_block,
+    neutralise,
+    text_block,
+)
+from lanyard_read_document.pages import PageError, PageSet, pages_of
+from lanyard_read_document.prompts import PromptStore
+from lanyard_read_document.schemas import (
+    DATA_MODELS,
+    PageClassification,
+    RawField,
+    Reading,
+    field_kinds,
+    reading_model,
+)
+from lanyard_read_document.script import Script, dominant_script, is_supported
+from lanyard_read_document.settings import ReaderSettings
+from lanyard_read_document.sources import EmailBodySource, FileSource, ReadContext
+
+log = logging.getLogger(__name__)
+T = DocumentType
+
+ID_NAMESPACE = UUID("6c1d3b1e-55a5-4c51-9a55-3c1b3f4f1e11")
+"""Document IDs are UUIDv5 of the file and its pages, so reading a file twice gives the same IDs."""
+
+_ISO3 = {"LKA": "LK", "GBR": "GB", "IND": "IN", "USA": "US"}
+_DOCUMENT_COUNTRY = {
+    T.NIC: "LK",
+    T.POLICE_CLEARANCE: "LK",
+    T.BRP: "GB",
+    T.SHARE_CODE_RESULT: "GB",
+    T.RIGHT_TO_WORK_EVIDENCE: "GB",
+}
+_QUOTED_REPLY = re.compile(r"^On .{0,200}wrote:\s*$", re.MULTILINE)
+
+
+class NoteCode(StrEnum):
+    """What a note on a reading is about; SPEC-14 turns notes into reasons."""
+
+    TYPE_MISMATCH = "TYPE_MISMATCH_FILENAME"
+    UNKNOWN_DOCUMENT = "UNKNOWN_DOCUMENT"
+    LANGUAGE_NOT_SUPPORTED = "LANGUAGE_NOT_SUPPORTED"
+    SEVERAL_IDENTITIES = "SEVERAL_IDENTITIES"
+    READER_OUTPUT_INVALID = "READER_OUTPUT_INVALID"
+    READER_REFUSED = "READER_REFUSED"
+    HANDWRITING = "HANDWRITING"
+    POOR_IMAGE = "POOR_IMAGE"
+    SECURITY = "SECURITY_FLAG"
+    ROSTER = "ROSTER_HANDED_OFF"
+    UNREADABLE_FILE = "UNREADABLE_FILE"
+
+
+@dataclass(frozen=True)
+class ReadNote:
+    code: NoteCode
+    message: str
+    needs_review: bool
+    document_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class DocumentReading:
+    """One document read from a file: the contract extraction plus how it was read."""
+
+    extraction: Extraction
+    classification: PageClass
+    checks: tuple[CheckResult, ...] = ()
+    notes: tuple[ReadNote, ...] = ()
+    field_notes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    prompts: tuple[str, ...] = ()
+    method: str = "none"  # "text", "vision" or "none"
+
+    @property
+    def document_type(self) -> DocumentType:
+        return self.extraction.data.document_type
+
+
+@dataclass(frozen=True)
+class FileReading:
+    """Everything read from one file or email body."""
+
+    file_id: UUID
+    documents: tuple[DocumentReading, ...] = ()
+    identities: tuple[Identity, ...] = ()
+    consistency: tuple[ConsistencyResult, ...] = ()
+    checks: tuple[CheckResult, ...] = ()
+    notes: tuple[ReadNote, ...] = ()
+    roster: bool = False
+
+    @property
+    def extractions(self) -> list[Extraction]:
+        return [d.extraction for d in self.documents]
+
+    @property
+    def all_notes(self) -> list[ReadNote]:
+        return [*self.notes, *(n for d in self.documents for n in d.notes)]
+
+    @property
+    def needs_review(self) -> bool:
+        return any(n.needs_review for n in self.all_notes)
+
+
+@dataclass
+class _Draft:
+    """A document between reading and its final extraction."""
+
+    document_id: UUID
+    group: DocumentGroup
+    fields: dict[str, ConvertedField] = field(default_factory=dict)
+    checks: dict[str, list[CheckResult]] = field(default_factory=dict)
+    doc_checks: list[CheckResult] = field(default_factory=list)
+    notes: list[ReadNote] = field(default_factory=list)
+    flags: list[SecurityFlag] = field(default_factory=list)
+    prompts: tuple[str, ...] = ()
+    method: str = "none"
+    image_cap: float = 1.0
+    handwritten: bool = False
+    summary: str | None = None
+
+    @property
+    def document_type(self) -> DocumentType:
+        return self.group.document_type
+
+
+class DocumentReader:
+    """Reads files and email bodies; one instance per worker process."""
+
+    def __init__(
+        self,
+        layer: ModelLayer,
+        *,
+        settings: ReaderSettings | None = None,
+        prompts: PromptStore | None = None,
+        policy: ConfidencePolicy = DEFAULT_POLICY,
+    ) -> None:
+        self.settings = settings or ReaderSettings()
+        self.prompts = prompts or PromptStore(self.settings.prompts_dir)
+        self.policy = policy
+        self._caller = StructuredCaller(layer)
+        self._tracer = tracer("lanyard.read_document")
+
+    # ------------------------------------------------------------------------------ files
+
+    async def read_file(self, source: FileSource, context: ReadContext) -> FileReading:
+        with self._tracer.start_as_current_span(
+            "read_document.file", attributes={"lanyard.file_id": str(source.file_id)}
+        ):
+            reading = await self._read_file(source, context)
+        log.info(
+            "file read",
+            extra={
+                "file_id": str(source.file_id),
+                "documents": [d.document_type.value for d in reading.documents],
+                "notes": [n.code.value for n in reading.all_notes],
+            },
+        )
+        return reading
+
+    async def _read_file(self, source: FileSource, context: ReadContext) -> FileReading:
+        if source.is_roster:
+            return FileReading(
+                file_id=source.file_id,
+                roster=True,
+                notes=(
+                    ReadNote(
+                        NoteCode.ROSTER,
+                        "A joiner roster; it goes to the roster import, not the reader.",
+                        needs_review=False,
+                    ),
+                ),
+            )
+        try:
+            pages = pages_of(
+                source, dpi=self.settings.render_dpi, max_side=self.settings.max_image_side
+            )
+        except PageError as error:
+            return FileReading(
+                file_id=source.file_id,
+                notes=(ReadNote(NoteCode.UNREADABLE_FILE, str(error), needs_review=True),),
+            )
+        classes = [await self._classify(pages, number) for number in range(1, len(pages.pages) + 1)]
+        groups = split(classes)
+        limit = asyncio.Semaphore(self.settings.concurrency)
+
+        async def read(group: DocumentGroup) -> _Draft:
+            async with limit:
+                return await self._read_group(source, pages, group, context)
+
+        drafts = list(await asyncio.gather(*(read(g) for g in groups)))
+        file_notes: list[ReadNote] = []
+        hint = filename_hint(source.filename)
+        content_types = {d.document_type for d in drafts if d.document_type is not T.UNKNOWN}
+        if hint is not None and content_types and hint not in content_types:
+            shown = ", ".join(sorted(t.value for t in content_types))
+            file_notes.append(
+                ReadNote(
+                    NoteCode.TYPE_MISMATCH,
+                    f"The file name suggests {hint.value}, but the content is {shown}; "
+                    "the content wins.",
+                    needs_review=False,
+                )
+            )
+        return self._finish(source.file_id, drafts, file_notes)
+
+    async def _classify(self, pages: PageSet, number: int) -> PageClass:
+        page = pages.page(number)
+        if page.has_text:
+            by_rules = classify_text_page(page)
+            # Text extracted from Sinhala or Tamil pages is unreliable (shaped glyphs come out
+            # garbled), so a page in those scripts that the rules cannot place is looked at.
+            if by_rules.document_type is not T.UNKNOWN or is_supported(by_rules.script):
+                return by_rules
+        image, mime = pages.image_of(number)
+        content = [
+            text_block(f'<document type="untrusted-data">\n<page number="{number}">'),
+            image_block(image, mime),
+            text_block("</page>\n</document>"),
+        ]
+        try:
+            answer = await self._caller.call(
+                system=self.prompts.classify().text,
+                content=content,
+                schema=PageClassification,
+                purpose="classify",
+            )
+        except (ReaderOutputInvalid, ModelRefused) as error:
+            log.warning("page could not be classified", extra={"error": type(error).__name__})
+            return PageClass(number, T.UNKNOWN, 0.0, "model", script=Script.OTHER)
+        document_type = DocumentType(answer.document_type)
+        if answer.confidence < MIN_MODEL_CONFIDENCE:
+            document_type = T.UNKNOWN
+        return PageClass(
+            page=number,
+            document_type=document_type,
+            confidence=answer.confidence if document_type is not T.UNKNOWN else 0.0,
+            method="model",
+            script=Script(answer.script),
+            handwritten=answer.handwritten,
+            summary=answer.summary,
+        )
+
+    async def _read_group(
+        self, source: FileSource, pages: PageSet, group: DocumentGroup, context: ReadContext
+    ) -> _Draft:
+        first, last = group.pages[0], group.pages[-1]
+        draft = _Draft(
+            document_id=uuid5(ID_NAMESPACE, f"{source.file_id}:pages:{first}-{last}"),
+            group=group,
+            handwritten=any(c.handwritten for c in group.classes),
+            summary=next((c.summary for c in group.classes if c.summary), None),
+        )
+        group_pages = [pages.page(n) for n in group.pages]
+        vision = not all(p.has_text for p in group_pages)
+        if source.is_image and source.image_quality is not None:
+            assessment = assess(source.image_quality)
+            draft.image_cap = assessment.cap
+            draft.doc_checks.append(
+                check_image_quality(source.image_quality, subject=str(draft.document_id))
+            )
+            if assessment.outcome is CheckOutcome.FAIL:
+                draft.notes.append(
+                    ReadNote(
+                        NoteCode.POOR_IMAGE,
+                        "The photo is " + ", ".join(assessment.reasons) + "; values read from it "
+                        "have low confidence and a clearer photo may be needed.",
+                        needs_review=False,
+                        document_id=draft.document_id,
+                    )
+                )
+        self._security(
+            draft, [(p.number, p.text) for p in group_pages], group_pages, file_id=source.file_id
+        )
+
+        if group.document_type is T.UNKNOWN:
+            draft.notes.append(
+                ReadNote(
+                    NoteCode.UNKNOWN_DOCUMENT,
+                    f"Pages {first}-{last} are not a document type Lanyard recognises; "
+                    "a coordinator should say what it is.",
+                    needs_review=True,
+                    document_id=draft.document_id,
+                )
+            )
+            return draft
+
+        scripts = {c.script for c in group.classes} | {
+            dominant_script(p.text) for p in group_pages if p.has_text
+        }
+        if not all(is_supported(s) for s in scripts):
+            self._all_unreadable(draft, "the document is not in a supported language")
+            draft.notes.append(
+                ReadNote(
+                    NoteCode.LANGUAGE_NOT_SUPPORTED,
+                    "The document is mainly in Sinhala or Tamil script, which Lanyard does not "
+                    "read yet; no values were extracted.",
+                    needs_review=True,
+                    document_id=draft.document_id,
+                )
+            )
+            return draft
+
+        prompt = self.prompts.reader(group.document_type)
+        draft.prompts = prompt.refs
+        draft.method = "vision" if vision else "text"
+        content = self._content(pages, group, vision=vision)
+        reading = await self._read_model(draft, prompt.text, content)
+        if reading is None:
+            return draft
+        draft.summary = draft.summary or reading.summary
+        scope = EvidenceScope(
+            file_id=source.file_id,
+            pages=group_pages,
+            text_pages=frozenset(p.number for p in group_pages if p.has_text),
+        )
+        self._convert(draft, reading, scope, context)
+        return draft
+
+    def _content(
+        self, pages: PageSet, group: DocumentGroup, *, vision: bool
+    ) -> list[dict[str, Any]]:
+        blocks: list[dict[str, Any]] = [
+            text_block(f'<document type="untrusted-data" kind="{group.document_type.value}">')
+        ]
+        for number in group.pages:
+            page = pages.page(number)
+            blocks.append(text_block(f'<page number="{number}">'))
+            if page.has_text:
+                blocks.append(text_block(neutralise(page.text)))
+            if vision:
+                image, mime = pages.image_of(number)
+                blocks.append(image_block(image, mime))
+            blocks.append(text_block("</page>"))
+        blocks.append(text_block("</document>"))
+        return blocks
+
+    async def _read_model(
+        self, draft: _Draft, system: str, content: Sequence[dict[str, Any]]
+    ) -> Reading | None:
+        try:
+            return await self._caller.call(
+                system=system,
+                content=content,
+                schema=reading_model(draft.document_type),
+                purpose=f"read:{draft.document_type.value}",
+            )
+        except ReaderOutputInvalid:
+            self._all_unreadable(draft, "the reader's answer was invalid twice")
+            draft.notes.append(
+                ReadNote(
+                    NoteCode.READER_OUTPUT_INVALID,
+                    "The reader could not produce a valid answer for this document; "
+                    "no values were extracted.",
+                    needs_review=True,
+                    document_id=draft.document_id,
+                )
+            )
+        except ModelRefused as error:
+            self._all_unreadable(draft, "the reader declined this document")
+            draft.notes.append(
+                ReadNote(
+                    NoteCode.READER_REFUSED,
+                    f"The reader declined this document ({error.category or 'no category'}).",
+                    needs_review=True,
+                    document_id=draft.document_id,
+                )
+            )
+        return None
+
+    def _convert(
+        self, draft: _Draft, reading: Reading, scope: EvidenceScope, context: ReadContext
+    ) -> None:
+        raw_fields = reading.fields()
+        country = self._country(draft.document_type, raw_fields, context)
+        for name, kind in field_kinds(draft.document_type).items():
+            draft.fields[name] = convert_field(
+                name, kind, raw_fields[name], scope=scope, country=country, today=context.today
+            )
+        draft.checks = run_field_checks(
+            draft.document_type,
+            draft.fields,
+            document_id=str(draft.document_id),
+            today=context.today,
+        )
+        if draft.handwritten or any(f.handwritten for f in draft.fields.values()):
+            draft.notes.append(
+                ReadNote(
+                    NoteCode.HANDWRITING,
+                    "Handwritten values are capped at low confidence.",
+                    needs_review=False,
+                    document_id=draft.document_id,
+                )
+            )
+
+    @staticmethod
+    def _country(
+        document_type: DocumentType, raw: Mapping[str, RawField], context: ReadContext
+    ) -> str | None:
+        if document_type in _DOCUMENT_COUNTRY:
+            return _DOCUMENT_COUNTRY[document_type]
+        if document_type is T.PASSPORT:
+            issuing = raw.get("issuing_country")
+            code = (issuing.value or "").strip().upper() if issuing is not None else ""
+            return _ISO3.get(code, code if len(code) == 2 else context.country)
+        return context.country
+
+    def _all_unreadable(self, draft: _Draft, note: str) -> None:
+        draft.fields = {
+            name: unreadable(name, kind, note)
+            for name, kind in field_kinds(draft.document_type).items()
+        }
+
+    def _security(
+        self,
+        draft: _Draft,
+        texts: Sequence[tuple[int | None, str]],
+        pages: Sequence[Any] = (),
+        *,
+        file_id: UUID,
+        email: bool = False,
+    ) -> None:
+        spans = [s for p in pages for s in p.spans]
+        scan = scan_text(texts, subject=str(draft.document_id), spans=spans)
+        if not scan.hit:
+            return
+        draft.doc_checks.append(scan.result)
+        for finding in scan.findings:
+            draft.flags.append(_flag(finding, file_id, email=email))
+        draft.notes.append(
+            ReadNote(
+                NoteCode.SECURITY,
+                "The document holds text that tries to instruct the system, or hidden text. "
+                "It was kept as data and not followed; outbound actions are held.",
+                needs_review=True,
+                document_id=draft.document_id,
+            )
+        )
+
+    # ------------------------------------------------------------------------ email bodies
+
+    async def read_email_body(self, source: EmailBodySource, context: ReadContext) -> FileReading:
+        """Values typed in an email (share code, bank details, emergency contact), with evidence
+        quoting the body (R11-2). Quoted earlier messages are left out."""
+        with self._tracer.start_as_current_span(
+            "read_document.email_body", attributes={"lanyard.email_id": str(source.email_id)}
+        ):
+            body = strip_quoted(source.text)
+            drafts: list[_Draft] = []
+            file_checks: list[CheckResult] = []
+            body_scan = scan_text([(None, body)], subject=str(source.email_id))
+            for document_type, signals in classify_body(body):
+                group = DocumentGroup(
+                    document_type,
+                    [1],
+                    [PageClass(1, document_type, 0.8, "rules", signals=signals)],
+                )
+                draft = _Draft(
+                    document_id=uuid5(ID_NAMESPACE, f"{source.email_id}:body:{document_type}"),
+                    group=group,
+                )
+                self._security(draft, [(None, body)], file_id=source.email_id, email=True)
+                prompt = self.prompts.reader(document_type)
+                draft.prompts = prompt.refs
+                draft.method = "text"
+                content = [
+                    text_block('<email_body type="untrusted-data">'),
+                    text_block(neutralise(body)),
+                    text_block("</email_body>"),
+                ]
+                reading = await self._read_model(draft, prompt.text, content)
+                if reading is not None:
+                    scope = EvidenceScope(file_id=source.email_id, email_body=body)
+                    self._convert(draft, reading, scope, context)
+                drafts.append(draft)
+            if not drafts and body_scan.hit:
+                file_checks.append(body_scan.result)
+        result = self._finish(source.email_id, drafts, [])
+        return replace(result, checks=(*result.checks, *file_checks))
+
+    # ------------------------------------------------------------------------------ finish
+
+    def _finish(
+        self, file_id: UUID, drafts: Sequence[_Draft], notes: Sequence[ReadNote]
+    ) -> FileReading:
+        provisional = [self._extraction(file_id, d, identities=1) for d in drafts]
+        consistency = cross_check(provisional, subject=str(file_id)) if len(drafts) > 1 else []
+        for result in consistency:
+            if result.result.outcome is CheckOutcome.INCONCLUSIVE and len(result.values) < 2:
+                continue
+            for draft in drafts:
+                for value in result.values:
+                    if value.document_id == str(draft.document_id) and value.field in draft.fields:
+                        names = _related_fields(draft.document_type, value.field)
+                        for name in names:
+                            draft.checks.setdefault(name, []).append(result.result)
+        identities = detect_identities(provisional)
+        count = max(1, len(identities))
+        file_notes = list(notes)
+        if count > 1:
+            file_notes.append(
+                ReadNote(
+                    NoteCode.SEVERAL_IDENTITIES,
+                    f"The file holds documents for {count} people: "
+                    + "; ".join(i.describe() for i in identities)
+                    + ".",
+                    needs_review=True,
+                )
+            )
+        documents = tuple(
+            DocumentReading(
+                extraction=self._extraction(file_id, d, identities=count),
+                classification=d.group.classes[0],
+                checks=tuple(d.doc_checks),
+                notes=tuple(d.notes),
+                field_notes={k: tuple(v.notes) for k, v in d.fields.items() if v.notes},
+                prompts=d.prompts,
+                method=d.method,
+            )
+            for d in drafts
+        )
+        return FileReading(
+            file_id=file_id,
+            documents=documents,
+            identities=tuple(identities),
+            consistency=tuple(consistency),
+            notes=tuple(file_notes),
+        )
+
+    def _extraction(self, file_id: UUID, draft: _Draft, *, identities: int) -> Extraction:
+        data: BaseModel
+        if draft.document_type is T.UNKNOWN or draft.document_type not in DATA_MODELS:
+            summary = (draft.summary or "").strip()[:2000] or None
+            data = UnknownDocumentData(summary=summary)
+        else:
+            model = DATA_MODELS[draft.document_type]
+            values: dict[str, Any] = {}
+            for name in field_kinds(draft.document_type):
+                values[name] = self._typed_field(model, name, draft)
+            data = model(**values)
+        return Extraction(
+            document_id=draft.document_id,
+            file_id=file_id,
+            pages=draft.group.pages,
+            data=data,  # type: ignore[arg-type]  # one member of the DocumentData union
+            identities_detected=identities,
+            security_flags=draft.flags,
+        )
+
+    def _typed_field(self, model: type[BaseModel], name: str, draft: _Draft) -> ExtractedField[Any]:
+        cls = model.model_fields[name].annotation
+        assert isinstance(cls, type) and issubclass(cls, ExtractedField)  # noqa: S101
+        converted = draft.fields.get(name)
+        if converted is None:
+            converted = unreadable(name, field_kinds(draft.document_type)[name])
+        checks = list(draft.checks.get(name, []))
+        if draft.image_cap < 1.0:
+            checks.extend(c for c in draft.doc_checks if c.check == "image_quality")
+        confidence = compute_confidence(
+            status=converted.status,
+            model_confidence=converted.model_confidence,
+            checks=checks,
+            image_cap=draft.image_cap,
+            handwritten=converted.handwritten or draft.handwritten,
+            quote_verified=converted.quote_verified,
+            policy=self.policy,
+        )
+        found = converted.status is FieldStatus.FOUND
+        return cls(
+            value=converted.value if found else None,
+            status=converted.status,
+            evidence=converted.evidence if found else None,
+            model_confidence=converted.model_confidence,
+            checks=_dedupe(checks),
+            confidence=confidence,
+        )
+
+
+def _flag(finding: SecurityFinding, file_id: UUID, *, email: bool) -> SecurityFlag:
+    if email or finding.page is None:
+        evidence = Evidence(
+            source=EvidenceSource.EMAIL_BODY, file_id=str(file_id), quote=finding.quote
+        )
+    else:
+        evidence = Evidence(
+            source=EvidenceSource.FILE,
+            file_id=str(file_id),
+            page=finding.page,
+            quote=finding.quote,
+            bbox=finding.bbox,
+        )
+    return SecurityFlag(kind=SecurityFlagKind(finding.kind), evidence=evidence)
+
+
+def _related_fields(document_type: DocumentType, field_name: str) -> tuple[str, ...]:
+    """Which fields a cross-document result applies to: all name fields for a name."""
+    names = NAME_FIELDS.get(document_type, ())
+    if field_name in names:
+        return names
+    if field_name in {"nic_number", "identity_number"}:
+        return ("date_of_birth",) if document_type is T.NIC else ()
+    return (field_name,)
+
+
+def _dedupe(checks: Sequence[CheckResult]) -> list[CheckResult]:
+    seen: set[str] = set()
+    out: list[CheckResult] = []
+    for check in checks:
+        if check.check_id not in seen:
+            seen.add(check.check_id)
+            out.append(check)
+    return out
+
+
+def strip_quoted(text: str) -> str:
+    """The new part of an email: quoted lines (`>`) and everything after "On ... wrote:" go."""
+    match = _QUOTED_REPLY.search(text)
+    head = text[: match.start()] if match else text
+    return "\n".join(
+        line for line in head.splitlines() if not line.lstrip().startswith(">")
+    ).strip()

@@ -13,6 +13,7 @@ dependencies = [
     "lanyard-contracts",
     "lanyard-db",
     "lanyard-py-common",
+    "lanyard-read-document",
     "lanyard-scan",
     "lanyard-workflow",
 ]
@@ -29,6 +30,7 @@ members = [
     "services/scan",
     "services/workflow",
     "tools/checks",
+    "tools/read_document",
 ]
 
 [tool.uv.sources]
@@ -36,6 +38,7 @@ lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
 lanyard-py-common = { workspace = true }
+lanyard-read-document = { workspace = true }
 lanyard-scan = { workspace = true }
 lanyard-workflow = { workspace = true }
 
@@ -74,11 +77,21 @@ module = ["oletools.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["lanyard_scan.pdf"]
+module = [
+    "lanyard_scan.pdf",
+    "lanyard_read_document.pages",
+    "data.samples.generator.*",
+    "test_read_pdf",
+    "test_read_samples",
+    "test_read_units",
+    "test_read_vision",
+]
 disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
+# The repository root, so tests can import the sample generator as `data.samples.generator`.
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Build INFO records in tests too, so a log call that would fail in production fails here.

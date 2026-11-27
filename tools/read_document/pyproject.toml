@@ -1,0 +1,35 @@
+# The document reader (SPEC-11): classifies each page by content, splits files that hold several
+# documents, reads digital PDFs and DOCX as text and photos or scans with the vision model, and
+# returns typed extractions with evidence, code checks and computed confidence.
+
+[project]
+name = "lanyard-read-document"
+version = "0.1.0"
+description = "Lanyard document reader: classifier, page splitting, PDF, DOCX and vision readers, confidence"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-checks",
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "langchain>=1.5.2,<2",
+    "langchain-core>=1.8.5,<2",
+    "pillow>=13.0.0,<14",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "pymupdf>=1.28.2,<1.29",
+    "python-docx>=1.2.0,<2",
+    "pyyaml>=6.0.2,<7",
+]
+
+[tool.uv.sources]
+lanyard-checks = { workspace = true }
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_read_document"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

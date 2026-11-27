@@ -17,6 +17,7 @@ COPY packages/py-common/pyproject.toml packages/py-common/pyproject.toml
 COPY services/scan/pyproject.toml services/scan/pyproject.toml
 COPY services/workflow/pyproject.toml services/workflow/pyproject.toml
 COPY tools/checks/pyproject.toml tools/checks/pyproject.toml
+COPY tools/read_document/pyproject.toml tools/read_document/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-py-common --no-install-workspace
 
 COPY packages/contracts packages/contracts
