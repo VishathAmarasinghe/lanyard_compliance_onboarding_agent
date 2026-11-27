@@ -1,0 +1,105 @@
+// GET /stream: Server-Sent Events for case changes (architecture section 18, SPEC-05 R05-1).
+//
+// Each stream carries only events for clients the user may see (triage cases, which have no
+// client yet, are visible to every staff member, as in the views). The stream re-checks the
+// session every minute and closes when it is revoked or expires; the browser's EventSource then
+// reconnects, and a signed-out user gets 401.
+import type { FastifyPluginAsync } from "fastify";
+
+import { authOf, requireRole, STAFF } from "../auth/plugin.js";
+import type { AuthService } from "../auth/service.js";
+import type { CaseChangeSource, CaseChangedEvent, StreamSignal } from "./notifications.js";
+
+export interface StreamRouteOptions {
+  source: CaseChangeSource;
+  auth: AuthService;
+  heartbeatMs?: number;
+  recheckMs?: number;
+}
+
+export function canSee(event: CaseChangedEvent, tenantId: string, clientIds: ReadonlySet<string>) {
+  return (
+    event.tenant_id === tenantId && (event.client_id === null || clientIds.has(event.client_id))
+  );
+}
+
+function frame(event: string, data: unknown, id?: string): string {
+  return `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, options) => {
+  const heartbeatMs = options.heartbeatMs ?? 15_000;
+  const recheckMs = options.recheckMs ?? 60_000;
+  const open = new Set<() => void>();
+  // Shutdown ends every open stream first (preClose), so closing the server never waits on them.
+  app.addHook("preClose", async () => {
+    for (const close of [...open]) close();
+  });
+
+  app.get(
+    "/stream",
+    {
+      preValidation: requireRole(...STAFF),
+      schema: {
+        tags: ["cases"],
+        summary: "Server-Sent Events: `case.changed` for each case change the user may see",
+        produces: ["text/event-stream"],
+      },
+    },
+    async (request, reply) => {
+      const auth = authOf(request);
+      const user = await options.auth.currentUser(auth);
+      let clientIds = new Set(user.client_ids);
+      const raw = reply.raw;
+
+      reply.hijack();
+      raw.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store, no-transform",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+      });
+      raw.write(`retry: 3000\n\n`);
+      raw.write(frame("ready", { client_ids: [...clientIds] }));
+
+      const send = (signal: StreamSignal) => {
+        if (signal.kind === "resync") {
+          raw.write(frame("resync", {}));
+        } else if (canSee(signal.event, auth.tenantId, clientIds)) {
+          raw.write(
+            frame("case.changed", signal.event, `${signal.event.case_id}:${signal.event.version}`),
+          );
+        }
+      };
+      const unsubscribe = options.source.subscribe(send);
+      const heartbeat = setInterval(() => raw.write(`: keep-alive\n\n`), heartbeatMs);
+      const recheck = setInterval(() => {
+        void (async () => {
+          const session = await options.auth.authenticate(request.cookies.lanyard_session ?? "");
+          if (!session) {
+            close();
+            return;
+          }
+          clientIds = new Set((await options.auth.currentUser(session)).client_ids);
+        })().catch((error: unknown) =>
+          request.log.warn({ err: error }, "stream session check failed"),
+        );
+      }, recheckMs);
+      heartbeat.unref();
+      recheck.unref();
+
+      let closed = false;
+      function close() {
+        if (closed) return;
+        closed = true;
+        open.delete(close);
+        clearInterval(heartbeat);
+        clearInterval(recheck);
+        unsubscribe();
+        raw.end();
+      }
+      open.add(close);
+      request.raw.on("close", close);
+    },
+  );
+};

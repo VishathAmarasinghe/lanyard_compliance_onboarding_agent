@@ -1,0 +1,241 @@
+// API settings from the environment, validated once at start-up. Every setting has a safe local
+// default in .env.example (RULES rule 7); secrets are never logged.
+import { z } from "zod";
+
+const bool = z
+  .enum(["true", "false", "1", "0", "yes", "no"])
+  .transform((value) => value === "true" || value === "1" || value === "yes");
+
+const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+
+const tenant = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/);
+
+const EnvSchema = z.object({
+  LANYARD_ENVIRONMENT: z.enum(["local", "test", "production"]).default("local"),
+  LANYARD_LOG_LEVEL: z
+    .string()
+    .default("INFO")
+    .transform((level) => level.toLowerCase())
+    .pipe(z.enum(["debug", "info", "warning", "warn", "error"]))
+    .transform((level) => (level === "warning" ? "warn" : level)),
+  LANYARD_TENANTS: z.string().default("talentbridge"),
+  API_TENANT_ID: tenant.optional(),
+
+  API_HOST: z.string().default("0.0.0.0"),
+  API_PORT: int(1, 65535).default(4000),
+  API_TRUST_PROXY: bool.default(false),
+  API_PUBLIC_URL: z.url().default("http://localhost:4000"),
+
+  POSTGRES_HOST: z.string().default("127.0.0.1"),
+  POSTGRES_PORT: int(1, 65535).optional(),
+  POSTGRES_HOST_PORT: int(1, 65535).default(5433),
+  POSTGRES_DB: z.string().default("lanyard"),
+  POSTGRES_API_USER: z.string().default("lanyard_api"),
+  POSTGRES_API_PASSWORD: z.string().min(1),
+  POSTGRES_POOL_SIZE: int(1, 100).default(10),
+
+  VALKEY_HOST: z.string().default("127.0.0.1"),
+  VALKEY_PORT: int(1, 65535).optional(),
+  VALKEY_HOST_PORT: int(1, 65535).default(6379),
+  VALKEY_API_PASSWORD: z.string().min(1),
+
+  S3_ENDPOINT: z.string().default("http://127.0.0.1:8333"),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET_QUARANTINE: z.string().default("quarantine"),
+  S3_BUCKET_CLEAN: z.string().default("clean"),
+  S3_API_ACCESS_KEY: z.string().min(1),
+  S3_API_SECRET_KEY: z.string().min(1),
+
+  SESSION_TTL_HOURS: int(1, 24 * 30).default(12),
+  COOKIE_SECURE: bool.default(true),
+  LOGIN_MAX_FAILURES: int(1, 100).default(5),
+  LOGIN_IP_MAX_FAILURES: int(1, 10_000).default(30),
+  LOGIN_WINDOW_SECONDS: int(10, 86_400).default(900),
+  IDEMPOTENCY_TTL_HOURS: int(1, 168).default(24),
+
+  INTAKE_MAX_FILE_BYTES: int(1, 1 << 30).default(20 * 1024 * 1024),
+  INTAKE_MAX_EMAIL_BYTES: int(1, 1 << 30).default(25 * 1024 * 1024),
+  INTAKE_MAX_FILES: int(1, 500).default(20),
+  INTAKE_INLINE_IMAGE_MIN_BYTES: int(0, 1 << 30).default(30 * 1024),
+  INTAKE_INLINE_IMAGE_MIN_SHORT_SIDE_PX: int(0, 100_000).default(400),
+  INTAKE_SENDER_RATE_LIMIT: int(1, 100_000).default(30),
+  INTAKE_SENDER_RATE_WINDOW_SECONDS: int(10, 86_400).default(3600),
+  WEBHOOK_MAX_BODY_BYTES: int(1024, 1 << 30).default(100 * 1024 * 1024),
+  WEBHOOK_REPLAY_WINDOW_SECONDS: int(10, 7 * 86_400).default(300),
+
+  EMAIL_MODE: z.enum(["test", "pull", "push"]).default("test"),
+  WEBHOOK_HMAC_SECRET: z.string().min(16).optional(),
+  GMAIL_MAILBOX: z.email().default("compliance@example.test"),
+  GMAIL_PUBSUB_TOPIC: z.string().default(""),
+  GMAIL_PUBSUB_SUBSCRIPTION: z.string().default(""),
+  GMAIL_PUSH_AUDIENCE: z.string().default(""),
+  GMAIL_PUSH_SERVICE_ACCOUNT: z.string().default(""),
+  GMAIL_READ_CREDENTIALS: z.string().default("secret://gmail-read"),
+  GMAIL_PUBSUB_CREDENTIALS: z.string().default("secret://gmail-pubsub"),
+  GMAIL_PULL_INTERVAL_SECONDS: int(1, 3600).default(10),
+  GMAIL_WATCH_RENEW_HOURS: int(1, 24 * 6).default(24),
+  GMAIL_REPLAY_WINDOW_SECONDS: int(60, 7 * 86_400).default(86_400),
+  SECRETS_DIR: z.string().default("/run/secrets"),
+});
+
+export type Env = z.infer<typeof EnvSchema>;
+
+export interface IntakeLimits {
+  maxFileBytes: number;
+  maxEmailBytes: number;
+  maxFiles: number;
+  inlineImageMinBytes: number;
+  inlineImageMinShortSidePx: number;
+}
+
+export interface Config {
+  environment: Env["LANYARD_ENVIRONMENT"];
+  logLevel: string;
+  tenantId: string;
+  host: string;
+  port: number;
+  trustProxy: boolean;
+  publicUrl: string;
+  postgres: {
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    password: string;
+    poolSize: number;
+  };
+  valkey: { host: string; port: number; username: string; password: string };
+  s3: {
+    endpoint: string;
+    region: string;
+    quarantineBucket: string;
+    cleanBucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+  };
+  auth: {
+    sessionTtlHours: number;
+    cookieSecure: boolean;
+    loginMaxFailures: number;
+    loginIpMaxFailures: number;
+    loginWindowSeconds: number;
+  };
+  idempotencyTtlSeconds: number;
+  intake: IntakeLimits & {
+    senderRateLimit: number;
+    senderRateWindowSeconds: number;
+    webhookMaxBodyBytes: number;
+    replayWindowSeconds: number;
+  };
+  email: {
+    mode: Env["EMAIL_MODE"];
+    hmacSecret: string | undefined;
+    mailbox: string;
+    pubsubTopic: string;
+    pubsubSubscription: string;
+    pushAudience: string;
+    pushServiceAccount: string;
+    readCredentials: string;
+    pubsubCredentials: string;
+    pullIntervalSeconds: number;
+    watchRenewHours: number;
+    replayWindowSeconds: number;
+  };
+  secretsDir: string;
+}
+
+export class ConfigError extends Error {
+  override readonly name = "ConfigError";
+}
+
+/** Read and validate the settings; throws `ConfigError` naming every invalid variable. */
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = EnvSchema.safeParse(source);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map(
+      (issue) => `${issue.path.join(".")}: ${issue.message}`,
+    );
+    throw new ConfigError(`invalid API settings:\n  ${problems.join("\n  ")}`);
+  }
+  const env = parsed.data;
+  const tenantId = env.API_TENANT_ID ?? env.LANYARD_TENANTS.split(",")[0]?.trim() ?? "";
+  if (!tenant.safeParse(tenantId).success) {
+    throw new ConfigError("API_TENANT_ID (or the first LANYARD_TENANTS entry) is not a tenant ID");
+  }
+  if (env.EMAIL_MODE === "test" && !env.WEBHOOK_HMAC_SECRET) {
+    throw new ConfigError("EMAIL_MODE=test needs WEBHOOK_HMAC_SECRET (16 characters or more)");
+  }
+  if (env.EMAIL_MODE === "push" && (!env.GMAIL_PUSH_AUDIENCE || !env.GMAIL_PUSH_SERVICE_ACCOUNT)) {
+    throw new ConfigError(
+      "EMAIL_MODE=push needs GMAIL_PUSH_AUDIENCE and GMAIL_PUSH_SERVICE_ACCOUNT",
+    );
+  }
+  if (env.EMAIL_MODE === "pull" && !env.GMAIL_PUBSUB_SUBSCRIPTION) {
+    throw new ConfigError("EMAIL_MODE=pull needs GMAIL_PUBSUB_SUBSCRIPTION");
+  }
+  return {
+    environment: env.LANYARD_ENVIRONMENT,
+    logLevel: env.LANYARD_LOG_LEVEL,
+    tenantId,
+    host: env.API_HOST,
+    port: env.API_PORT,
+    trustProxy: env.API_TRUST_PROXY,
+    publicUrl: env.API_PUBLIC_URL,
+    postgres: {
+      host: env.POSTGRES_HOST,
+      port: env.POSTGRES_PORT ?? env.POSTGRES_HOST_PORT,
+      database: env.POSTGRES_DB,
+      user: env.POSTGRES_API_USER,
+      password: env.POSTGRES_API_PASSWORD,
+      poolSize: env.POSTGRES_POOL_SIZE,
+    },
+    valkey: {
+      host: env.VALKEY_HOST,
+      port: env.VALKEY_PORT ?? env.VALKEY_HOST_PORT,
+      username: "lanyard_api",
+      password: env.VALKEY_API_PASSWORD,
+    },
+    s3: {
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      quarantineBucket: env.S3_BUCKET_QUARANTINE,
+      cleanBucket: env.S3_BUCKET_CLEAN,
+      accessKeyId: env.S3_API_ACCESS_KEY,
+      secretAccessKey: env.S3_API_SECRET_KEY,
+    },
+    auth: {
+      sessionTtlHours: env.SESSION_TTL_HOURS,
+      cookieSecure: env.COOKIE_SECURE,
+      loginMaxFailures: env.LOGIN_MAX_FAILURES,
+      loginIpMaxFailures: env.LOGIN_IP_MAX_FAILURES,
+      loginWindowSeconds: env.LOGIN_WINDOW_SECONDS,
+    },
+    idempotencyTtlSeconds: env.IDEMPOTENCY_TTL_HOURS * 3600,
+    intake: {
+      maxFileBytes: env.INTAKE_MAX_FILE_BYTES,
+      maxEmailBytes: env.INTAKE_MAX_EMAIL_BYTES,
+      maxFiles: env.INTAKE_MAX_FILES,
+      inlineImageMinBytes: env.INTAKE_INLINE_IMAGE_MIN_BYTES,
+      inlineImageMinShortSidePx: env.INTAKE_INLINE_IMAGE_MIN_SHORT_SIDE_PX,
+      senderRateLimit: env.INTAKE_SENDER_RATE_LIMIT,
+      senderRateWindowSeconds: env.INTAKE_SENDER_RATE_WINDOW_SECONDS,
+      webhookMaxBodyBytes: env.WEBHOOK_MAX_BODY_BYTES,
+      replayWindowSeconds: env.WEBHOOK_REPLAY_WINDOW_SECONDS,
+    },
+    email: {
+      mode: env.EMAIL_MODE,
+      hmacSecret: env.WEBHOOK_HMAC_SECRET,
+      mailbox: env.GMAIL_MAILBOX.toLowerCase(),
+      pubsubTopic: env.GMAIL_PUBSUB_TOPIC,
+      pubsubSubscription: env.GMAIL_PUBSUB_SUBSCRIPTION,
+      pushAudience: env.GMAIL_PUSH_AUDIENCE,
+      pushServiceAccount: env.GMAIL_PUSH_SERVICE_ACCOUNT.toLowerCase(),
+      readCredentials: env.GMAIL_READ_CREDENTIALS,
+      pubsubCredentials: env.GMAIL_PUBSUB_CREDENTIALS,
+      pullIntervalSeconds: env.GMAIL_PULL_INTERVAL_SECONDS,
+      watchRenewHours: env.GMAIL_WATCH_RENEW_HOURS,
+      replayWindowSeconds: env.GMAIL_REPLAY_WINDOW_SECONDS,
+    },
+    secretsDir: env.SECRETS_DIR,
+  };
+}

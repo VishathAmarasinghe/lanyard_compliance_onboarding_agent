@@ -12,3 +12,4 @@ coverage/
 exports/
 packages/ts-common/src/contracts/generated/
 packages/contracts/schema/
+apps/api/src/db/schema.generated.ts

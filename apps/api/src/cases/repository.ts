@@ -1,0 +1,118 @@
+// Case reads through the api_* views only (architecture section 7). The views already limit rows
+// to the tenant and to the user's assigned clients, from `app.tenant_id` and `app.user_id`.
+import type { CaseListQuerySchema } from "@lanyard/ts-common/contracts";
+import { sql, type Selectable } from "kysely";
+import type { z } from "zod";
+
+import type { Tx } from "../db/database.js";
+import type {
+  ApiCaseDetail,
+  ApiCaseDocuments,
+  ApiCaseEvents,
+  ApiCaseExtractions,
+  ApiCaseFiles,
+  ApiCaseList,
+  ApiCaseRtwChecks,
+} from "../db/schema.generated.js";
+import { NO_DEADLINE, NO_START_DATE, type InboxSortKey } from "./cursor.js";
+
+export type CaseListRow = Selectable<ApiCaseList>;
+export type CaseDetailRow = Selectable<ApiCaseDetail>;
+export type CaseListQuery = z.output<typeof CaseListQuerySchema>;
+
+export interface CaseDetailRows {
+  detail: CaseDetailRow;
+  events: Selectable<ApiCaseEvents>[];
+  documents: Selectable<ApiCaseDocuments>[];
+  files: Selectable<ApiCaseFiles>[];
+  extractions: Selectable<ApiCaseExtractions>[];
+  rtwChecks: Selectable<ApiCaseRtwChecks>[];
+}
+
+const startKey = sql<string>`coalesce(start_date, ${NO_START_DATE}::date)`;
+const deadlineKey = sql<Date>`coalesce(review_due_at, ${NO_DEADLINE}::timestamptz)`;
+
+export function sortKeyOf(row: CaseListRow): InboxSortKey {
+  return {
+    priorityRank: row.priority_rank ?? 1,
+    startDate: row.start_date ?? NO_START_DATE,
+    reviewDueAt: row.review_due_at ? new Date(row.review_due_at).toISOString() : NO_DEADLINE,
+    caseId: row.case_id ?? "",
+  };
+}
+
+/** One page of the inbox in urgency order; returns one extra row to tell if there is more. */
+export async function listCases(
+  trx: Tx,
+  query: CaseListQuery,
+  after: InboxSortKey | null,
+): Promise<CaseListRow[]> {
+  let select = trx.selectFrom("api_case_list").selectAll();
+  if (query.state) select = select.where("state", "=", query.state);
+  if (query.client_id) select = select.where("client_id", "=", query.client_id);
+  if (query.priority) select = select.where("priority", "=", query.priority);
+  if (query.attention) {
+    select = select.where((eb) =>
+      eb.or([
+        eb("state", "=", "needs_review"),
+        eb("triage", "=", true),
+        eb.and([eb("state", "=", "client_signoff"), eb("review_due_at", "<", sql<Date>`now()`)]),
+      ]),
+    );
+  }
+  if (after) {
+    select = select.where(
+      sql<boolean>`(priority_rank, ${startKey}, ${deadlineKey}, case_id) > (${after.priorityRank}, ${after.startDate}::date, ${after.reviewDueAt}::timestamptz, ${after.caseId})`,
+    );
+  }
+  return select
+    .orderBy("priority_rank")
+    .orderBy(startKey)
+    .orderBy(deadlineKey)
+    .orderBy("case_id")
+    .limit(query.limit + 1)
+    .execute();
+}
+
+/** Everything the case page shows, or null when the case does not exist or is not visible. */
+export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetailRows | null> {
+  const detail = await trx
+    .selectFrom("api_case_detail")
+    .selectAll()
+    .where("case_id", "=", caseId)
+    .executeTakeFirst();
+  if (!detail) return null;
+  const [events, documents, files, extractions, rtwChecks] = await Promise.all([
+    trx
+      .selectFrom("api_case_events")
+      .selectAll()
+      .where("case_id", "=", caseId)
+      .orderBy("seq")
+      .execute(),
+    trx
+      .selectFrom("api_case_documents")
+      .selectAll()
+      .where("case_id", "=", caseId)
+      .orderBy("created_at")
+      .execute(),
+    trx
+      .selectFrom("api_case_files")
+      .selectAll()
+      .where("case_id", "=", caseId)
+      .orderBy("created_at")
+      .execute(),
+    trx
+      .selectFrom("api_case_extractions")
+      .selectAll()
+      .where("case_id", "=", caseId)
+      .orderBy("created_at")
+      .execute(),
+    trx
+      .selectFrom("api_case_rtw_checks")
+      .selectAll()
+      .where("case_id", "=", caseId)
+      .orderBy("checked_at")
+      .execute(),
+  ]);
+  return { detail, events, documents, files, extractions, rtwChecks };
+}

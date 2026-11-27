@@ -1,0 +1,107 @@
+// The API process: connect the stores, build the app, listen, and shut down cleanly on SIGTERM.
+import { buildApp, type AppDependencies } from "./app.js";
+import { loadConfig } from "./config.js";
+import { Database, poolConfig } from "./db/database.js";
+import { GoogleGmailApi, GooglePubSubApi } from "./intake/adapters/gmail/client.js";
+import { GMAIL_READONLY, googleClient, PUBSUB } from "./intake/adapters/gmail/credentials.js";
+import { GooglePushVerifier } from "./intake/adapters/gmail/push.js";
+import { GmailRuntime } from "./intake/adapters/gmail/runtime.js";
+import { DatabaseCursorStore, GmailSync } from "./intake/adapters/gmail/sync.js";
+import { ValkeyStore } from "./kv/store.js";
+import { S3ObjectStore } from "./storage/object-store.js";
+import { CaseChangeHub, PostgresCaseListener } from "./stream/notifications.js";
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const db = Database.connect(config.postgres);
+  const kv = ValkeyStore.connect(config.valkey);
+  const quarantine = new S3ObjectStore(config.s3);
+  const hub = new CaseChangeHub();
+
+  const deps: AppDependencies = { config, db, kv, quarantine, caseChanges: hub };
+  if (config.email.mode !== "test") {
+    const reader = new GoogleGmailApi(
+      await googleClient({
+        reference: config.email.readCredentials,
+        secretsDir: config.secretsDir,
+        scopes: [GMAIL_READONLY],
+        subject: config.email.mailbox,
+      }),
+    );
+    deps.gmailSync = ({ intake, log }) =>
+      new GmailSync(
+        reader,
+        intake,
+        new DatabaseCursorStore(db, config.tenantId),
+        kv,
+        { mailbox: config.email.mailbox, replayWindowSeconds: config.email.replayWindowSeconds },
+        log,
+      );
+    if (config.email.mode === "push") {
+      deps.pushVerifier = new GooglePushVerifier(
+        config.email.pushAudience,
+        config.email.pushServiceAccount,
+      );
+    }
+  }
+  const { app, gmailSync } = await buildApp(deps);
+  const listener = new PostgresCaseListener(
+    poolConfig(config.postgres, "lanyard-api"),
+    hub,
+    app.log,
+  );
+
+  let gmail: GmailRuntime | null = null;
+  if (gmailSync) {
+    const pubsub =
+      config.email.mode === "pull"
+        ? new GooglePubSubApi(
+            await googleClient({
+              reference: config.email.pubsubCredentials,
+              secretsDir: config.secretsDir,
+              scopes: [PUBSUB],
+            }),
+          )
+        : null;
+    gmail = new GmailRuntime({
+      sync: gmailSync,
+      pubsub,
+      topic: config.email.pubsubTopic,
+      subscription: config.email.pubsubSubscription,
+      pullIntervalSeconds: config.email.pullIntervalSeconds,
+      watchRenewHours: config.email.watchRenewHours,
+      log: app.log,
+    });
+  }
+
+  let stopping = false;
+  const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    app.log.info({ signal }, "shutting down");
+    const timer = setTimeout(() => process.exit(1), 15_000).unref();
+    try {
+      await gmail?.stop();
+      await app.close();
+      await listener.stop();
+      await Promise.allSettled([db.close(), kv.close()]);
+      quarantine.close();
+    } finally {
+      clearTimeout(timer);
+      process.exit(0);
+    }
+  };
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+
+  await listener.start();
+  await app.listen({ host: config.host, port: config.port });
+  gmail?.start();
+  app.log.info({ mode: config.email.mode, tenant: config.tenantId }, "lanyard api ready");
+}
+
+main().catch((error: unknown) => {
+  // Configuration errors name the variables, never their values.
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

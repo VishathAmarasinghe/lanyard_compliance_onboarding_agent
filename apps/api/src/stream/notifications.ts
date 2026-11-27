@@ -1,0 +1,131 @@
+// Case changes from Postgres LISTEN/NOTIFY, fanned out to every open SSE stream (SPEC-05).
+//
+// One dedicated connection per API process listens on `lanyard_case_changed`; the workflow
+// notifies in the same transaction as the state change, so a notification is only ever sent for
+// a committed change. When the connection drops, it reconnects with backoff and tells every
+// subscriber to resynchronise, since notifications sent while it was away are lost.
+import { EventEmitter } from "node:events";
+
+import { CaseChangedSchema, type CaseChanged } from "@lanyard/ts-common/contracts";
+import type { FastifyBaseLogger } from "fastify";
+import pg from "pg";
+import type { z } from "zod";
+
+export const CASE_CHANGED_CHANNEL = "lanyard_case_changed";
+
+export type CaseChangedEvent = z.output<typeof CaseChangedSchema>;
+
+export type StreamSignal = { kind: "case_changed"; event: CaseChangedEvent } | { kind: "resync" };
+
+export interface CaseChangeSource {
+  subscribe(listener: (signal: StreamSignal) => void): () => void;
+}
+
+/** Parse a NOTIFY payload; null (and a warning) when it does not match the contract. */
+export function parseNotification(payload: string | undefined): CaseChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = CaseChangedSchema.safeParse(JSON.parse(payload) as CaseChanged);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export class CaseChangeHub implements CaseChangeSource {
+  readonly #emitter = new EventEmitter();
+
+  constructor() {
+    // Each open stream is one listener; the default limit of 10 is far too low.
+    this.#emitter.setMaxListeners(0);
+  }
+
+  subscribe(listener: (signal: StreamSignal) => void): () => void {
+    this.#emitter.on("signal", listener);
+    return () => this.#emitter.off("signal", listener);
+  }
+
+  publish(signal: StreamSignal): void {
+    this.#emitter.emit("signal", signal);
+  }
+
+  get subscribers(): number {
+    return this.#emitter.listenerCount("signal");
+  }
+}
+
+export class PostgresCaseListener {
+  #client: pg.Client | null = null;
+  #stopped = false;
+  #attempt = 0;
+  #timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly connection: pg.ClientConfig,
+    private readonly hub: CaseChangeHub,
+    private readonly log: FastifyBaseLogger,
+  ) {}
+
+  async start(): Promise<void> {
+    this.#stopped = false;
+    await this.#connect();
+  }
+
+  async #connect(): Promise<void> {
+    if (this.#stopped) return;
+    const client = new pg.Client({ ...this.connection, application_name: "lanyard-api-listen" });
+    client.on("notification", (message) => {
+      if (message.channel !== CASE_CHANGED_CHANNEL) return;
+      const event = parseNotification(message.payload);
+      if (event) this.hub.publish({ kind: "case_changed", event });
+      else this.log.warn("case notification did not match the CaseChanged contract");
+    });
+    client.on("error", (error) => {
+      this.log.warn({ err: error }, "case listener connection failed; reconnecting");
+      this.#scheduleReconnect(client);
+    });
+    client.on("end", () => this.#scheduleReconnect(client));
+    try {
+      await client.connect();
+      await client.query(`LISTEN ${CASE_CHANGED_CHANNEL}`);
+      this.#client = client;
+      if (this.#attempt > 0) this.hub.publish({ kind: "resync" });
+      this.#attempt = 0;
+      this.log.info("listening for case changes");
+    } catch (error) {
+      this.log.warn({ err: error }, "case listener could not connect; retrying");
+      this.#scheduleReconnect(client);
+    }
+  }
+
+  #scheduleReconnect(client: pg.Client): void {
+    if (this.#stopped || this.#timer) return;
+    if (this.#client === client) this.#client = null;
+    client.removeAllListeners("notification");
+    client.end().catch(() => undefined);
+    this.#attempt += 1;
+    const delay = Math.min(250 * 2 ** this.#attempt, 15_000);
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      void this.#connect();
+    }, delay);
+    this.#timer.unref();
+  }
+
+  get connected(): boolean {
+    return this.#client !== null;
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    const client = this.#client;
+    this.#client = null;
+    if (client) {
+      client.removeAllListeners();
+      client.on("error", () => undefined);
+      await client.end().catch(() => undefined);
+    }
+  }
+}

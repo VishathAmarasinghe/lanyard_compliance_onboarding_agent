@@ -1,3 +1,9 @@
 packages:
   - "apps/*"
   - "packages/ts-common"
+
+# Packages allowed to run install scripts (native binaries); everything else is refused.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - unrs-resolver

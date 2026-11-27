@@ -1,0 +1,159 @@
+// The Fastify application (SPEC-05): Zod validation on every request and response, OpenAPI at
+// /v1/docs, problem+json errors, sessions with CSRF and roles, and the /v1 routes.
+//
+// `buildApp` takes its dependencies, so tests build the same app against a real database and an
+// in-memory store, and the server entry point (server.ts) wires the real ones.
+import cookie from "@fastify/cookie";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from "fastify-type-provider-zod";
+
+import { authPlugin } from "./auth/plugin.js";
+import { authRoutes } from "./auth/routes.js";
+import { AuthService } from "./auth/service.js";
+import { caseRoutes } from "./cases/routes.js";
+import type { Config } from "./config.js";
+import type { Database } from "./db/database.js";
+import { healthRoutes, type ReadinessCheck } from "./health/routes.js";
+import { idempotencyPlugin } from "./http/idempotency.js";
+import { registerProblemHandlers } from "./http/problem.js";
+import { uuidv7 } from "./ids.js";
+import type { PushVerifier } from "./intake/adapters/gmail/push.js";
+import type { GmailSync } from "./intake/adapters/gmail/sync.js";
+import { intakeRoutes } from "./intake/routes.js";
+import { IntakeService } from "./intake/service.js";
+import type { KeyValueStore } from "./kv/store.js";
+import { loggerOptions } from "./logging/logger.js";
+import type { QuarantineWriter } from "./storage/object-store.js";
+import type { CaseChangeSource } from "./stream/notifications.js";
+import { streamRoutes } from "./stream/routes.js";
+
+export interface AppDependencies {
+  config: Config;
+  db: Database;
+  kv: KeyValueStore;
+  quarantine: QuarantineWriter;
+  caseChanges: CaseChangeSource;
+  /** Pull and push modes: builds the Gmail sync, which needs the app's intake and logger. */
+  gmailSync?: (context: { intake: IntakeService; log: FastifyBaseLogger }) => GmailSync;
+  /** Push mode: verifies Pub/Sub's OIDC token on the webhook. */
+  pushVerifier?: PushVerifier;
+  readiness?: Record<string, ReadinessCheck>;
+  logger?: boolean;
+}
+
+export interface App {
+  app: FastifyInstance;
+  auth: AuthService;
+  intake: IntakeService;
+  gmailSync: GmailSync | null;
+}
+
+const DOCS_PREFIX = "/v1/docs";
+
+export async function buildApp(deps: AppDependencies): Promise<App> {
+  const { config } = deps;
+  const app = Fastify({
+    logger: deps.logger === false ? false : loggerOptions(config.logLevel),
+    trustProxy: config.trustProxy,
+    genReqId: () => uuidv7(),
+    requestIdHeader: false,
+    bodyLimit: 1024 * 1024,
+    // Bound slow clients; the email webhook carries large bodies, so be generous with time.
+    requestTimeout: 120_000,
+    return503OnClosing: true,
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  registerProblemHandlers(app);
+
+  app.addHook("onSend", async (request, reply, payload) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("referrer-policy", "no-referrer");
+    reply.header("x-request-id", request.id);
+    if (!request.url.startsWith(DOCS_PREFIX)) {
+      reply.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+      reply.header("x-frame-options", "DENY");
+      if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
+    }
+    return payload;
+  });
+
+  await app.register(swagger, {
+    openapi: {
+      openapi: "3.1.0",
+      info: {
+        title: "Lanyard API",
+        description: "The edge of Lanyard: email intake, uploads, login and case reads.",
+        version: "0.1.0",
+      },
+      components: {
+        securitySchemes: {
+          session: { type: "apiKey", in: "cookie", name: "lanyard_session" },
+          csrf: { type: "apiKey", in: "header", name: "x-csrf-token" },
+        },
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+  await app.register(swaggerUi, { routePrefix: DOCS_PREFIX });
+
+  await app.register(cookie);
+  const auth = new AuthService(deps.db, deps.kv, config);
+  await app.register(authPlugin, { auth });
+  await app.register(idempotencyPlugin, {
+    store: deps.kv,
+    ttlSeconds: config.idempotencyTtlSeconds,
+  });
+
+  const intake = new IntakeService(deps.db, deps.quarantine, deps.kv, {
+    tenantId: config.tenantId,
+    limits: config.intake,
+    senderRateLimit: config.intake.senderRateLimit,
+    senderRateWindowSeconds: config.intake.senderRateWindowSeconds,
+  });
+
+  const gmailSync = deps.gmailSync?.({ intake, log: app.log }) ?? null;
+  const push =
+    config.email.mode === "push" && deps.pushVerifier && gmailSync
+      ? { verifier: deps.pushVerifier, sync: gmailSync }
+      : undefined;
+
+  await app.register(healthRoutes, {
+    checks: deps.readiness ?? {
+      postgres: () => deps.db.ping(),
+      valkey: () => deps.kv.ping(),
+    },
+  });
+
+  await app.register(
+    async (v1) => {
+      const cookies = { secure: config.auth.cookieSecure };
+      await v1.register(authRoutes, { auth, cookies });
+      await v1.register(caseRoutes, { db: deps.db });
+      await v1.register(streamRoutes, { source: deps.caseChanges, auth });
+      await v1.register(intakeRoutes, {
+        db: deps.db,
+        intake,
+        mode: config.email.mode,
+        hmacSecret: config.email.hmacSecret,
+        replayWindowSeconds: config.intake.replayWindowSeconds,
+        webhookMaxBodyBytes: config.intake.webhookMaxBodyBytes,
+        maxFileBytes: config.intake.maxFileBytes,
+        maxFiles: config.intake.maxFiles,
+        mailbox: config.email.mailbox,
+        push,
+      });
+    },
+    { prefix: "/v1" },
+  );
+
+  return { app, auth, intake, gmailSync };
+}

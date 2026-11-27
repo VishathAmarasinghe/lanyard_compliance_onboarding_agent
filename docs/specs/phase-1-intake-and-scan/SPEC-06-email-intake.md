@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 1 · Intake and scan | Not started | Full · Must (scope R1, R2, P7) | `spec/06-email-intake` |
+| 1 · Intake and scan | In progress | Full · Must (scope R1, R2, P7) | `spec/06-email-intake` |
 
 ## Goal
 
@@ -35,10 +35,10 @@ SPEC-05.
 
 ## Acceptance
 
-- [ ] A repeated webhook creates nothing new.
-- [ ] A bad signature gets 401; an oversized file is refused with its reason.
-- [ ] A test proves no outbound request is made for a link in the email body.
-- [ ] Upload rows and outbox rows commit together or not at all.
+- [x] A repeated webhook creates nothing new.
+- [x] A bad signature gets 401; an oversized file is refused with its reason.
+- [x] A test proves no outbound request is made for a link in the email body.
+- [x] Upload rows and outbox rows commit together or not at all.
 
 ## Commit plan
 
@@ -58,33 +58,33 @@ The email provider is still an open question (architecture section 28); keep the
 
 **R06-1 · Store the email, not just the files** (REVIEW G01). Write an `inbound_emails` row (thread headers, sender, recipients, subject, body text, received time) in the same transaction as the upload. Case matching (SPEC-09) and body-as-source extraction (SPEC-11) read it. The body is untrusted data and is never rendered as HTML. Lands in commit 2.
 
-- [ ] A webhook with `In-Reply-To` and `References` headers stores both.
+- [x] A webhook with `In-Reply-To` and `References` headers stores both.
 
 **R06-2 · Email with no attachment** (REVIEW G05, PRD A3). When no file goes to scan (no attachment, or every file rejected at intake), the API writes `case.files_ready` with zero passed files to the outbox in the same transaction, so the workflow still matches the case and drafts a polite request. Nothing stops silently. Lands in commit 3.
 
-- [ ] An email with no attachment produces one `case.files_ready` with an empty file list.
+- [x] An email with no attachment produces one `case.files_ready` with an empty file list.
 
 **R06-3 · Oversized files and too many files** (REVIEW G09, C15). Per-file size, per-email total size and per-email file count are settings. A file over its limit is not stored; it gets an `upload_files` row with `intake_rejection='too_large'` (or `too_many_files`) so the case asks for smaller or fewer files. Return HTTP 413 only when the whole request exceeds the provider payload limit. Lands in commit 2.
 
-- [ ] An email with one 40 MB file and one small PDF stores the PDF, records the large file as rejected, and returns 202.
+- [x] An email with one 40 MB file and one small PDF stores the PDF, records the large file as rejected, and returns 202.
 
 **R06-4 · Forwarded emails** (REVIEW G07, PRD A3). Attachments of type `message/rfc822` (and `.eml`) are opened in the API only to the MIME level: their own attachments are extracted as `forwarded_attachment` files, and the original sender is stored in `forwarded_from`. The API never parses document contents. Lands in commit 2.
 
-- [ ] A forwarded email with a PDF inside yields one `scan.requested` for the inner PDF and stores the original sender.
+- [x] A forwarded email with a PDF inside yields one `scan.requested` for the inner PDF and stores the original sender.
 
 **R06-5 · Pasted images, logos and signatures** (REVIEW G08, PRD A3). Inline images are kept as `inline_image` files only when they pass a size and dimension floor (settings, for example 30 KB and 400 px on the short side); smaller inline images (logos, signature images, tracking pixels) are recorded as ignored and not scanned. Lands in commit 2.
 
-- [ ] An email with a 4 KB logo and a phone photo pasted inline sends only the photo to scan.
+- [x] An email with a 4 KB logo and a phone photo pasted inline sends only the photo to scan.
 
 **R06-6 · File-sharing links** (PRD A3, REVIEW C04). Detect links to Google Drive, OneDrive, Dropbox, WeTransfer and similar hosts; store host and kind in `links_found`, never the full URL in logs, and never fetch them. The case then asks for the files as attachments (SPEC-14, SPEC-15). Lands in commit 2.
 
 **R06-7 · Sender checks** (REVIEW G43, Should). Record SPF and DKIM results from the provider payload on `inbound_emails`. Rate-limit each sender address in Valkey (setting); over the limit, store the email but mark it `rate_limited` for triage instead of creating scan work. Lands in commit 1, or cut if behind.
 
-- [ ] SPF and DKIM results appear on the stored email.
+- [x] SPF and DKIM results appear on the stored email.
 
 **R06-8 · Upload purpose** (REVIEW C12). `POST /intake/upload` takes `purpose=case` (with an optional `placement_id` or case ID, used by the twist run in SPEC-27) or, for the compliance lead in SPEC-20, `purpose=policy` with a client or `shared`. Lands in commit 4.
 
-- [ ] A manual upload naming a placement carries the placement ID through to `case.files_ready`.
+- [x] A manual upload naming a placement carries the placement ID through to `case.files_ready`.
 
 **R06-9 · The Gmail adapter** (decided 2026-11-27). Gmail has no inbound-parse webhook that posts the email. It sends a push notification, and the API then fetches the email. The adapter interface stays the same: the adapter's output is the same parsed email, and everything after it (R06-1 to R06-8) is unchanged. Lands in commit 1, with fetch and parse in commit 2.
 
@@ -102,16 +102,25 @@ The email provider is still an open question (architecture section 28); keep the
    - For a Google Workspace mailbox, use a service account with domain-wide delegation instead.
    - Credentials come from the secret store, never from files in the repository.
 
-- [ ] A push request with a forged or missing OIDC token gets 401 and creates nothing.
-- [ ] One Pub/Sub notification delivered twice fetches and stores the email once.
+- [x] A push request with a forged or missing OIDC token gets 401 and creates nothing.
+- [x] One Pub/Sub notification delivered twice fetches and stores the email once.
 - [ ] In `pull` mode, an email sent to the real test mailbox becomes an upload within one pull interval.
-- [ ] Missing a notification loses nothing: the next notification's `history.list` from the stored cursor picks up the skipped message.
+- [x] Missing a notification loses nothing: the next notification's `history.list` from the stored cursor picks up the skipped message.
 
 ## Decisions log
-
-_Empty at the start; filled during the build._
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
 | 2026-11-27 | Which inbound email provider? | Gmail API with Pub/Sub notifications (push on the VM, pull on a laptop); the API holds `gmail.readonly` only; ADR-031 | You |
 | | Free Gmail account or Workspace mailbox? | _Decide before commit 1: OAuth refresh token, or a service account with delegation_ | |
+| 2026-11-27 | Free Gmail account or Workspace mailbox? | Both, chosen by the credential in the secret store: Google's `authorized_user` JSON (OAuth client and refresh token) or `service_account` JSON (domain-wide delegation, `subject` = the mailbox) | Claude (agent) |
+| 2026-11-27 | Test adapter format? | `POST /v1/webhooks/email` with `{raw: base64 RFC 5322, spf?, dkim?, received_at?}`, signed `x-lanyard-signature: v1=<hex HMAC-SHA256 of timestamp.body>` with `x-lanyard-timestamp`; several signatures allowed while rotating | Claude (agent) |
+| 2026-11-27 | Whole-request limit? | `WEBHOOK_MAX_BODY_BYTES` = 100 MB: the raw email is base64 inside JSON, so a 40 MB attachment arrives as about 72 MB (R06-3 acceptance); only over this is the answer 413 | Claude (agent) |
+| 2026-11-27 | Reason for too many files? | `rejected_at_intake`: the `FailureReason` contract has no `too_many_files`; the per-file reason stays `too_large` | Claude (agent) |
+| 2026-11-27 | Where do `rate_limited` and ignored inline parts live? | New columns `inbound_emails.rate_limited` and `ignored_parts` in migration 0006 (packages/db, outside this spec's paths, needed by R06-5 and R06-7) | Claude (agent) |
+| 2026-11-27 | How does a manual upload's placement reach the workflow? | On `uploads.placement_id` (the `FilesReady` contract has no placement field); the workflow reads the upload row when it settles, and checks the uploader may see that client | Claude (agent) |
+| 2026-11-27 | Which links are recorded? | File-sharing hosts only (Drive, OneDrive, Dropbox, WeTransfer and similar), by host and kind; ordinary links (signatures, websites) are not "links found" | Claude (agent) |
+| 2026-11-27 | Pub/Sub without a client library? | Gmail and Pub/Sub REST calls through google-auth-library; pull mode uses a separate subscriber credential (`GMAIL_PUBSUB_CREDENTIALS`); notifications older than `GMAIL_REPLAY_WINDOW_SECONDS` (1 day) are dropped, which loses nothing because the history cursor picks their mail up | Claude (agent) |
+| 2026-11-27 | Watch renewal and the cursor? | A renewal never moves an existing cursor forward (that would skip unprocessed mail); it only starts the cursor when there is none. A cursor older than Gmail keeps triggers a re-read of the last 8 days, deduplicated by Message-ID | Claude (agent) |
+| 2026-11-27 | Email without a Message-ID? | A stable one is derived from the raw bytes' SHA-256, so it still deduplicates | Claude (agent) |
+| 2026-11-27 | Open item | Pull mode against the real test mailbox needs the Gmail and Pub/Sub credentials in the secret store; it is the one acceptance check not yet run | Claude (agent) |

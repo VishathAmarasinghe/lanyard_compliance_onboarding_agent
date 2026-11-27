@@ -1,0 +1,48 @@
+// Generates src/db/schema.generated.ts from the live database (SPEC-05 commit 2).
+// Connects as the API's own role, so the types describe exactly the views and tables it may
+// use. Needs `make up` and `make migrate`. `--check` fails when the file is out of date.
+import { spawnSync } from "node:child_process";
+
+const env = process.env;
+const user = encodeURIComponent(env.POSTGRES_API_USER ?? "lanyard_api");
+const password = encodeURIComponent(env.POSTGRES_API_PASSWORD ?? "");
+const host = env.POSTGRES_HOST ?? "127.0.0.1";
+const port = env.POSTGRES_PORT ?? env.POSTGRES_HOST_PORT ?? "5433";
+const database = env.POSTGRES_DB ?? "lanyard";
+
+// Everything the API reads (the api_* views) or writes (architecture section 7).
+const objects = [
+  "api_*",
+  "users",
+  "sessions",
+  "user_client_assignments",
+  "inbound_emails",
+  "uploads",
+  "upload_files",
+  "outbox",
+  "mailbox_cursors",
+  "audit_log",
+];
+
+const args = [
+  "exec",
+  "kysely-codegen",
+  "--dialect",
+  "postgres",
+  "--url",
+  `postgres://${user}:${password}@${host}:${port}/${database}`,
+  "--include-pattern",
+  `public.{${objects.join(",")}}`,
+  "--date-parser",
+  "string",
+  "--numeric-parser",
+  "string",
+  "--out-file",
+  "src/db/schema.generated.ts",
+  "--log-level",
+  "warn",
+];
+if (process.argv.includes("--check")) args.push("--verify");
+
+const result = spawnSync("pnpm", args, { stdio: "inherit" });
+process.exit(result.status ?? 1);

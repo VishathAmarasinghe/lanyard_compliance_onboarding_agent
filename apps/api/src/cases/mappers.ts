@@ -1,0 +1,180 @@
+// View rows to contract shapes. Every result is parsed by its generated Zod schema, so a row
+// that does not fit the contract fails loudly here instead of reaching a client.
+import {
+  CaseDetailSchema,
+  CaseSummarySchema,
+  ExtractionSchema,
+  ItemStatusSchema,
+  ReasonSchema,
+  VersionsUsedSchema,
+} from "@lanyard/ts-common/contracts";
+import type { FastifyBaseLogger } from "fastify";
+import type { z } from "zod";
+
+import type { CaseDetailRows, CaseListRow } from "./repository.js";
+import { isoDate, workingDaysBetween } from "./working-days.js";
+
+// Parsed (output) shapes: defaults applied, so every field is present.
+export type CaseSummary = z.output<typeof CaseSummarySchema>;
+export type CaseDetail = z.output<typeof CaseDetailSchema>;
+type Reason = z.output<typeof ReasonSchema>;
+type ItemStatus = z.output<typeof ItemStatusSchema>;
+type Extraction = z.output<typeof ExtractionSchema>;
+type VersionsUsed = z.output<typeof VersionsUsedSchema>;
+
+const iso = (value: Date | string | null | undefined): string | null =>
+  value == null ? null : new Date(value).toISOString();
+
+function parseList<S extends z.ZodType>(
+  schema: S,
+  value: unknown,
+  log: FastifyBaseLogger,
+  what: string,
+): z.output<S>[] {
+  if (!Array.isArray(value)) return [];
+  const out: z.output<S>[] = [];
+  for (const item of value) {
+    const parsed = schema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+    else log.warn({ what }, "stored value does not match its contract; left out");
+  }
+  return out;
+}
+
+function summaryFields(row: CaseListRow, today: string) {
+  return {
+    case_id: row.case_id,
+    version: row.version,
+    state: row.state,
+    priority: row.priority,
+    lane: row.lane,
+    client_id: row.client_id,
+    client_name: row.client_name,
+    candidate_name: row.candidate_name,
+    role: row.role,
+    start_date: row.start_date,
+    working_days_to_start: row.start_date ? workingDaysBetween(today, row.start_date) : null,
+    review_due_at: iso(row.review_due_at),
+    top_reason: row.top_reason,
+    reason_count: row.reason_count ?? 0,
+    triage: row.triage ?? false,
+    degraded: row.degraded ?? false,
+    security_flag: row.security_flag ?? false,
+    updated_at: iso(row.updated_at),
+  };
+}
+
+export function toCaseSummary(row: CaseListRow, now: Date = new Date()): CaseSummary {
+  return CaseSummarySchema.parse(summaryFields(row, isoDate(now)));
+}
+
+const humanise = (type: string): string => {
+  const text = type.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+export interface DetailParts {
+  detail: CaseDetail;
+  reasons: Reason[];
+  items: ItemStatus[];
+  extractions: Extraction[];
+  versions: VersionsUsed | null;
+}
+
+export function toCaseDetail(
+  rows: CaseDetailRows,
+  log: FastifyBaseLogger,
+  now: Date = new Date(),
+): DetailParts {
+  const { detail: row } = rows;
+  const reasons = parseList(ReasonSchema, row.reasons, log, "reasons");
+  const items = parseList(ItemStatusSchema, row.items, log, "items");
+  const extractions = parseList(
+    ExtractionSchema,
+    rows.extractions.map((x) => x.data),
+    log,
+    "extraction",
+  );
+  const versionsParsed = row.versions ? VersionsUsedSchema.safeParse(row.versions) : null;
+  const versions = versionsParsed?.success ? versionsParsed.data : null;
+  const hasRun =
+    Number(row.model_calls ?? 0) > 0 || Number(row.tool_calls ?? 0) > 0 || row.trace_id != null;
+
+  const detail = CaseDetailSchema.parse({
+    ...summaryFields(row as unknown as CaseListRow, isoDate(now)),
+    placement:
+      row.placement_id && row.client_id && row.client_name && row.role && row.placement_start_date
+        ? {
+            placement_id: row.placement_id,
+            client_id: row.client_id,
+            client_name: row.client_name,
+            role: row.role,
+            contract_type: row.contract_type,
+            country: row.country,
+            start_date: row.placement_start_date,
+            end_date: row.placement_end_date,
+          }
+        : null,
+    candidate:
+      row.candidate_id && row.candidate_name
+        ? {
+            candidate_id: row.candidate_id,
+            full_name: row.candidate_name,
+            email: row.candidate_email,
+          }
+        : null,
+    documents: rows.documents.map((d) => ({
+      document_id: d.document_id,
+      file_id: d.file_id,
+      filename: d.filename,
+      document_type: d.document_type,
+      pages: d.pages,
+      quality_notes: d.quality_notes ?? [],
+      name_mismatch: d.name_mismatch ?? false,
+    })),
+    failed_files: rows.files
+      .filter((f) => f.failure_reason != null)
+      .map((f) => ({ file_id: f.file_id, filename: f.filename, reason: f.failure_reason })),
+    extractions,
+    items,
+    reasons,
+    rtw_checks: rows.rtwChecks.map((r) => ({
+      method: r.method,
+      checked_at: iso(r.checked_at),
+      result: r.result,
+      reference: r.reference,
+      follow_up_date: r.follow_up_date,
+      checked_by: r.checked_by,
+    })),
+    timeline: rows.events.map((e) => ({
+      seq: e.seq,
+      type: e.type,
+      at: iso(e.at),
+      actor: e.actor,
+      summary: e.summary || humanise(e.type ?? "event"),
+      state: e.state,
+    })),
+    versions,
+    cost: hasRun
+      ? {
+          model_calls: Number(row.model_calls ?? 0),
+          tool_calls: Number(row.tool_calls ?? 0),
+          tokens_in: Number(row.tokens_in ?? 0),
+          tokens_out: Number(row.tokens_out ?? 0),
+          cost_usd: normaliseMoney(row.cost_usd),
+          duration_ms: Number(row.duration_ms ?? 0),
+        }
+      : null,
+    pending_approvals: Number(row.pending_approvals ?? 0),
+    // The trace link arrives with observability (SPEC-21).
+    trace_url: null,
+  });
+  return { detail, reasons, items, extractions, versions };
+}
+
+/** Postgres NUMERIC as a contract Money string: at most six decimals, no sign, no exponent. */
+export function normaliseMoney(value: string | number | null | undefined): string {
+  const number = Number(value ?? 0);
+  if (!Number.isFinite(number) || number <= 0) return "0";
+  return number.toFixed(6).replace(/\.?0+$/, "");
+}
