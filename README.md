@@ -19,8 +19,9 @@ Needs Docker, Python 3.12 with uv, and Node 22 with pnpm. `make help` lists ever
 
 ```sh
 make setup                 # Python and Node dependencies, git hooks
-make up                    # the whole stack: stores, ClamAV, API, scan worker, workflow, web
+make up                    # the whole stack: stores, ClamAV, API, scan, workflow, ingestion, web
 make migrate && make seed  # schema, checkpoint tables and the demo records
+make ingest-demo           # index data/policies and the entity lists (needs a real OPENAI_API_KEY)
 make send-email FILE=path/to/document.pdf FROM=priya.nair@example.test
 ```
 

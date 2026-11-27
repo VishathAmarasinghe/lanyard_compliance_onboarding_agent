@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 2 · Intelligence | Not started | Full · Must (scope A2, A3, A5) | `spec/12-knowledge-ingestion` |
+| 2 · Intelligence | Done | Full · Must (scope A2, A3, A5) | `spec/12-knowledge-ingestion` |
 
 ## Goal
 
@@ -34,9 +34,9 @@ SPEC-07, SPEC-10.
 
 ## Acceptance
 
-- [ ] Re-ingesting a policy builds version 2 and moves the alias in one step.
-- [ ] Every point carries the full payload.
-- [ ] A job for one client cannot write to another client's collection.
+- [x] Re-ingesting a policy builds version 2 and moves the alias in one step.
+- [x] Every point carries the full payload.
+- [x] A job for one client cannot write to another client's collection.
 
 ## Commit plan
 
@@ -69,15 +69,15 @@ Qdrant removed JWT payload filters in 1.16; isolation is a collection per client
 
 Policies are a mix of PDF, DOCX and Markdown (scope A2), each with an effective date and version, watermarked "SPECIMEN – SYNTHETIC". The hard rules are mirrored in `config/clients/*/rules.yaml` (SPEC-03); the policy text holds the wording, exceptions and alternatives.
 
-- [ ] Each clause above is a separate, citable chunk with its section number in the payload.
+- [x] Each clause above is a separate, citable chunk with its section number in the payload.
 
 **R12-2 · Reference data** (REVIEW G15, scope A5). Add `data/reference/universities.yaml` (canonical name, alternative names and abbreviations, country, recognised flag) and `data/reference/lk-bank-branches.csv` (bank, branch, code; used by the rehearsed backup tool). `entities__institutions` is built from the universities file; `check_university` (SPEC-14) reads the same file by exact or alias match. Lands in commit 6.
 
-- [ ] "University of Moratuwa" and "UoM" resolve to the same recognised institution.
+- [x] "University of Moratuwa" and "UoM" resolve to the same recognised institution.
 
 **R12-3 · Embedding stamp and mismatch** (REVIEW G32, Arch §13). Each collection stores the embedding model name and dimensions in its metadata; the ingestion worker and the workflow worker refuse to start when their configured model differs from the active collection's. Lands in commit 1.
 
-- [ ] Starting a worker configured with a different embedding model exits with a clear error.
+- [x] Starting a worker configured with a different embedding model exits with a clear error.
 
 **R12-4 · Container and write access** (RULES rule 11, Arch §12 isolation layer 3). The ingestion worker is the only holder of the Qdrant write key; it gets its own `Dockerfile` and `deploy/compose/app.yml` entry on `core` and `egress`, consuming the bulk lane. Lands in commit 1.
 
@@ -85,7 +85,16 @@ Policies are a mix of PDF, DOCX and Markdown (scope A2), each with an effective 
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Where do a policy's title, version and effective date come from? `ingest.requested` carries only files, and the API cannot write `knowledge_documents` | From a document control block in the policy (`Version`, `Effective date`, optional `Document type`, `Country`, `Contract types`); the title is the document's own title. A file without a version or a valid date is refused and marked `failed`; the upload's other files still ingest (ADR-0035) | Agent |
+| 2026-11-27 | What does a new collection version hold when one document changes? | Every searchable version of the scope: staying documents are copied with their vectors, new ones embedded; per title each version is valid until the next one's effective date (`valid_until` in the payload); versions whose `valid_until` has passed are dropped and marked inactive. Re-sending the same version replaces its chunks. Builds of one alias are serialised by a Postgres advisory lock; two retired versions are kept for rollback (ADR-0035) | Agent |
+| 2026-11-27 | How is the document prefix cached on both providers (R12-5)? | The system message is the fixed prompt then the whole document in `<document>` tags; the chunk is the last user message. OpenAI caches the identical prefix; `AnthropicPromptCachingMiddleware` tags the system message's last block, the document. The first chunk runs alone to write the cache. LangChain's OpenAI client does not accept a per-block `cache_control`, so a user-message breakpoint was not an option (ADR-0035) | Agent |
+| 2026-11-27 | Where do the payload shapes live? | `lanyard_contracts.knowledge`: `PolicyChunkPayload`, `EntityPayload`, `University`/`UniversityList` (rule 4: ingestion writes them, SPEC-13 and SPEC-14 read them) | Agent |
+| 2026-11-27 | Where does the embedding-stamp check live, given both workers need it (R12-3)? | `py_common.vectors.verify_embedding_stamps`, with `qdrant_client("read"/"write")`; py-common gains `qdrant-client`. The ingestion worker checks with the write key, the workflow worker with the read-only key; both exit with code 3 and the two stamps in the message. An unreachable Qdrant does not stop the workflow worker (retrieval degrades on its own) | Agent |
+| 2026-11-27 | Docling needs PyTorch; the default Linux wheel brings several GB of CUDA libraries | `torch` and `torchvision` from PyTorch's CPU-only index on Linux (an explicit `pytorch-cpu` index in the root `pyproject.toml`, sourced in `services/ingestion`); macOS keeps PyPI wheels. Docling's layout and TableFormer models and the FastEmbed BM25 files are baked into the image; it runs with `HF_HUB_OFFLINE=1` | Agent |
+| 2026-11-27 | Token counting for the chunk cap | About four characters per token, the model layer's own estimate. A real tokenizer (tiktoken) downloads its encodings at run time, and the cap only needs to keep chunks well inside the embedding and header limits | Agent |
+| 2026-11-27 | PDF headings: Docling gives every heading level 1, and labels the title as a section header | Section depth comes from the heading's number (`2.1` is under `2.`); unnumbered headings use Docling's level. An unnumbered heading that opens the document is its title. A heading with no text of its own produces no chunk but stays in its children's section path | Agent |
+| 2026-11-27 | A scope such as `lumio__v2` passes the slug pattern but `policies__lumio__v2` would name another alias's version | Scopes with `__` are refused before any collection is touched | Agent |
+| 2026-11-27 | Markdown policy uploads: the scan worker's allow-list has no Markdown type | The ingestion worker accepts Markdown when the scan reports UTF-8 text (`text/plain`, `text/csv`, `text/markdown`) and the name ends in `.md`. Allowing `.md` through the scan path is a change to SPEC-07's allow-list, left to SPEC-20 (the knowledge upload screen); the demo policies use `make ingest-demo` | Agent |
+| 2026-11-27 | "Consuming the bulk lane" (R12-4) | The worker consumes its own queue, `ingest.requested`, and its model and embedding calls never use `urgent_priority`, so they spend only the non-reserved share of the shared rate limit, like the bulk lane | Agent |

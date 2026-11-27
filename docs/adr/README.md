@@ -40,3 +40,4 @@ ADR-001 to ADR-030 are the decisions in `docs/architecture.md` §27. Their one-l
 | 032 | OpenAI primary for every model role, Anthropic as the fallback | One provider; Anthropic primary | Accepted | [0032](0032-openai-primary-anthropic-fallback.md) |
 | 033 | Google Sheets for Lumio's spreadsheet, XLSX for tests | A local file only | Accepted | [0033](0033-google-sheets-for-lumio.md) |
 | 034 | PyMuPDF for candidate documents; a code classifier for text pages, the vision model for images | Docling and a model classifier for every page | Accepted | [0034](0034-pymupdf-reader-with-code-classifier.md) |
+| 035 | Policy metadata from a control block in the document; each collection version holds every searchable version of a scope, with `valid_until` | Metadata typed on upload; one collection version per document | Accepted | [0035](0035-policy-ingestion-versions-and-metadata.md) |

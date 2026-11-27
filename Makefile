@@ -156,8 +156,12 @@ send-email: .env ## Post a sample email to the local webhook (FILE=..., FROM=...
 	$(UV_ENV) python scripts/dev/send_email.py "$(FILE)" $(if $(FROM),--from "$(FROM)") $(if $(SUBJECT),--subject "$(SUBJECT)")
 
 .PHONY: ingest-demo
-ingest-demo: ## Ingest the synthetic policies into Qdrant
-	$(call not_yet,SPEC-12)
+ingest-demo: .env ## Index data/policies and the entity lists into Qdrant (after make up, migrate, seed; real OpenAI key)
+	$(UV_ENV) python -m lanyard_ingestion demo $(if $(SCOPE),--scope $(SCOPE))
+
+.PHONY: policies
+policies: ## Regenerate the synthetic policies in data/policies (CHECK=1 only checks)
+	$(UV) run python -m data.policies.generate $(if $(CHECK),--check)
 
 .PHONY: retention-run
 retention-run: ## Delete documents past retention (CLIENT=..., DRY_RUN=1)
