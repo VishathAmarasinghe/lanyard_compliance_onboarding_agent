@@ -239,14 +239,33 @@ class ProviderRateLimiter:
             await self._store.give_back(reservation.tokens, float(delta))
 
 
+IMAGE_TOKENS = 1600
+"""Upper estimate for one image: Anthropic's largest image is about 1,600 tokens; OpenAI's
+high-detail tiling of a resized photo is under that."""
+_IMAGE_BLOCKS = frozenset({"image", "image_url", "input_image"})
+
+
 def estimate_tokens(
     messages: Sequence[BaseMessage], tools: Sequence[Any] = (), *, max_output: int = 0
 ) -> int:
-    """A cheap upper estimate: about four characters a token, plus the output cap."""
+    """A cheap upper estimate: about four characters a token, plus the output cap.
+
+    An image block counts as `IMAGE_TOKENS`, not as the length of its base64 text: providers
+    bill an image by its pixels (both resize to about 1.2 megapixels at most), so counting the
+    encoded bytes would reserve a hundred times too much and stall the bucket (SPEC-11).
+    """
     chars = 0
     for message in messages:
         content = message.content
-        chars += len(content) if isinstance(content, str) else len(json.dumps(content, default=str))
+        if isinstance(content, str):
+            chars += len(content)
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in _IMAGE_BLOCKS:
+                chars += IMAGE_TOKENS * 4
+            else:
+                text = block if isinstance(block, str) else json.dumps(block, default=str)
+                chars += len(text)
     for tool in tools:
         chars += (
             len(json.dumps(tool, default=str))

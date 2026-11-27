@@ -173,3 +173,19 @@ def test_provider_error_builds_the_sdk_errors_the_classifier_expects() -> None:
     assert not is_infrastructure_error(provider_error(400))
     assert not is_infrastructure_error(provider_error(401, "anthropic"))
     assert not is_infrastructure_error(ValueError("schema"))
+
+
+def test_an_image_block_is_estimated_by_its_pixels_not_its_base64_length() -> None:
+    from langchain_core.messages import HumanMessage
+    from py_common.llm.limiter import IMAGE_TOKENS, estimate_tokens
+
+    photo = "A" * 600_000  # about a 450 KB JPEG, base64-encoded
+    message = HumanMessage(
+        content=[
+            {"type": "text", "text": "x" * 400},
+            {"type": "image", "base64": photo, "mime_type": "image/jpeg"},
+        ]
+    )
+    estimate = estimate_tokens([message], max_output=8000)
+    assert IMAGE_TOKENS + 8000 < estimate < IMAGE_TOKENS + 8000 + 200
+    assert estimate_tokens([HumanMessage(content="x" * 400)]) == 100
