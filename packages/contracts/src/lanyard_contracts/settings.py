@@ -1,0 +1,374 @@
+"""Client settings, rule sets and approval rules (scope A4, review addition R01-3).
+
+A client is a folder of files (SPEC-03): `settings.yaml` validates as `ClientSettings`, and
+`rules.yaml` as a list of `RuleSet`. Hard rules live here and in the client's policy documents,
+never in prompts. Use `load_client_settings` and `load_rule_sets` to get errors that name the
+file, the field and the rule that failed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from datetime import date
+from enum import StrEnum
+from typing import Annotated, Any, Self
+
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
+
+from lanyard_contracts.common import (
+    ActionType,
+    ClientId,
+    Confidence,
+    ContractModel,
+    ContractType,
+    Country,
+    DocumentType,
+    EmailAddress,
+    EmailPurpose,
+    KnowledgeScope,
+    RequirementId,
+    ShortText,
+    Slug,
+)
+
+ToolName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+
+McpToolName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")]
+
+ThresholdKey = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z_]+\.[a-z_][a-z0-9_]*$"),
+    Field(description="'<document_type>.<field>', for example 'passport.date_of_birth'."),
+]
+
+SlackChannel = Annotated[str, StringConstraints(pattern=r"^#?[a-z0-9][a-z0-9_-]{0,79}$")]
+
+
+class HandoffDestination(StrEnum):
+    """Where a Ready case is handed off (PRD F23)."""
+
+    SHEET = "sheet"
+    MCP_TICKET = "mcp_ticket"
+    EMAIL = "email"
+    SLACK = "slack"
+
+
+class ApprovalMode(StrEnum):
+    """Whether an action runs on its own or waits for a person."""
+
+    AUTOMATIC = "automatic"
+    APPROVAL_REQUIRED = "approval_required"
+
+
+class Tone(StrEnum):
+    """Tone of candidate emails."""
+
+    FRIENDLY = "friendly"
+    FORMAL = "formal"
+
+
+class RetentionBasis(StrEnum):
+    """What a retention period counts from."""
+
+    DAYS_AFTER_CLOSE = "days_after_close"
+    DAYS_AFTER_START = "days_after_start"
+
+
+class RetentionRule(ContractModel):
+    """When a client's candidate documents are deleted. The audit log is kept."""
+
+    basis: RetentionBasis
+    days: int = Field(ge=1, le=3650)
+
+
+class SignoffSettings(ContractModel):
+    """Whether the client's HR must sign off, and who that is."""
+
+    required: bool
+    hr_contact: EmailAddress | None = None
+    hr_contact_name: ShortText | None = None
+    link_ttl_hours: int = Field(default=72, ge=1, le=720)
+
+    @model_validator(mode="after")
+    def _required_needs_contact(self) -> Self:
+        if self.required and self.hr_contact is None:
+            raise ValueError("sign-off is required, so hr_contact must be set")
+        return self
+
+
+class SheetBackend(StrEnum):
+    """Spreadsheet implementation behind `append_sheet_row` (ADR-0033)."""
+
+    GOOGLE_SHEETS = "google_sheets"
+    XLSX = "xlsx"
+
+
+class SheetSettings(ContractModel):
+    """The spreadsheet a client's Ready cases are appended to."""
+
+    backend: SheetBackend
+    spreadsheet: Annotated[str, StringConstraints(min_length=1, max_length=500)] = Field(
+        description="A Google spreadsheet ID, or an XLSX path for tests."
+    )
+    worksheet: ShortText = "Placements"
+
+
+class ApprovalRule(ContractModel):
+    """The approval rule for one action, optionally for one email purpose only."""
+
+    action: ActionType
+    email_purpose: EmailPurpose | None = None
+    mode: ApprovalMode
+
+    @model_validator(mode="after")
+    def _purpose_only_for_email(self) -> Self:
+        if self.email_purpose is not None and self.action is not ActionType.SEND_EMAIL:
+            raise ValueError("email_purpose is only allowed on a send_email rule")
+        return self
+
+
+class McpToolGrant(ContractModel):
+    """A tool on an MCP connection that a client may use, with its approval rule."""
+
+    connection: Slug
+    tool: McpToolName
+    approval: ApprovalMode = ApprovalMode.APPROVAL_REQUIRED
+
+
+class PolicyDocumentRef(ContractModel):
+    """A policy document of the client, ingested for retrieval (SPEC-12)."""
+
+    path: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+    title: ShortText
+    version: ShortText
+    effective_date: date
+
+
+class ClientSettings(ContractModel):
+    """One client's settings, validated before anything is written (scope A4)."""
+
+    client_id: ClientId
+    name: ShortText
+    country: Country
+    auto_approval_allowed: bool
+    automation_enabled: bool = Field(description="The client's kill switch for automatic Ready.")
+    default_confidence_threshold: Confidence
+    confidence_thresholds: dict[ThresholdKey, Confidence] = Field(default_factory=dict)
+    signoff: SignoffSettings
+    urgent_window_working_days: int = Field(ge=0, le=60)
+    reminder_interval_working_days: int = Field(ge=1, le=30)
+    chase_limit: int = Field(ge=0, le=20)
+    review_time_limit_hours: int = Field(ge=1, le=720)
+    escalation_working_days_before_start: int = Field(ge=0, le=60)
+    retention: RetentionRule
+    tone: Tone
+    template_set: Slug
+    handoff_destinations: list[HandoffDestination] = Field(min_length=1)
+    sheet: SheetSettings | None = None
+    slack_channel: SlackChannel | None = None
+    handoff_email: EmailAddress | None = Field(
+        default=None, description="Where the 'email' hand-off goes; defaults to the HR contact."
+    )
+    approval_rules: list[ApprovalRule] = Field(default_factory=list)
+    enabled_tools: list[ToolName] = Field(default_factory=list)
+    allowed_mcp_tools: list[McpToolGrant] = Field(default_factory=list)
+    audit_sample_rate: Confidence = Field(
+        default=0, description="Share of automatic Ready cases sampled for audit (REVIEW G37)."
+    )
+    policy_documents: list[PolicyDocumentRef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _settings_agree(self) -> Self:
+        destinations = self.handoff_destinations
+        if len(set(destinations)) != len(destinations):
+            raise ValueError("handoff_destinations must not repeat")
+        if HandoffDestination.SHEET in destinations and self.sheet is None:
+            raise ValueError("the 'sheet' hand-off needs the sheet settings")
+        if HandoffDestination.SLACK in destinations and self.slack_channel is None:
+            raise ValueError("the 'slack' hand-off needs slack_channel")
+        if HandoffDestination.MCP_TICKET in destinations and not self.allowed_mcp_tools:
+            raise ValueError("the 'mcp_ticket' hand-off needs at least one allowed MCP tool")
+        if HandoffDestination.EMAIL in destinations and (
+            self.handoff_email is None and self.signoff.hr_contact is None
+        ):
+            raise ValueError("the 'email' hand-off needs handoff_email or signoff.hr_contact")
+        if self.signoff.required and self.auto_approval_allowed:
+            raise ValueError("a client that requires sign-off cannot allow automatic approval")
+        rule_keys = [(rule.action, rule.email_purpose) for rule in self.approval_rules]
+        if len(set(rule_keys)) != len(rule_keys):
+            raise ValueError("approval_rules has two rules for the same action and purpose")
+        if len(set(self.enabled_tools)) != len(self.enabled_tools):
+            raise ValueError("enabled_tools must not repeat")
+        return self
+
+    def approval_mode(
+        self, action: ActionType, purpose: EmailPurpose | None = None
+    ) -> ApprovalMode:
+        """The rule for an action: a purpose-specific rule first, then the action's rule.
+        With no rule, emails need approval and everything else runs automatically."""
+        for rule in self.approval_rules:
+            if rule.action is action and rule.email_purpose is purpose and purpose is not None:
+                return rule.mode
+        for rule in self.approval_rules:
+            if rule.action is action and rule.email_purpose is None:
+                return rule.mode
+        if action is ActionType.SEND_EMAIL:
+            return ApprovalMode.APPROVAL_REQUIRED
+        return ApprovalMode.AUTOMATIC
+
+
+# ---------------------------------------------------------------------------------- rule sets
+
+
+class RuleLayer(StrEnum):
+    """The three layers of rules. A higher layer can add requirements, never remove them."""
+
+    COUNTRY = "country"
+    AGENCY = "agency"
+    CLIENT = "client"
+
+
+class RequirementConditions(ContractModel):
+    """Extra conditions on a required item."""
+
+    max_age_days: int | None = Field(
+        default=None, ge=1, description="For example 183 for a police clearance under 6 months."
+    )
+    accepted_types: list[DocumentType] = Field(
+        default_factory=list,
+        description="Document types that satisfy the item; empty means only `document_type`.",
+    )
+    pending_allowed_until_day: int | None = Field(
+        default=None, ge=1, description="The item may arrive up to this day after the start."
+    )
+
+    @model_validator(mode="after")
+    def _accepted_types_are_documents(self) -> Self:
+        bad = {DocumentType.UNKNOWN, DocumentType.JOINER_ROSTER} & set(self.accepted_types)
+        if bad:
+            names = ", ".join(sorted(t.value for t in bad))
+            raise ValueError(f"accepted_types cannot include {names}")
+        return self
+
+
+class Requirement(ContractModel):
+    """One required item, for example a photo ID or a signed contract."""
+
+    requirement_id: RequirementId
+    title: ShortText
+    document_type: DocumentType
+    contract_types: list[ContractType] = Field(
+        default_factory=list, description="Contract types it applies to; empty means all."
+    )
+    conditions: RequirementConditions = Field(default_factory=RequirementConditions)
+    required_checks: list[Slug] = Field(
+        default_factory=list, description="Code checks that must have run, for example 'mrz'."
+    )
+    coordinator_verification: bool = Field(
+        default=False, description="Only a coordinator can satisfy it (REVIEW C08)."
+    )
+
+
+class RuleSet(ContractModel):
+    """A versioned set of requirements for one layer: a country, the agency or a client."""
+
+    scope: KnowledgeScope = Field(description="The client, or 'shared' for country and agency.")
+    layer: RuleLayer
+    country: Country | None = Field(default=None, description="Required for the country layer.")
+    version: int = Field(ge=1)
+    effective_date: date
+    requirements: list[Requirement] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _layer_and_scope_agree(self) -> Self:
+        shared = self.scope == "shared"
+        if self.layer is RuleLayer.CLIENT and shared:
+            raise ValueError("a client rule set needs the client's ID as scope, not 'shared'")
+        if self.layer is not RuleLayer.CLIENT and not shared:
+            raise ValueError(f"a {self.layer.value} rule set must have scope 'shared'")
+        if (self.layer is RuleLayer.COUNTRY) != (self.country is not None):
+            raise ValueError("country is required for, and only allowed on, the country layer")
+        ids = [req.requirement_id for req in self.requirements]
+        if len(set(ids)) != len(ids):
+            raise ValueError("each requirement_id appears once in a rule set")
+        return self
+
+
+# ---------------------------------------------------------------------------------- loading
+
+
+class SettingsError(ValueError):
+    """A settings or rules file failed validation. The message names file, field and rule."""
+
+    def __init__(self, source: str, problems: list[str]) -> None:
+        self.source = source
+        self.problems = problems
+        lines = "\n".join(f"  - {problem}" for problem in problems)
+        super().__init__(f"{source} is invalid:\n{lines}")
+
+
+def _location(loc: Iterable[int | str]) -> str:
+    path = ""
+    for part in loc:
+        if isinstance(part, int):
+            path += f"[{part}]"
+        else:
+            path += f".{part}" if path else str(part)
+    return path or "(top level)"
+
+
+def describe_errors(error: ValidationError) -> list[str]:
+    """One readable line per problem: the field path, then the rule it broke."""
+    problems: list[str] = []
+    for item in error.errors(include_url=False):
+        loc = [part for part in item["loc"] if not str(part).startswith("function-")]
+        message = str(item["msg"]).removeprefix("Value error, ")
+        problems.append(f"{_location(loc)}: {message}")
+    return problems
+
+
+def load_client_settings(data: Mapping[str, Any], *, source: str) -> ClientSettings:
+    """Validate a parsed `settings.yaml`; raise `SettingsError` naming the file and fields."""
+    try:
+        return ClientSettings.model_validate(data)
+    except ValidationError as error:
+        raise SettingsError(source, describe_errors(error)) from None
+
+
+_RULE_SETS: TypeAdapter[list[RuleSet]] = TypeAdapter(list[RuleSet])
+
+
+def load_rule_sets(data: object, *, source: str) -> list[RuleSet]:
+    """Validate a parsed `rules.yaml` (a list of rule sets); raise `SettingsError` if invalid."""
+    try:
+        return _RULE_SETS.validate_python(data)
+    except ValidationError as error:
+        raise SettingsError(source, describe_errors(error)) from None
+
+
+__all__ = [
+    "ApprovalMode",
+    "ApprovalRule",
+    "ClientSettings",
+    "HandoffDestination",
+    "McpToolGrant",
+    "McpToolName",
+    "PolicyDocumentRef",
+    "Requirement",
+    "RequirementConditions",
+    "RetentionBasis",
+    "RetentionRule",
+    "RuleLayer",
+    "RuleSet",
+    "SettingsError",
+    "SheetBackend",
+    "SheetSettings",
+    "SignoffSettings",
+    "SlackChannel",
+    "ThresholdKey",
+    "Tone",
+    "ToolName",
+    "describe_errors",
+    "load_client_settings",
+    "load_rule_sets",
+]
