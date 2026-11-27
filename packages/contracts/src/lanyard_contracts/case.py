@@ -1,0 +1,366 @@
+"""Case states, reasons, requirement status, case views and the case record.
+
+`Reason` and `ItemStatus` are part of the agent's proposal (architecture section 9), but they
+also describe a case at rest: the detail view and the case record show them. So they are
+defined here and the proposal module reuses them.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from enum import StrEnum
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, StringConstraints
+
+from lanyard_contracts.common import (
+    SENSITIVE,
+    ActionType,
+    CaseId,
+    CitationId,
+    ClientId,
+    Confidence,
+    ContractModel,
+    ContractType,
+    Country,
+    DocumentType,
+    EmailAddress,
+    Money,
+    Note,
+    PageNumber,
+    ReasonCode,
+    RequirementId,
+    ShortText,
+    Slug,
+)
+from lanyard_contracts.documents import Evidence, Extraction, FieldStatus
+from lanyard_contracts.events import FailureReason, Recipient
+from lanyard_contracts.review import RtwCheckRecord
+
+
+class CaseState(StrEnum):
+    """The seven case states (architecture section 8). Only the workflow changes state."""
+
+    RECEIVED = "received"
+    CHECKING = "checking"
+    WAITING_ON_CANDIDATE = "waiting_on_candidate"
+    NEEDS_REVIEW = "needs_review"
+    CLIENT_SIGNOFF = "client_signoff"
+    READY = "ready"
+    CLOSED = "closed"
+
+
+class Route(StrEnum):
+    """Where a proposal sends a case. The gate may make it safer, never riskier."""
+
+    READY = "ready"
+    WAITING_ON_CANDIDATE = "waiting_on_candidate"
+    NEEDS_REVIEW = "needs_review"
+    CLIENT_SIGNOFF = "client_signoff"
+
+
+class Priority(StrEnum):
+    """Urgent when the start date is inside the client's urgent window."""
+
+    URGENT = "urgent"
+    NORMAL = "normal"
+
+
+class Lane(StrEnum):
+    """The queue lane a case runs on (ADR-007: lanes, not message priorities)."""
+
+    URGENT = "urgent"
+    NORMAL = "normal"
+    BULK = "bulk"
+
+
+class Reason(ContractModel):
+    """Why a case took its route, in plain words, citing retrieved text or a code check."""
+
+    code: ReasonCode
+    text: Note
+    citations: list[CitationId] = Field(min_length=1)
+
+
+class ItemState(StrEnum):
+    """Status of one required item."""
+
+    SATISFIED = "satisfied"
+    MISSING = "missing"
+    NOT_ACCEPTED = "not_accepted"
+    UNCERTAIN = "uncertain"
+
+
+class ItemStatus(ContractModel):
+    """Status of one required item of the client's rule set, with its evidence."""
+
+    requirement_id: RequirementId
+    status: ItemState
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class VersionsUsed(ContractModel):
+    """Every version a run used, so any decision can be replayed (architecture section 14)."""
+
+    rule_set_version: int | None = Field(default=None, ge=1)
+    settings_version: int | None = Field(default=None, ge=1)
+    model_snapshots: dict[Slug, ShortText] = Field(
+        default_factory=dict, description="Model role to dated snapshot."
+    )
+    prompt_versions: dict[ShortText, int] = Field(
+        default_factory=dict, description="Prompt name to Langfuse version."
+    )
+    index_versions: dict[ShortText, ShortText] = Field(
+        default_factory=dict, description="Collection alias to the collection it pointed at."
+    )
+    policy_versions: dict[ShortText, ShortText] = Field(
+        default_factory=dict, description="Policy document to version."
+    )
+    tool_versions: dict[ShortText, ShortText] = Field(
+        default_factory=dict, description="Tool name to version."
+    )
+
+
+class CostSummary(ContractModel):
+    """Token, call and cost totals for a run or a case (REVIEW G25)."""
+
+    model_calls: int = Field(ge=0)
+    tool_calls: int = Field(ge=0)
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    cost_usd: Money
+    duration_ms: int = Field(ge=0)
+
+
+# --------------------------------------------------------------------------------- case views
+
+
+class PlacementSummary(ContractModel):
+    """The placement a case is for: one candidate at one client for one role."""
+
+    placement_id: UUID
+    client_id: ClientId
+    client_name: ShortText
+    role: ShortText
+    contract_type: ContractType
+    country: Country
+    start_date: date
+    end_date: date | None = None
+
+
+class CandidateSummary(ContractModel):
+    """The candidate, as shown to staff."""
+
+    candidate_id: UUID
+    full_name: ShortText
+    email: EmailAddress | None = Field(default=None, json_schema_extra=SENSITIVE)
+
+
+class DocumentSummary(ContractModel):
+    """A document on a case: a passed file, or one document split out of it."""
+
+    document_id: UUID
+    file_id: UUID
+    filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    document_type: DocumentType
+    pages: list[PageNumber] = Field(min_length=1)
+    quality_notes: list[ShortText] = Field(
+        default_factory=list, description="For example 'rotated', 'glare', 'low light'."
+    )
+    name_mismatch: bool = False
+
+
+class FailedFile(ContractModel):
+    """A file that did not pass the scan, with its reason."""
+
+    file_id: UUID
+    filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    reason: FailureReason
+
+
+class CaseEvent(ContractModel):
+    """One entry of the case's append-only history."""
+
+    seq: int = Field(ge=1)
+    type: Slug = Field(description="For example 'state_changed', 'email_received'.")
+    at: AwareDatetime
+    actor: ShortText = Field(description="'system', 'candidate', or a user ID.")
+    summary: Note
+    state: CaseState | None = Field(default=None, description="The state after the event.")
+
+
+class CaseSummary(ContractModel):
+    """One row of the inbox. Client and placement fields are null while a case is in triage."""
+
+    case_id: CaseId
+    version: int = Field(ge=0)
+    state: CaseState
+    priority: Priority
+    lane: Lane
+    client_id: ClientId | None = None
+    client_name: ShortText | None = None
+    candidate_name: ShortText | None = None
+    role: ShortText | None = None
+    start_date: date | None = None
+    working_days_to_start: int | None = None
+    review_due_at: AwareDatetime | None = None
+    top_reason: Note | None = None
+    reason_count: int = Field(default=0, ge=0)
+    triage: bool = Field(default=False, description="No confident placement match yet.")
+    degraded: bool = False
+    security_flag: bool = False
+    updated_at: AwareDatetime
+
+
+class CaseDetail(CaseSummary):
+    """Everything the case page shows (architecture section 18, SPEC-17 R17-2)."""
+
+    placement: PlacementSummary | None = None
+    candidate: CandidateSummary | None = None
+    documents: list[DocumentSummary] = Field(default_factory=list)
+    failed_files: list[FailedFile] = Field(default_factory=list)
+    extractions: list[Extraction] = Field(default_factory=list)
+    items: list[ItemStatus] = Field(default_factory=list)
+    reasons: list[Reason] = Field(default_factory=list)
+    rtw_checks: list[RtwCheckRecord] = Field(default_factory=list)
+    timeline: list[CaseEvent] = Field(default_factory=list)
+    versions: VersionsUsed | None = None
+    cost: CostSummary | None = None
+    pending_approvals: int = Field(default=0, ge=0)
+    trace_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+
+# -------------------------------------------------------------------------------- case record
+
+
+class RecordValue(ContractModel):
+    """A value in the case record: normalised value, source, confidence and status."""
+
+    value: Annotated[str, StringConstraints(max_length=2000)] | None = Field(
+        default=None, description="Normalised: dates as YYYY-MM-DD, names as written."
+    )
+    source: Evidence | None = None
+    confidence: Confidence
+    status: FieldStatus
+
+
+class CandidateRecord(ContractModel):
+    """The candidate's details in the case record, each with its source."""
+
+    full_name: RecordValue | None = None
+    date_of_birth: RecordValue | None = Field(default=None, json_schema_extra=SENSITIVE)
+    nationality: RecordValue | None = None
+    email: RecordValue | None = Field(default=None, json_schema_extra=SENSITIVE)
+    phone: RecordValue | None = Field(default=None, json_schema_extra=SENSITIVE)
+    nic_number: RecordValue | None = Field(default=None, json_schema_extra=SENSITIVE)
+    passport_number: RecordValue | None = Field(default=None, json_schema_extra=SENSITIVE)
+
+
+class PlacementRecord(ContractModel):
+    """The placement in the case record."""
+
+    placement_id: UUID | None = None
+    role: ShortText
+    country: Country
+    contract_type: ContractType | None = None
+    location: ShortText | None = None
+    start_date: date
+    end_date: date | None = None
+
+
+class RecordDocument(ContractModel):
+    """A document in the case record."""
+
+    document_id: UUID | None = None
+    file: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    type: DocumentType
+    quality: ShortText | None = None
+
+
+class RuleCitation(ContractModel):
+    """The rule behind a check: the policy document, section and quoted text (PRD D18)."""
+
+    source: ShortText = Field(description="The policy document's title.")
+    section: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    text: Note | None = None
+    chunk_id: CitationId | None = None
+    version: ShortText | None = None
+
+
+class RecordCheckResult(StrEnum):
+    """Outcome of a check in the case record."""
+
+    PASS = "pass"  # noqa: S105 - a check outcome, not a password
+    FAIL = "fail"
+    MISSING = "missing"
+    UNCERTAIN = "uncertain"
+
+
+class RecordCheck(ContractModel):
+    """A check in the case record, with the rule it was checked against."""
+
+    check: Slug
+    result: RecordCheckResult
+    requirement_id: RequirementId | None = None
+    note: Note | None = None
+    rule: RuleCitation | None = None
+
+
+class RecordAction(ContractModel):
+    """A next action in the case record."""
+
+    type: ActionType
+    to: Recipient | None = None
+    needs_approval: bool
+
+
+class CaseRecord(ContractModel):
+    """The case as one JSON record: what was found, checked against which rule, and why the
+    case took its route (PRD "Data captured", REVIEW G04). Written to the placement on save."""
+
+    schema_version: Literal[1] = 1
+    case_id: CaseId
+    client: ClientId
+    placement: PlacementRecord
+    candidate: CandidateRecord
+    documents: list[RecordDocument]
+    checks: list[RecordCheck]
+    state: CaseState
+    route: Route
+    priority: Priority
+    degraded: bool = False
+    reasons: list[Reason]
+    next_actions: list[RecordAction] = Field(default_factory=list)
+    versions: VersionsUsed
+    cost: CostSummary
+    generated_at: AwareDatetime
+
+
+__all__ = [
+    "CandidateRecord",
+    "CandidateSummary",
+    "CaseDetail",
+    "CaseEvent",
+    "CaseRecord",
+    "CaseState",
+    "CaseSummary",
+    "CostSummary",
+    "DocumentSummary",
+    "FailedFile",
+    "ItemState",
+    "ItemStatus",
+    "Lane",
+    "PlacementRecord",
+    "PlacementSummary",
+    "Priority",
+    "Reason",
+    "RecordAction",
+    "RecordCheck",
+    "RecordCheckResult",
+    "RecordDocument",
+    "RecordValue",
+    "Route",
+    "RuleCitation",
+    "VersionsUsed",
+]
