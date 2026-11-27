@@ -1,0 +1,874 @@
+{
+  "bindings": [
+    {
+      "arguments": {},
+      "destination": "scan.requested",
+      "destination_type": "queue",
+      "routing_key": "scan.requested",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "scan.requested.dlq",
+      "destination_type": "queue",
+      "routing_key": "scan.requested",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.files_ready",
+      "destination_type": "queue",
+      "routing_key": "case.files_ready",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.files_ready.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.files_ready",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.urgent",
+      "destination_type": "queue",
+      "routing_key": "case.urgent",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.urgent.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.urgent",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.normal",
+      "destination_type": "queue",
+      "routing_key": "case.normal",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.normal.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.normal",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.bulk",
+      "destination_type": "queue",
+      "routing_key": "case.bulk",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.bulk.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.bulk",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.review_decided",
+      "destination_type": "queue",
+      "routing_key": "case.review_decided",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.review_decided.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.review_decided",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.signoff_decided",
+      "destination_type": "queue",
+      "routing_key": "case.signoff_decided",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.signoff_decided.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.signoff_decided",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.timer_fired",
+      "destination_type": "queue",
+      "routing_key": "case.timer_fired",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "case.timer_fired.dlq",
+      "destination_type": "queue",
+      "routing_key": "case.timer_fired",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "action.requested",
+      "destination_type": "queue",
+      "routing_key": "action.requested",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "action.requested.dlq",
+      "destination_type": "queue",
+      "routing_key": "action.requested",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "ingest.requested",
+      "destination_type": "queue",
+      "routing_key": "ingest.requested",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "ingest.requested.dlq",
+      "destination_type": "queue",
+      "routing_key": "ingest.requested",
+      "source": "lanyard.dlx",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "unrouted",
+      "destination_type": "queue",
+      "routing_key": "",
+      "source": "lanyard.unrouted",
+      "vhost": "lanyard"
+    }
+  ],
+  "exchanges": [
+    {
+      "arguments": {
+        "alternate-exchange": "lanyard.unrouted"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "internal": false,
+      "name": "lanyard",
+      "type": "topic",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "auto_delete": false,
+      "durable": true,
+      "internal": false,
+      "name": "lanyard.dlx",
+      "type": "direct",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "auto_delete": false,
+      "durable": true,
+      "internal": false,
+      "name": "lanyard.unrouted",
+      "type": "fanout",
+      "vhost": "lanyard"
+    }
+  ],
+  "queues": [
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "scan.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "scan.requested",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "scan.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "scan.requested.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "scan.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "scan.requested.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "scan.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "scan.requested.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "scan.requested.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.files_ready",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.files_ready",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.files_ready",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.files_ready.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.files_ready",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.files_ready.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.files_ready",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.files_ready.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.files_ready.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.urgent",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.urgent",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.urgent",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.urgent.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.urgent",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.urgent.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.urgent",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.urgent.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.urgent.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.normal",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.normal",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.normal",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.normal.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.normal",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.normal.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.normal",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.normal.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.normal.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.bulk",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.bulk",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.bulk",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.bulk.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.bulk",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.bulk.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.bulk",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.bulk.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.bulk.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.review_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.review_decided",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.review_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.review_decided.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.review_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.review_decided.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.review_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.review_decided.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.review_decided.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.signoff_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.signoff_decided",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.signoff_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.signoff_decided.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.signoff_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.signoff_decided.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.signoff_decided",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.signoff_decided.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.signoff_decided.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "case.timer_fired",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.timer_fired",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.timer_fired",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.timer_fired.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.timer_fired",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.timer_fired.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "case.timer_fired",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.timer_fired.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "case.timer_fired.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "action.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "action.requested",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "action.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "action.requested.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "action.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "action.requested.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "action.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "action.requested.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "action.requested.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "lanyard.dlx",
+        "x-dead-letter-routing-key": "ingest.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-delivery-limit": 10,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "ingest.requested",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "ingest.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 5000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "ingest.requested.retry.1",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "ingest.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 30000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "ingest.requested.retry.2",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "ingest.requested",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-message-ttl": 120000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "ingest.requested.retry.3",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "ingest.requested.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-max-length": 10000,
+        "x-overflow": "drop-head",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "unrouted",
+      "vhost": "lanyard"
+    }
+  ],
+  "vhosts": [
+    {
+      "metadata": {
+        "default_queue_type": "quorum"
+      },
+      "name": "lanyard"
+    }
+  ]
+}
