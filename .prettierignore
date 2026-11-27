@@ -1,0 +1,14 @@
+# Prettier formats code and config only. Markdown is hand-written and left alone,
+# so the specs and architecture tables are never reflowed.
+*.md
+pnpm-lock.yaml
+uv.lock
+node_modules/
+.venv/
+.next/
+.turbo/
+dist/
+coverage/
+exports/
+packages/ts-common/src/contracts/generated/
+packages/contracts/schema/

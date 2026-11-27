@@ -25,7 +25,8 @@ dev = [
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["packages/ts-common", "apps"]
+# Markdown is hand-written (specs and architecture); ruff would otherwise format its code blocks.
+extend-exclude = ["packages/ts-common", "apps", "*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF"]

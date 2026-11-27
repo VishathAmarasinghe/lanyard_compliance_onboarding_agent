@@ -1,0 +1,141 @@
+# Lanyard entry points. Run `make help` for the list.
+# Targets marked "SPEC-NN" are placeholders until that spec lands; they fail on purpose,
+# so nothing can mistake a missing step for a passing one.
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+UV   ?= uv
+PNPM ?= pnpm
+
+# Python sources that exist so far; mypy is skipped while there are none.
+PY_DIRS := $(wildcard packages/*/src services/*/src tools eval scripts)
+PY_FILES := $(shell find $(PY_DIRS) -name '*.py' -not -path '*/node_modules/*' 2>/dev/null | head -1)
+
+define not_yet
+	@echo "make $@: not available yet (added in $(1))." >&2; exit 1
+endef
+
+.PHONY: help
+help: ## List every target
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+##@ Setup
+
+.PHONY: setup
+setup: ## Install Python and Node dependencies and the git pre-commit hook
+	$(UV) sync
+	$(PNPM) install --frozen-lockfile
+	pre-commit install
+
+##@ Quality
+
+.PHONY: check
+check: lint typecheck test ## Lint, type-check and unit-test everything (run before every commit)
+
+.PHONY: lint
+lint: ## Ruff, ESLint and Prettier
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+	$(PNPM) exec eslint . --no-error-on-unmatched-pattern
+	$(PNPM) exec prettier --check . --no-error-on-unmatched-pattern
+	$(PNPM) turbo run lint
+
+.PHONY: typecheck
+typecheck: ## mypy (strict) and TypeScript
+ifeq ($(strip $(PY_FILES)),)
+	@echo "mypy: no Python sources yet, skipped"
+else
+	$(UV) run mypy $(PY_DIRS)
+endif
+	$(PNPM) turbo run typecheck
+
+.PHONY: test
+test: ## Unit tests (pytest and Vitest through Turborepo)
+	@$(UV) run pytest -m "not integration"; rc=$$?; \
+	  if [ $$rc -eq 5 ]; then echo "pytest: no tests yet"; elif [ $$rc -ne 0 ]; then exit $$rc; fi
+	$(PNPM) turbo run test
+
+.PHONY: hooks
+hooks: ## Run every pre-commit hook on all files
+	pre-commit run --all-files
+
+##@ Local stack
+
+.PHONY: up
+up: ## Start infrastructure and app services
+	$(call not_yet,SPEC-02)
+
+.PHONY: down
+down: ## Stop the stack (add -v via `make down ARGS=-v` to remove volumes)
+	$(call not_yet,SPEC-02)
+
+.PHONY: dev
+dev: ## Run the app services in watch mode against the local stack
+	$(call not_yet,SPEC-05)
+
+.PHONY: migrate
+migrate: ## Apply database migrations
+	$(call not_yet,SPEC-03)
+
+.PHONY: seed
+seed: ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twist adds the twist)
+	$(call not_yet,SPEC-03)
+
+##@ Contracts and exports
+
+.PHONY: gen
+gen: ## Export JSON Schema and generate TypeScript types and Zod
+	$(call not_yet,SPEC-01)
+
+.PHONY: gen-check
+gen-check: ## Fail if generated contracts are out of date
+	$(call not_yet,SPEC-01)
+
+.PHONY: export-graphs
+export-graphs: ## Write the case and agent graphs and tool manifest to exports/
+	$(call not_yet,SPEC-09)
+
+##@ Intake, knowledge and operations
+
+.PHONY: send-email
+send-email: ## Post a sample email to the local webhook (FILE=...)
+	$(call not_yet,SPEC-06)
+
+.PHONY: ingest-demo
+ingest-demo: ## Ingest the synthetic policies into Qdrant
+	$(call not_yet,SPEC-12)
+
+.PHONY: retention-run
+retention-run: ## Delete documents past retention (CLIENT=..., DRY_RUN=1)
+	$(call not_yet,SPEC-18)
+
+##@ Evaluation
+
+.PHONY: eval
+eval: ## Full evaluation run with real models
+	$(call not_yet,SPEC-23)
+
+.PHONY: eval-smoke
+eval-smoke: ## Evaluation smoke subset
+	$(call not_yet,SPEC-23)
+
+##@ Demo
+
+.PHONY: demo-reset demo-act1 demo-twist demo-act2 demo-act2-reply demo-act3 demo-bad-day demo-poya
+demo-reset: ## Clear cases and re-seed with dates relative to today
+	$(call not_yet,SPEC-27)
+demo-act1: ## Act 1: Kasun's PDF for Lumio
+	$(call not_yet,SPEC-27)
+demo-twist: ## The same PDF for Kasun's Northbank placement
+	$(call not_yet,SPEC-27)
+demo-act2: ## Act 2: Priya's photos and offer for Northbank
+	$(call not_yet,SPEC-27)
+demo-act2-reply: ## Act 2: Priya's reply with her share code
+	$(call not_yet,SPEC-27)
+demo-act3: ## Act 3: Orbit's roster of 25 contractors
+	$(call not_yet,SPEC-27)
+demo-bad-day: ## The bad-day emails, one per failure
+	$(call not_yet,SPEC-27)
+demo-poya: ## Re-run Kasun's case with a start date on a Poya day
+	$(call not_yet,SPEC-27)

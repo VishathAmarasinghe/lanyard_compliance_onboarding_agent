@@ -1,0 +1,45 @@
+# Install once with `make setup` (or `pre-commit install`); run on everything with `make hooks`.
+# Remote hooks are pinned to commit SHAs (supply chain, architecture section 20).
+# Ruff, mypy, ESLint and Prettier run from the workspace, so their versions come from the lockfiles.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy (strict)
+        entry: uv run mypy
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: eslint
+        name: eslint
+        entry: pnpm exec eslint --no-error-on-unmatched-pattern
+        language: system
+        types_or: [javascript, jsx, ts, tsx]
+      - id: prettier
+        name: prettier
+        entry: pnpm exec prettier --write --ignore-unknown --no-error-on-unmatched-pattern
+        language: system
+        types_or: [javascript, jsx, ts, tsx, json, yaml, css]
