@@ -1,0 +1,7 @@
+# Lanyard application services. Empty until the first service spec.
+# Each spec that creates a process adds its service here, with its Dockerfile
+# (docs/specs/RULES.md rule 11): the API (SPEC-05), outbox relay (SPEC-04), scan worker (SPEC-07),
+# web app (SPEC-08), workflow lanes (SPEC-09), action runner (SPEC-15) and the rest.
+# Networks and volumes come from infra.yml, which `make up` loads first.
+
+services: {}

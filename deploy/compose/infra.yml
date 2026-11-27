@@ -1,0 +1,262 @@
+# Lanyard infrastructure: data stores, broker, virus scanner and local mail (SPEC-02).
+# Started by `make up` together with dev-ports.yml (local host ports) and app.yml (app services).
+# Images are pinned to exact versions; never use `latest`.
+#
+# Networks (architecture section 20):
+#   edge    Caddy, API and web app (members arrive in SPEC-05, SPEC-08, SPEC-25)
+#   core    internal: workers and every store; no route to the internet
+#   scan    internal: scan worker, ClamAV, and the RabbitMQ and SeaweedFS it needs
+#   egress  outbound calls: ClamAV signature updates now; workers' model and email calls later
+
+name: lanyard
+
+x-healthcheck-defaults: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 6
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      core: {}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      start_period: 20s
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine
+    restart: unless-stopped
+    # One ACL user per service; the default user is disabled. No service may run admin or
+    # dangerous commands (FLUSHALL, CONFIG, KEYS and the like); only `admin` can, for health checks.
+    # List form, one token per item: Valkey reads an argument with spaces as one username, and
+    # Compose's string form would treat the `>` before each password as a shell redirect.
+    # The image's own entrypoint (tini, docker-entrypoint.sh) runs this command.
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --user
+      - default
+      - "off"
+      - --user
+      - admin
+      - "on"
+      - ">${VALKEY_ADMIN_PASSWORD}"
+      - "~*"
+      - "&*"
+      - "+@all"
+      - --user
+      - lanyard_api
+      - "on"
+      - ">${VALKEY_API_PASSWORD}"
+      - "~*"
+      - "&*"
+      - "+@all"
+      - "-@admin"
+      - "-@dangerous"
+      - --user
+      - lanyard_workflow
+      - "on"
+      - ">${VALKEY_WORKFLOW_PASSWORD}"
+      - "~*"
+      - "&*"
+      - "+@all"
+      - "-@admin"
+      - "-@dangerous"
+      - --user
+      - lanyard_ingestion
+      - "on"
+      - ">${VALKEY_INGESTION_PASSWORD}"
+      - "~*"
+      - "&*"
+      - "+@all"
+      - "-@admin"
+      - "-@dangerous"
+    environment:
+      VALKEY_ADMIN_PASSWORD: ${VALKEY_ADMIN_PASSWORD}
+    volumes:
+      - valkey-data:/data
+    networks:
+      core: {}
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD-SHELL",
+          'REDISCLI_AUTH="$${VALKEY_ADMIN_PASSWORD}" valkey-cli --user admin ping | grep -q PONG',
+        ]
+      start_period: 10s
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    restart: unless-stopped
+    environment:
+      # Write key: ingestion worker only. Read-only key: workflow worker (architecture section 12).
+      QDRANT__SERVICE__API_KEY: ${QDRANT_WRITE_KEY}
+      QDRANT__SERVICE__READ_ONLY_API_KEY: ${QDRANT_READ_KEY}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      core: {}
+    healthcheck:
+      <<: *healthcheck
+      # The image has bash but no curl; /readyz needs no API key.
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '",
+        ]
+      start_period: 20s
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    restart: unless-stopped
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      core: {}
+      scan: {}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      start_period: 40s
+
+  # Loads deploy/rabbitmq/definitions.json and creates one user per service, then exits.
+  # In the `init` profile so `up --wait` ignores it; `make up` runs it after the stack is healthy.
+  rabbitmq-init:
+    image: curlimages/curl:8.23.0
+    profiles: ["init"]
+    entrypoint: ["/bin/sh", "/definitions/init.sh"]
+    environment:
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_RELAY_PASSWORD: ${RABBITMQ_RELAY_PASSWORD}
+      RABBITMQ_SCAN_PASSWORD: ${RABBITMQ_SCAN_PASSWORD}
+      RABBITMQ_WORKFLOW_PASSWORD: ${RABBITMQ_WORKFLOW_PASSWORD}
+      RABBITMQ_INGESTION_PASSWORD: ${RABBITMQ_INGESTION_PASSWORD}
+    volumes:
+      - ../rabbitmq:/definitions:ro
+    networks:
+      core: {}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: "no"
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.55
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/seaweedfs/start.sh"]
+    environment:
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_ADMIN_ACCESS_KEY: ${S3_ADMIN_ACCESS_KEY}
+      S3_ADMIN_SECRET_KEY: ${S3_ADMIN_SECRET_KEY}
+      S3_API_ACCESS_KEY: ${S3_API_ACCESS_KEY}
+      S3_API_SECRET_KEY: ${S3_API_SECRET_KEY}
+      S3_SCAN_ACCESS_KEY: ${S3_SCAN_ACCESS_KEY}
+      S3_SCAN_SECRET_KEY: ${S3_SCAN_SECRET_KEY}
+      S3_WORKFLOW_ACCESS_KEY: ${S3_WORKFLOW_ACCESS_KEY}
+      S3_WORKFLOW_SECRET_KEY: ${S3_WORKFLOW_SECRET_KEY}
+      S3_INGESTION_ACCESS_KEY: ${S3_INGESTION_ACCESS_KEY}
+      S3_INGESTION_SECRET_KEY: ${S3_INGESTION_SECRET_KEY}
+    volumes:
+      - ./seaweedfs/start.sh:/seaweedfs/start.sh:ro
+      - seaweedfs-data:/data
+    networks:
+      core: {}
+      scan: {}
+    healthcheck:
+      <<: *healthcheck
+      # An unsigned request to the S3 port answers 403 once the gateway is up.
+      test:
+        [
+          "CMD-SHELL",
+          'wget -q -O /dev/null http://127.0.0.1:9333/cluster/status && [ "$$(curl -s -o /dev/null -w ''%{http_code}'' http://127.0.0.1:8333/)" != 000 ]',
+        ]
+      start_period: 20s
+
+  # Creates the quarantine and clean buckets, then exits. `init` profile, like rabbitmq-init.
+  create-buckets:
+    image: curlimages/curl:8.23.0
+    profiles: ["init"]
+    entrypoint: ["/bin/sh", "/seaweedfs/create-buckets.sh"]
+    environment:
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_ADMIN_ACCESS_KEY: ${S3_ADMIN_ACCESS_KEY}
+      S3_ADMIN_SECRET_KEY: ${S3_ADMIN_SECRET_KEY}
+    volumes:
+      - ./seaweedfs/create-buckets.sh:/seaweedfs/create-buckets.sh:ro
+    networks:
+      core: {}
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    restart: "no"
+
+  clamav:
+    # The Debian image is the ClamAV project's multi-arch build (the Alpine one is amd64-only).
+    # It runs clamd and freshclam; freshclam needs egress for signature updates.
+    image: clamav/clamav-debian:1.5.5
+    restart: unless-stopped
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+    networks:
+      scan: {}
+      egress: {}
+    healthcheck:
+      # Loading signatures needs several GB of memory, and the first download takes minutes.
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15m
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_MAX_MESSAGES: "5000"
+    networks:
+      core: {}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/mailpit", "readyz"]
+      start_period: 10s
+
+networks:
+  edge: {}
+  core:
+    internal: true
+  scan:
+    internal: true
+  egress: {}
+
+volumes:
+  postgres-data:
+  valkey-data:
+  qdrant-data:
+  rabbitmq-data:
+  seaweedfs-data:
+  clamav-signatures:

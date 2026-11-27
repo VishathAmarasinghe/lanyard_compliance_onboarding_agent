@@ -1,0 +1,49 @@
+# Local development only: publishes store ports on 127.0.0.1 so tests, migrations and tools on
+# the host can reach them. Never used on the VM (SPEC-25).
+#
+# Containers on an internal network cannot publish ports, so each service here also joins
+# `devhost`. That relaxes isolation on a laptop only; the production files keep `core` and `scan`
+# internal with no published ports. ClamAV stays unpublished: reach it from the scan network.
+
+services:
+  postgres:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+
+  valkey:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${VALKEY_HOST_PORT:-6379}:6379"
+
+  qdrant:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${QDRANT_HTTP_HOST_PORT:-6333}:6333"
+      - "127.0.0.1:${QDRANT_GRPC_HOST_PORT:-6334}:6334"
+
+  rabbitmq:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_HOST_PORT:-15672}:15672"
+
+  seaweedfs:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT:-8333}:8333"
+
+  mailpit:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
+
+networks:
+  devhost: {}
