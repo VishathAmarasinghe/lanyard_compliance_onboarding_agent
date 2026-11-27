@@ -1,0 +1,54 @@
+"""The `ingest.requested` handler (SPEC-12): policy files that passed their scan get indexed.
+
+The scan worker publishes `ingest.requested` once a policy upload settles, with only the files
+that passed (REVIEW C12). The handler reads each clean copy and runs one ingestion job for the
+message's scope. The consumer's inbox makes a redelivered message a no-op once handled; a job
+that failed midway is safe to run again, because it builds a fresh collection version and moves
+the alias only when that version is complete.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from lanyard_contracts.events import IngestRequestedEnvelope
+from py_common.log import log_context
+from py_common.messaging.consumer import MessageContext
+from py_common.messaging.errors import PermanentError
+from py_common.storage import ObjectStore
+
+from lanyard_ingestion.pipeline import PolicyIngestor, PolicySource
+
+log = logging.getLogger(__name__)
+
+
+class IngestWorker:
+    def __init__(self, ingestor: PolicyIngestor, store: ObjectStore) -> None:
+        self._ingestor = ingestor
+        self._store = store
+
+    async def handle(self, context: MessageContext) -> None:
+        envelope = context.envelope
+        if not isinstance(envelope, IngestRequestedEnvelope):
+            raise PermanentError(f"the ingestion worker cannot handle {envelope.type.value}")
+        request = envelope.payload
+        with log_context(upload_id=str(request.upload_id), scope=request.client_id):
+            sources = []
+            for verdict in request.files:
+                data = await self._store.get(self._store.buckets.clean, verdict.clean_key)
+                sources.append(
+                    PolicySource(
+                        filename=verdict.filename,
+                        data=data,
+                        mime=verdict.true_type,
+                        upload_id=request.upload_id,
+                        file_id=verdict.file_id,
+                        clean_key=verdict.clean_key,
+                    )
+                )
+            result = await self._ingestor.ingest(envelope.tenant_id, request.client_id, sources)
+            if result.collection is None:
+                log.warning(
+                    "no policy file of the upload could be ingested",
+                    extra={"failed": [f.reason for f in result.failed]},
+                )

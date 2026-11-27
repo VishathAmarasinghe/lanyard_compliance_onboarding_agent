@@ -1,0 +1,139 @@
+"""The ingestion worker: `python -m lanyard_ingestion [serve|demo|entities]`.
+
+- `serve` (the default, the container's command) consumes `ingest.requested`.
+- `demo` indexes `data/policies/` and the entity lists (`make ingest-demo`).
+- `entities` rebuilds `entities__clients` and `entities__institutions`.
+
+It is the only process holding the Qdrant write key (architecture section 12, isolation layer 3)
+and runs on `core` (stores) and `egress` (OpenAI). Its model calls are not urgent, so they never
+spend the urgent lane's reserved share of the shared rate limit (the bulk lane).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import logging
+import signal
+import sys
+import time
+from pathlib import Path
+
+from py_common.llm.errors import EmbeddingModelMismatch
+from py_common.log import configure_logging
+from py_common.messaging.connection import connect
+from py_common.messaging.consumer import Consumer
+from py_common.settings import ServiceSettings, rabbitmq_url
+from py_common.storage import ObjectStore
+from py_common.telemetry import init_telemetry
+
+from lanyard_ingestion.demo import default_policies_dir, ingest_demo
+from lanyard_ingestion.runtime import open_runtime
+from lanyard_ingestion.worker import IngestWorker
+
+log = logging.getLogger("lanyard_ingestion")
+
+QUEUE = "ingest.requested"
+HEARTBEAT_FILE = Path("/tmp/lanyard-ingestion-heartbeat")  # noqa: S108 - tmpfs in the container
+EXIT_MISMATCH = 3
+
+
+async def _heartbeat(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        HEARTBEAT_FILE.touch()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=10)
+
+
+async def serve() -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    async with open_runtime() as runtime:
+        beat = asyncio.create_task(_heartbeat(stop))
+        connection = None
+        while connection is None and not stop.is_set():
+            try:
+                connection = await connect(rabbitmq_url("ingestion"), name="ingestion-worker")
+            except Exception as error:
+                log.warning("broker not reachable yet: %s", error)
+                await asyncio.sleep(5)
+        if connection is None:
+            beat.cancel()
+            return
+        try:
+            channel = await connection.channel()
+            worker = IngestWorker(runtime.ingestor, ObjectStore.from_settings("INGESTION"))
+            consumer = Consumer(
+                name="ingestion.ingest_requested",
+                queue=QUEUE,
+                handler=worker.handle,
+                db=runtime.db,
+                channel=channel,
+            )
+            await consumer.start(prefetch=runtime.settings.prefetch)
+            log.info("ingestion worker started", extra={"queue": QUEUE})
+            await stop.wait()
+            await consumer.stop()
+        finally:
+            await connection.close()
+            beat.cancel()
+            log.info("ingestion worker stopped")
+
+
+async def demo(tenant_id: str, root: Path, scopes: list[str] | None) -> None:
+    async with open_runtime() as runtime:
+        await ingest_demo(runtime, tenant_id, root, scopes=scopes)
+
+
+async def entities(tenant_id: str) -> None:
+    async with open_runtime() as runtime:
+        for build in await runtime.entities.build_all(tenant_id):
+            print(f"{build.alias}: {build.collection} ({build.points} entities)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="lanyard-ingestion")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("serve", help="consume ingest.requested (default)")
+    demo_parser = sub.add_parser("demo", help="index data/policies and the entity lists")
+    demo_parser.add_argument("--dir", type=Path, default=None, help="policies folder")
+    demo_parser.add_argument("--scope", action="append", help="only this scope (repeatable)")
+    sub.add_parser("entities", help="rebuild the entity collections")
+    args = parser.parse_args(argv)
+
+    service = ServiceSettings(service_name="ingestion-worker")
+    configure_logging(service.service_name, service.log_level)
+    init_telemetry(service.service_name)
+    tenant = service.tenant_ids()[0]
+    try:
+        if args.command == "demo":
+            asyncio.run(demo(tenant, args.dir or default_policies_dir(), args.scope))
+        elif args.command == "entities":
+            asyncio.run(entities(tenant))
+        else:
+            asyncio.run(serve())
+    except EmbeddingModelMismatch as error:
+        log.critical("refusing to start: %s", error)
+        print(f"lanyard-ingestion: refusing to start: {error}", file=sys.stderr)
+        return EXIT_MISMATCH
+    return 0
+
+
+def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
+    """For the container health check: the process is alive and its loop is running."""
+    try:
+        return time.time() - HEARTBEAT_FILE.stat().st_mtime < max_age_s
+    except FileNotFoundError:
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+def cli() -> None:
+    """The `lanyard-ingestion` command."""
+    sys.exit(main())

@@ -1,7 +1,8 @@
 # Lanyard application services.
 # Each spec that creates a process adds its service here, with its Dockerfile
 # (docs/specs/RULES.md rule 11): the API (SPEC-05), outbox relay (SPEC-04), scan worker (SPEC-07),
-# web app (SPEC-08), workflow lanes (SPEC-09), action runner (SPEC-15) and the rest.
+# web app (SPEC-08), workflow lanes (SPEC-09), ingestion worker (SPEC-12), action runner (SPEC-15)
+# and the rest.
 # Networks and volumes come from infra.yml, which `make up` loads first.
 
 services:
@@ -238,6 +239,69 @@ services:
       WORKFLOW_ROLE: lane
       WORKFLOW_LANE: bulk
       LANYARD_SERVICE_NAME: workflow-bulk
+
+  # The ingestion worker (SPEC-12): policy files that passed their scan become versioned Qdrant
+  # collections. The only holder of the Qdrant write key (architecture section 12). On `core` for
+  # its stores and `egress` for OpenAI (embeddings, chunk headers) and the Anthropic fallback.
+  ingestion-worker:
+    build:
+      context: ../..
+      dockerfile: services/ingestion/Dockerfile
+    image: lanyard/ingestion-worker:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: ingestion-worker
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_INGESTION_USER: ${POSTGRES_INGESTION_USER}
+      POSTGRES_INGESTION_PASSWORD: ${POSTGRES_INGESTION_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_INGESTION_PASSWORD: ${RABBITMQ_INGESTION_PASSWORD}
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_INGESTION_PASSWORD: ${VALKEY_INGESTION_PASSWORD}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_INGESTION_ACCESS_KEY: ${S3_INGESTION_ACCESS_KEY}
+      S3_INGESTION_SECRET_KEY: ${S3_INGESTION_SECRET_KEY}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_WRITE_KEY: ${QDRANT_WRITE_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      INGESTION_MAX_CHUNK_TOKENS: ${INGESTION_MAX_CHUNK_TOKENS:-450}
+      INGESTION_HEADER_CONCURRENCY: ${INGESTION_HEADER_CONCURRENCY:-4}
+      INGESTION_MAX_DOCUMENT_TOKENS: ${INGESTION_MAX_DOCUMENT_TOKENS:-60000}
+      INGESTION_RETIRED_VERSIONS_KEPT: ${INGESTION_RETIRED_VERSIONS_KEPT:-2}
+      INGESTION_PREFETCH: ${INGESTION_PREFETCH:-1}
+    networks:
+      core: {}
+      egress: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
 
   # The web app (SPEC-08): login, the role-aware shell and the live inbox. On `edge` only: it
   # reaches the API and nothing else, and holds no secrets beyond forwarding the session cookie.

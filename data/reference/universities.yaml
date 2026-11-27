@@ -1,0 +1,78 @@
+# Recognised universities and the other names they go by (scope A5, SPEC-12 R12-2).
+# Schema: lanyard_contracts.knowledge.UniversityList. `check_university` (SPEC-14) matches a name
+# on a degree certificate by exact name or alternative name; `entities__institutions` (SPEC-12)
+# is built from this file for `resolve_institution`. Real public institutions are listed by
+# name only; the unrecognised entries are fictional. SPECIMEN – SYNTHETIC reference data.
+
+universities:
+  - id: university-of-moratuwa
+    name: University of Moratuwa
+    alternative_names: [UoM, Moratuwa University, University of Moratuwa Sri Lanka]
+    country: LK
+    recognised: true
+  - id: university-of-colombo
+    name: University of Colombo
+    alternative_names: [UoC, Colombo University]
+    country: LK
+    recognised: true
+  - id: university-of-peradeniya
+    name: University of Peradeniya
+    alternative_names: [UoP, Peradeniya University]
+    country: LK
+    recognised: true
+  - id: university-of-sri-jayewardenepura
+    name: University of Sri Jayewardenepura
+    alternative_names: [USJ, USJP, Sri Jayewardenepura University]
+    country: LK
+    recognised: true
+  - id: university-of-kelaniya
+    name: University of Kelaniya
+    alternative_names: [UoK, Kelaniya University]
+    country: LK
+    recognised: true
+  - id: university-of-ruhuna
+    name: University of Ruhuna
+    alternative_names: [Ruhuna University]
+    country: LK
+    recognised: true
+  - id: university-of-jaffna
+    name: University of Jaffna
+    alternative_names: [Jaffna University]
+    country: LK
+    recognised: true
+  - id: open-university-of-sri-lanka
+    name: The Open University of Sri Lanka
+    alternative_names: [Open University of Sri Lanka, OUSL]
+    country: LK
+    recognised: true
+  - id: sliit
+    name: Sri Lanka Institute of Information Technology
+    alternative_names: [SLIIT]
+    country: LK
+    recognised: true
+  - id: university-of-london
+    name: University of London
+    alternative_names: [UoL, London University]
+    country: GB
+    recognised: true
+  - id: university-of-manchester
+    name: The University of Manchester
+    alternative_names: [University of Manchester, Manchester University, UoM Manchester]
+    country: GB
+    recognised: true
+  - id: university-of-edinburgh
+    name: The University of Edinburgh
+    alternative_names: [University of Edinburgh, Edinburgh University]
+    country: GB
+    recognised: true
+  # Fictional institutions that are not recognised (degree-mill style names for the evaluation).
+  - id: colombo-global-online-academy
+    name: Colombo Global Online Academy
+    alternative_names: [CGOA]
+    country: LK
+    recognised: false
+  - id: specimen-metropolitan-institute
+    name: Specimen Metropolitan Institute of Business
+    alternative_names: [SMIB]
+    country: GB
+    recognised: false
