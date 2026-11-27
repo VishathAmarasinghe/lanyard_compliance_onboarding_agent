@@ -1,0 +1,42 @@
+# The ingestion worker (SPEC-12): policy documents become versioned, per-client Qdrant collections
+# with dense and BM25 vectors and contextual chunk headers. It is the only holder of the Qdrant
+# write key (architecture section 12, isolation layer 3).
+
+[project]
+name = "lanyard-ingestion"
+version = "0.1.0"
+description = "Lanyard ingestion worker: Docling parsing, section chunks, contextual headers, hybrid Qdrant indexing"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "docling>=2.154.0,<3",
+    "fastembed>=0.9.1,<0.10",
+    "langchain>=1.5.2,<2",
+    "langchain-core>=1.8.5,<2",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "pyyaml>=6.0.2,<7",
+    "qdrant-client>=1.20.0,<1.21",
+    "sqlalchemy[asyncio]>=2.1.8,<2.2",
+    # Docling's layout model runs on PyTorch; pinned here so Linux takes the CPU-only wheels.
+    "torch>=2.15.0,<2.16",
+    "torchvision>=0.29.2,<0.30",
+]
+
+[project.scripts]
+lanyard-ingestion = "lanyard_ingestion.__main__:cli"
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[tool.uv.build-backend]
+module-name = "lanyard_ingestion"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

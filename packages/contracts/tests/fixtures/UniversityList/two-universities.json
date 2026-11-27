@@ -1,0 +1,18 @@
+{
+  "universities": [
+    {
+      "id": "university-of-moratuwa",
+      "name": "University of Moratuwa",
+      "alternative_names": ["UoM", "Moratuwa University"],
+      "country": "LK",
+      "recognised": true
+    },
+    {
+      "id": "specimen-online-institute",
+      "name": "Specimen Online Institute",
+      "alternative_names": [],
+      "country": "GB",
+      "recognised": false
+    }
+  ]
+}

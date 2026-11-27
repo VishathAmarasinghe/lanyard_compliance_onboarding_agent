@@ -541,6 +541,25 @@ export interface EmergencyContactData {
   phone: StrField;
 }
 
+/** Which entity list an entity point belongs to. */
+export type EntityKind = "client" | "institution";
+
+/** A client or an institution, with every name it goes by (`resolve_client`, SPEC-13). */
+export interface EntityPayload {
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  kind: EntityKind;
+  entity_id: string;
+  canonical_name: string;
+  /** Canonical name, alternative names and abbreviations. */
+  names: Array<string>;
+  country?: Country | null;
+  /** Institutions: on the recognised list (SPEC-14). */
+  recognised?: boolean | null;
+  /** What was embedded: every name, for dense and BM25. */
+  text: string;
+}
+
 /** Any message on the wire, parsed into its envelope class by `type`. */
 export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope;
 
@@ -762,6 +781,9 @@ export interface KnowledgeDocument {
   status: IngestionStatus;
   uploaded_at: string;
 }
+
+/** What kind of source a policy chunk comes from (architecture section 12). */
+export type KnowledgeDocumentKind = "onboarding_policy" | "agency_standard" | "country_rules" | "contract_annex" | "accepted_documents";
 
 /** `GET /admin/knowledge`. */
 export interface KnowledgeDocumentList {
@@ -1003,6 +1025,37 @@ export interface PoliceClearanceData {
   certificate_number: StrField;
   issue_date: DateField;
   result: ClearanceResultField;
+}
+
+/** One section chunk of one policy document version, as stored on its Qdrant point. */
+export interface PolicyChunkPayload {
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  /** The client the chunk belongs to, or 'shared'. */
+  client: string;
+  /** The `knowledge_documents` row of this version. */
+  document_id: string;
+  /** Stable ID of a document across its versions: '<scope>/<name>'. */
+  document_key: string;
+  /** Document title. */
+  document: string;
+  version: string;
+  document_type: KnowledgeDocumentKind;
+  /** Headings from the top of the document to the chunk. */
+  section_path?: Array<string>;
+  clause?: string | null;
+  page?: number | null;
+  effective_date: string;
+  /** The next version's effective date: this text no longer applies from then. */
+  valid_until?: string | null;
+  country: Array<string>;
+  contract_type: Array<string>;
+  active: boolean;
+  chunk_index: number;
+  /** One or two sentences placing the chunk in its document (contextual header). */
+  header: string;
+  /** The chunk exactly as in the document, for citations. */
+  text: string;
 }
 
 /** A policy document of the client, ingested for retrieval (SPEC-12). */
@@ -1623,6 +1676,28 @@ export interface ToolListResponse {
 
 /** What a tool can do (architecture section 9). */
 export type ToolRisk = "read" | "code_check" | "draft" | "signal" | "terminal" | "write";
+
+/**
+ * A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).
+ *
+ * `check_university` (SPEC-14) matches a name on a degree by exact name or alternative name;
+ * `entities__institutions` is built from the same file for `resolve_institution`.
+ */
+export interface University {
+  id: string;
+  /** Canonical name, as the university writes it. */
+  name: string;
+  /** Other names and abbreviations, for example 'UoM'. */
+  alternative_names?: Array<string>;
+  country: Country;
+  /** On the agency's recognised-institution list. */
+  recognised: boolean;
+}
+
+/** The whole reference file. */
+export interface UniversityList {
+  universities: Array<University>;
+}
 
 /** A document Lanyard could not classify; a coordinator names it (PRD edge cases). */
 export interface UnknownDocumentData {

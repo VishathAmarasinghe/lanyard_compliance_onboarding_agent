@@ -18,6 +18,7 @@ from lanyard_contracts import (
     envelope,
     events,
     intake,
+    knowledge,
     proposal,
     review,
     settings,
@@ -31,6 +32,7 @@ CONTRACT_MODULES: tuple[ModuleType, ...] = (
     documents,
     case,
     proposal,
+    knowledge,
     settings,
     api,
 )

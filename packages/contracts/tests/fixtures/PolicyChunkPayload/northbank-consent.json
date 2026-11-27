@@ -1,0 +1,20 @@
+{
+  "tenant_id": "talentbridge",
+  "client": "northbank",
+  "document_id": "0b3f7f0e-58c4-5d0c-9c7e-3c1f2a9d4e11",
+  "document_key": "northbank/onboarding-policy",
+  "document": "Northbank Financial onboarding policy",
+  "version": "1.0",
+  "document_type": "onboarding_policy",
+  "section_path": ["2. Additional checks", "2.1 Background-check consent"],
+  "clause": "2.1",
+  "page": 1,
+  "effective_date": "2026-01-01",
+  "valid_until": null,
+  "country": ["GB"],
+  "contract_type": ["any"],
+  "active": true,
+  "chunk_index": 3,
+  "header": "Section 2.1 of Northbank's onboarding policy: the signed background-check consent every placement needs before screening.",
+  "text": "2.1 Background-check consent\n\nEvery candidate signs the Northbank background-check consent form before any screening starts."
+}

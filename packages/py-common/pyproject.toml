@@ -1,5 +1,6 @@
 # Shared Python platform for every worker: settings, logging with masking, tenant-scoped database
-# sessions, object storage, RabbitMQ publishing and consuming, and the transactional outbox.
+# sessions, object storage, RabbitMQ publishing and consuming, the transactional outbox, the model
+# layer and Qdrant access with the embedding-stamp check.
 
 [project]
 name = "lanyard-py-common"
@@ -23,6 +24,7 @@ dependencies = [
     "langchain-anthropic>=1.7.13,<2",
     "valkey>=6.2.0,<7",
     "pyyaml>=6.0.2,<7",
+    "qdrant-client>=1.20.0,<1.21",
 ]
 
 [project.scripts]

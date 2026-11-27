@@ -202,6 +202,9 @@ services:
       WORKFLOW_CLIENT_CAP_URGENT: ${WORKFLOW_CLIENT_CAP_URGENT:-4}
       WORKFLOW_CLIENT_CAP_NORMAL: ${WORKFLOW_CLIENT_CAP_NORMAL:-2}
       WORKFLOW_CLIENT_CAP_BULK: ${WORKFLOW_CLIENT_CAP_BULK:-2}
+      # Read-only Qdrant key: the startup embedding-stamp check (SPEC-12 R12-3), then retrieval.
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_READ_KEY: ${QDRANT_READ_KEY}
     networks:
       core: {}
     depends_on:

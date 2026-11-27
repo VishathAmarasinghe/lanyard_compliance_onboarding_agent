@@ -12,6 +12,7 @@ dependencies = [
     "lanyard-checks",
     "lanyard-contracts",
     "lanyard-db",
+    "lanyard-ingestion",
     "lanyard-py-common",
     "lanyard-read-document",
     "lanyard-scan",
@@ -27,6 +28,7 @@ members = [
     "packages/contracts",
     "packages/db",
     "packages/py-common",
+    "services/ingestion",
     "services/scan",
     "services/workflow",
     "tools/checks",
@@ -37,10 +39,19 @@ members = [
 lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
+lanyard-ingestion = { workspace = true }
 lanyard-py-common = { workspace = true }
 lanyard-read-document = { workspace = true }
 lanyard-scan = { workspace = true }
 lanyard-workflow = { workspace = true }
+
+# PyTorch's CPU-only wheels, used by services/ingestion on Linux (Docling needs PyTorch; the
+# image must not carry several GB of CUDA libraries it never uses). Explicit: only packages that
+# name it in their sources come from it.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [
@@ -75,6 +86,12 @@ warn_unreachable = true
 [[tool.mypy.overrides]]
 module = ["oletools.*"]
 ignore_missing_imports = true
+
+# Docling's document classes are imported by the module that defines them, but the package marks
+# no explicit re-exports; treat its imports as exported.
+[[tool.mypy.overrides]]
+module = ["docling_core.*", "docling.*"]
+implicit_reexport = true
 
 [[tool.mypy.overrides]]
 module = [

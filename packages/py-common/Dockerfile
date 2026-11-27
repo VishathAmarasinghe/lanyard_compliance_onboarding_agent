@@ -14,6 +14,7 @@ COPY pyproject.toml uv.lock ./
 COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
 COPY packages/db/pyproject.toml packages/db/pyproject.toml
 COPY packages/py-common/pyproject.toml packages/py-common/pyproject.toml
+COPY services/ingestion/pyproject.toml services/ingestion/pyproject.toml
 COPY services/scan/pyproject.toml services/scan/pyproject.toml
 COPY services/workflow/pyproject.toml services/workflow/pyproject.toml
 COPY tools/checks/pyproject.toml tools/checks/pyproject.toml

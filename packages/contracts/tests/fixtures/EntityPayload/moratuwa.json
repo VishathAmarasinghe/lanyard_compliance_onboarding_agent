@@ -1,0 +1,10 @@
+{
+  "tenant_id": "talentbridge",
+  "kind": "institution",
+  "entity_id": "university-of-moratuwa",
+  "canonical_name": "University of Moratuwa",
+  "names": ["University of Moratuwa", "UoM", "Moratuwa University"],
+  "country": "LK",
+  "recognised": true,
+  "text": "University of Moratuwa; UoM; Moratuwa University"
+}

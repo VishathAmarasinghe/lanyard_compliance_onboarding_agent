@@ -115,6 +115,9 @@ export const EmailPreviewSchema = z.strictObject({
 /** Why an email is sent; picks the template and the approval rule. */
 export const EmailPurposeSchema = z.enum(["candidate_request", "reminder", "resend_request", "welcome", "signoff_request", "client_handoff"]) satisfies z.ZodType<T.EmailPurpose>;
 
+/** Which entity list an entity point belongs to. */
+export const EntityKindSchema = z.enum(["client", "institution"]) satisfies z.ZodType<T.EntityKind>;
+
 /** What the evidence points at: a file, or the body of the email (REVIEW G05). */
 export const EvidenceSourceSchema = z.enum(["file", "email_body"]) satisfies z.ZodType<T.EvidenceSource>;
 
@@ -165,6 +168,9 @@ export const IntakeFileStatusSchema = z.enum(["queued_for_scan", "rejected_at_in
 
 /** Status of one required item. */
 export const ItemStateSchema = z.enum(["satisfied", "missing", "not_accepted", "uncertain"]) satisfies z.ZodType<T.ItemState>;
+
+/** What kind of source a policy chunk comes from (architecture section 12). */
+export const KnowledgeDocumentKindSchema = z.enum(["onboarding_policy", "agency_standard", "country_rules", "contract_annex", "accepted_documents"]) satisfies z.ZodType<T.KnowledgeDocumentKind>;
 
 /** `PATCH /admin/knowledge/{id}`: activate or deactivate a version. */
 export const KnowledgePatchSchema = z.strictObject({
@@ -504,6 +510,18 @@ export const DocumentSummarySchema = z.strictObject({
   name_mismatch: z.boolean().default(false),
 }) satisfies z.ZodType<T.DocumentSummary>;
 
+/** A client or an institution, with every name it goes by (`resolve_client`, SPEC-13). */
+export const EntityPayloadSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  kind: EntityKindSchema,
+  entity_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  canonical_name: z.string().min(1).max(200),
+  names: z.array(z.string().min(1).max(200)).min(1),
+  country: CountrySchema.nullable().default(null),
+  recognised: z.boolean().nullable().default(null),
+  text: z.string().min(1).max(20000),
+}) satisfies z.ZodType<T.EntityPayload>;
+
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export const EvidenceSchema = z.strictObject({
   source: EvidenceSourceSchema.default("file"),
@@ -642,6 +660,28 @@ export const PlacementSummarySchema = z.strictObject({
   start_date: z.iso.date(),
   end_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.PlacementSummary>;
+
+/** One section chunk of one policy document version, as stored on its Qdrant point. */
+export const PolicyChunkPayloadSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  document_id: z.uuid(),
+  document_key: z.string().regex(/^[a-z][a-z0-9_-]{0,62}\/[a-z0-9][a-z0-9_-]{0,80}$/),
+  document: z.string().min(1).max(200),
+  version: z.string().min(1).max(200),
+  document_type: KnowledgeDocumentKindSchema,
+  section_path: z.array(z.string().min(1).max(200)).optional(),
+  clause: z.string().regex(/^[0-9]{1,3}(?:\.[0-9]{1,3}){0,5}$/).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  effective_date: z.iso.date(),
+  valid_until: z.iso.date().nullable().default(null),
+  country: z.array(z.string().regex(/^(?:LK|GB|any)$/)).min(1),
+  contract_type: z.array(z.string().regex(/^(?:contractor|fixed_term|permanent|any)$/)).min(1),
+  active: z.boolean(),
+  chunk_index: z.number().int().gte(0),
+  header: z.string().max(1000),
+  text: z.string().min(1).max(20000),
+}) satisfies z.ZodType<T.PolicyChunkPayload>;
 
 /** An error response (`application/problem+json`, RFC 9457). */
 export const ProblemSchema = z.strictObject({
@@ -805,6 +845,20 @@ export const ToolInfoSchema = z.strictObject({
   timeout_s: z.number().gt(0),
   enabled_for: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
 }) satisfies z.ZodType<T.ToolInfo>;
+
+/**
+ * A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).
+ *
+ * `check_university` (SPEC-14) matches a name on a degree by exact name or alternative name;
+ * `entities__institutions` is built from the same file for `resolve_institution`.
+ */
+export const UniversitySchema = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  name: z.string().min(1).max(200),
+  alternative_names: z.array(z.string().min(1).max(200)).optional(),
+  country: CountrySchema,
+  recognised: z.boolean(),
+}) satisfies z.ZodType<T.University>;
 
 /** One file of an upload, before it is scanned. */
 export const UploadFileSchema = z.strictObject({
@@ -1110,6 +1164,11 @@ export const TimerFiredEnvelopeSchema = z.strictObject({
 export const ToolListResponseSchema = z.strictObject({
   items: z.array(ToolInfoSchema),
 }) satisfies z.ZodType<T.ToolListResponse>;
+
+/** The whole reference file. */
+export const UniversityListSchema = z.strictObject({
+  universities: z.array(UniversitySchema).min(1),
+}) satisfies z.ZodType<T.UniversityList>;
 
 /** `POST /intake/upload` (multipart): the upload and what happened to each file. */
 export const UploadResponseSchema = z.strictObject({

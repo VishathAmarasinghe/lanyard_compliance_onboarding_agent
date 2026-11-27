@@ -13,10 +13,12 @@ import contextlib
 import functools
 import logging
 import signal
+import sys
 import time
 from pathlib import Path
 
 from py_common.db import Database
+from py_common.llm import EmbeddingModelMismatch
 from py_common.log import configure_logging
 from py_common.messaging.connection import connect
 from py_common.messaging.consumer import BaseConsumer, Consumer
@@ -30,6 +32,7 @@ from lanyard_workflow.intake import handle_files_ready
 from lanyard_workflow.lanes import LaneConsumer, ValkeySemaphore
 from lanyard_workflow.runner import CaseRunner, handle_case_message
 from lanyard_workflow.settings import ValkeySettings, WorkflowSettings
+from lanyard_workflow.vectors import check_embedding_stamps
 
 log = logging.getLogger("lanyard_workflow")
 
@@ -49,6 +52,8 @@ async def serve() -> None:
     service = ServiceSettings(service_name=name)
     configure_logging(service.service_name, service.log_level)
     init_telemetry(service.service_name)
+    # Before taking any work: queries must be embedded in the collections' vector space (R12-3).
+    await check_embedding_stamps()
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -110,8 +115,16 @@ async def serve() -> None:
     log.info("workflow stopped")
 
 
+EXIT_MISMATCH = 3
+
+
 def main() -> None:
-    asyncio.run(serve())
+    try:
+        asyncio.run(serve())
+    except EmbeddingModelMismatch as error:
+        log.critical("refusing to start: %s", error)
+        print(f"lanyard-workflow: refusing to start: {error}", file=sys.stderr)
+        sys.exit(EXIT_MISMATCH)
 
 
 def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
