@@ -1,0 +1,252 @@
+"""The consumer base every worker uses (architecture section 17, review addition R04-2).
+
+For each delivery:
+
+1. Parse the envelope. A body that is not a valid envelope is poison: dead-lettered at once.
+2. Open a transaction for the envelope's tenant and record the message ID in `inbox`. If it is
+   already there, the message was handled before: acknowledge it and do nothing else.
+3. Run the handler in the same transaction, then commit, then acknowledge. A message is never
+   acknowledged before its effects are committed.
+4. On failure, roll back. A permanent failure (validation, constraint violation,
+   `PermanentError`) goes straight to `<queue>.dlq`; any other failure goes to
+   `<queue>.retry.<n>`, whose TTL sends it back after a growing delay. After the last retry it
+   goes to the dead-letter queue. Dead-lettered messages carry the reason in headers.
+
+A handler raises `StaleMessage` to drop an out-of-date event (for example one whose
+`expected_case_version` has passed): it is recorded as handled and changes nothing else.
+"""
+
+from __future__ import annotations
+
+import enum
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from aio_pika import DeliveryMode, Message
+from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue, HeadersType
+from lanyard_contracts.events import AnyEnvelope, parse_envelope
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from py_common.db import Database
+from py_common.log import log_context
+from py_common.masking import mask
+from py_common.messaging.errors import StaleMessage, is_permanent
+from py_common.messaging.topology import (
+    ATTEMPT_HEADER,
+    FAILED_CONSUMER_HEADER,
+    FAILED_QUEUE_HEADER,
+    FAILURE_CLASS_HEADER,
+    FAILURE_REASON_HEADER,
+    RETRY_LIMIT,
+    dead_letter_queue,
+    retry_queue,
+)
+from py_common.telemetry import continue_trace
+
+log = logging.getLogger(__name__)
+
+_RECORD_INBOX = text(
+    "INSERT INTO inbox (tenant_id, consumer, message_id) VALUES (:tenant, :consumer, :message) "
+    "ON CONFLICT DO NOTHING RETURNING message_id"
+)
+
+
+class Outcome(enum.StrEnum):
+    """What happened to one delivery."""
+
+    HANDLED = "handled"
+    DUPLICATE = "duplicate"
+    STALE = "stale"
+    RETRIED = "retried"
+    DEAD_LETTERED = "dead_lettered"
+
+
+@dataclass(frozen=True)
+class MessageContext:
+    """What a handler gets: the envelope and the open, tenant-scoped transaction."""
+
+    envelope: AnyEnvelope
+    connection: AsyncConnection
+    attempt: int
+    queue: str
+
+    @property
+    def expected_case_version(self) -> int | None:
+        """The case version the sender expected; compare it to drop stale events (SPEC-09)."""
+        return self.envelope.expected_case_version
+
+
+Handler = Callable[[MessageContext], Awaitable[None]]
+
+
+def attempt_of(headers: object) -> int:
+    """How many times the message was retried already (0 on first delivery)."""
+    if isinstance(headers, dict):
+        value = headers.get(ATTEMPT_HEADER, 0)
+        if isinstance(value, int) and value >= 0:
+            return value
+    return 0
+
+
+def _reason(error: BaseException) -> str:
+    return mask(f"{type(error).__name__}: {error}")[:500]
+
+
+class Consumer:
+    """Consumes one queue with exactly-once effects through the inbox table."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        queue: str,
+        handler: Handler,
+        db: Database,
+        channel: AbstractChannel,
+        retry_limit: int = RETRY_LIMIT,
+    ) -> None:
+        self.name = name
+        self.queue_name = queue
+        self._handler = handler
+        self._db = db
+        self._channel = channel
+        self._retry_limit = retry_limit
+        self._queue: AbstractQueue | None = None
+        self._tag: str | None = None
+
+    async def start(self, *, prefetch: int = 1) -> None:
+        """Start consuming. The queue must exist; services never declare topology."""
+        await self._channel.set_qos(prefetch_count=prefetch)
+        self._queue = await self._channel.get_queue(self.queue_name, ensure=False)
+        self._tag = await self._queue.consume(self._on_message)
+
+    async def stop(self) -> None:
+        if self._queue is not None and self._tag is not None:
+            await self._queue.cancel(self._tag)
+            self._tag = None
+
+    async def _on_message(self, message: AbstractIncomingMessage) -> None:
+        try:
+            await self.process(message)
+        except Exception:
+            # Even the failure path failed (for example the broker went away mid-retry).
+            # Put the message back; the broker's delivery limit stops an endless loop.
+            log.exception("consumer could not settle a message; requeued", extra=self._where())
+            await message.nack(requeue=True)
+
+    async def process(self, message: AbstractIncomingMessage) -> Outcome:
+        """Handle one delivery and settle it (ack, retry or dead-letter)."""
+        attempt = attempt_of(message.headers)
+        try:
+            envelope = parse_envelope(message.body)
+        except ValidationError as error:
+            with log_context(message_id=message.message_id, **self._where()):
+                await self._dead_letter(message, error, attempt)
+            return Outcome.DEAD_LETTERED
+
+        with (
+            log_context(
+                message_id=str(envelope.message_id),
+                event_type=envelope.type.value,
+                tenant_id=envelope.tenant_id,
+                case_id=envelope.case_id,
+                attempt=attempt,
+                **self._where(),
+            ),
+            continue_trace(envelope.traceparent),
+        ):
+            try:
+                outcome = await self._handle(envelope, attempt)
+            except Exception as error:
+                return await self._fail(message, error, attempt)
+            await message.ack()
+            log.info("message %s", outcome.value)
+            return outcome
+
+    async def _handle(self, envelope: AnyEnvelope, attempt: int) -> Outcome:
+        async with self._db.transaction(envelope.tenant_id) as connection:
+            recorded = await connection.execute(
+                _RECORD_INBOX,
+                {
+                    "tenant": envelope.tenant_id,
+                    "consumer": self.name,
+                    "message": envelope.message_id,
+                },
+            )
+            if recorded.first() is None:
+                return Outcome.DUPLICATE
+            context = MessageContext(envelope, connection, attempt, self.queue_name)
+            # A savepoint, so a handler that writes and then finds the event stale leaves
+            # nothing behind except the inbox row.
+            try:
+                async with connection.begin_nested():
+                    await self._handler(context)
+            except StaleMessage as stale:
+                log.info("message dropped as stale: %s", stale)
+                return Outcome.STALE
+            return Outcome.HANDLED
+
+    async def _fail(
+        self, message: AbstractIncomingMessage, error: Exception, attempt: int
+    ) -> Outcome:
+        if is_permanent(error) or attempt >= self._retry_limit:
+            await self._dead_letter(message, error, attempt)
+            return Outcome.DEAD_LETTERED
+        next_attempt = attempt + 1
+        headers: HeadersType = dict(message.headers or {})
+        headers[ATTEMPT_HEADER] = next_attempt
+        headers[FAILURE_CLASS_HEADER] = type(error).__name__
+        await self._channel.default_exchange.publish(
+            self._copy(message, headers), routing_key=retry_queue(self.queue_name, next_attempt)
+        )
+        await message.ack()
+        log.warning(
+            "message failed; retry %d of %d",
+            next_attempt,
+            self._retry_limit,
+            exc_info=error,
+        )
+        return Outcome.RETRIED
+
+    async def _dead_letter(
+        self, message: AbstractIncomingMessage, error: Exception, attempt: int
+    ) -> None:
+        headers: HeadersType = dict(message.headers or {})
+        headers.update(
+            {
+                ATTEMPT_HEADER: attempt,
+                FAILURE_REASON_HEADER: _reason(error),
+                FAILURE_CLASS_HEADER: type(error).__name__,
+                FAILED_QUEUE_HEADER: self.queue_name,
+                FAILED_CONSUMER_HEADER: self.name,
+            }
+        )
+        try:
+            await self._channel.default_exchange.publish(
+                self._copy(message, headers), routing_key=dead_letter_queue(self.queue_name)
+            )
+        except Exception:
+            # Fall back to the broker's own dead-lettering (no reason headers, but not lost).
+            await message.reject(requeue=False)
+            raise
+        await message.ack()
+        log.error("message dead-lettered after %d retries", attempt, exc_info=error)
+
+    @staticmethod
+    def _copy(message: AbstractIncomingMessage, headers: HeadersType) -> Message:
+        return Message(
+            body=message.body,
+            headers=headers,
+            content_type=message.content_type,
+            delivery_mode=DeliveryMode.PERSISTENT,
+            message_id=message.message_id,
+            type=message.type,
+            timestamp=message.timestamp,
+            app_id=message.app_id,
+        )
+
+    def _where(self) -> dict[str, str]:
+        return {"consumer": self.name, "queue": self.queue_name}
