@@ -7,6 +7,9 @@ SHELL := /bin/bash
 
 UV   ?= uv
 PNPM ?= pnpm
+# Run with settings from .env, falling back to .env.example for any setting .env does not have
+# yet (a .env copied before a spec added new settings keeps working with the local dummies).
+UV_ENV = $(UV) run --env-file .env.example --env-file .env
 
 # Python source folders that hold at least one .py file; mypy is skipped while there are none
 # (mypy fails on a folder with no Python files in it).
@@ -57,6 +60,11 @@ test: ## Unit tests (pytest and Vitest through Turborepo)
 	  if [ $$rc -eq 5 ]; then echo "pytest: no tests yet"; elif [ $$rc -ne 0 ]; then exit $$rc; fi
 	$(PNPM) turbo run test
 
+.PHONY: test-integration
+test-integration: ## Integration tests against real services in containers (needs Docker)
+	@$(UV) run pytest -m integration; rc=$$?; \
+	  if [ $$rc -eq 5 ]; then echo "pytest: no integration tests yet"; elif [ $$rc -ne 0 ]; then exit $$rc; fi
+
 .PHONY: hooks
 hooks: ## Run every pre-commit hook on all files
 	pre-commit run --all-files
@@ -104,8 +112,8 @@ dev: ## Run the app services in watch mode against the local stack
 	$(call not_yet,SPEC-05)
 
 .PHONY: migrate
-migrate: ## Apply database migrations
-	$(call not_yet,SPEC-03)
+migrate: .env ## Apply database migrations and set the service role passwords
+	$(UV_ENV) python -m lanyard_db.migrate
 
 .PHONY: seed
 seed: ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twist adds the twist)

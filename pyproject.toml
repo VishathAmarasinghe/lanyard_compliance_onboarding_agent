@@ -10,6 +10,7 @@ requires-python = ">=3.12,<3.13"
 # Workspace members installed into the shared virtual environment by `uv sync`.
 dependencies = [
     "lanyard-contracts",
+    "lanyard-db",
 ]
 
 [tool.uv]
@@ -19,16 +20,20 @@ required-version = ">=0.10"
 [tool.uv.workspace]
 members = [
     "packages/contracts",
+    "packages/db",
 ]
 
 [tool.uv.sources]
 lanyard-contracts = { workspace = true }
+lanyard-db = { workspace = true }
 
 [dependency-groups]
 dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "testcontainers>=4.15.0,<5",
+    "types-pyyaml>=6.0.12.20261111",
 ]
 
 [tool.ruff]

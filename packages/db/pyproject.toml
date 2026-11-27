@@ -1,0 +1,25 @@
+# Lanyard database: Alembic migrations (Python owns every migration, architecture section 7)
+# and the idempotent demo seed. `make migrate` and `make seed` run it.
+
+[project]
+name = "lanyard-db"
+version = "0.1.0"
+description = "Lanyard's Postgres schema, row-level security, API read views and demo seed"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "alembic>=1.20.1,<2",
+    "argon2-cffi>=25.1.0,<26",
+    "cryptography>=50.0.2,<51",
+    "psycopg[binary]>=3.3.9,<4",
+    "pyyaml>=6.0.3,<7",
+    "sqlalchemy>=2.1.8,<2.2",
+]
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"
