@@ -1,0 +1,54 @@
+# Secrets and local settings. Only the examples and SOPS-encrypted files are committed.
+.env
+.env.*
+!.env.example
+!*.enc.env
+*.pem
+*.key
+*.p12
+*.agekey
+keys.txt
+credentials*.json
+service-account*.json
+token*.json
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Node and Next.js
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+blob-report/
+npm-debug.log*
+pnpm-debug.log*
+
+# Local data and generated output
+eval/reports/runs/
+*.local.xlsx
+.tmp/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
