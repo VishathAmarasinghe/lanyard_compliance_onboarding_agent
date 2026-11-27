@@ -1,0 +1,17 @@
+# Lanyard contracts: the one source of truth for every shape that crosses a boundary
+# (architecture section 16). TypeScript types and Zod schemas are generated from these models
+# with `make gen`; never edit the generated files by hand.
+
+[project]
+name = "lanyard-contracts"
+version = "0.1.0"
+description = "Pydantic models for Lanyard's messages, documents, cases, settings and API bodies"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "pydantic>=2.14.3,<3",
+]
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

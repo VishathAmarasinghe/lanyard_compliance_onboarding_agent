@@ -8,9 +8,10 @@ SHELL := /bin/bash
 UV   ?= uv
 PNPM ?= pnpm
 
-# Python sources that exist so far; mypy is skipped while there are none.
-PY_DIRS := $(wildcard packages/*/src services/*/src tools eval scripts)
-PY_FILES := $(shell find $(PY_DIRS) -name '*.py' -not -path '*/node_modules/*' 2>/dev/null | head -1)
+# Python source folders that hold at least one .py file; mypy is skipped while there are none
+# (mypy fails on a folder with no Python files in it).
+PY_DIRS := $(foreach d,$(wildcard packages/*/src services/*/src tools eval scripts),\
+	$(if $(shell find $(d) -name '*.py' -not -path '*/node_modules/*' -print -quit 2>/dev/null),$(d)))
 
 define not_yet
 	@echo "make $@: not available yet (added in $(1))." >&2; exit 1
@@ -43,7 +44,7 @@ lint: ## Ruff, ESLint and Prettier
 
 .PHONY: typecheck
 typecheck: ## mypy (strict) and TypeScript
-ifeq ($(strip $(PY_FILES)),)
+ifeq ($(strip $(PY_DIRS)),)
 	@echo "mypy: no Python sources yet, skipped"
 else
 	$(UV) run mypy $(PY_DIRS)
