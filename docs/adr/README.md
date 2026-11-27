@@ -39,3 +39,4 @@ ADR-001 to ADR-030 are the decisions in `docs/architecture.md` §27. Their one-l
 | 031 | Gmail API with Pub/Sub notifications for intake; Gmail API for sending | A parse-webhook email provider | Accepted | [0031](0031-gmail-for-email-intake-and-sending.md) |
 | 032 | OpenAI primary for every model role, Anthropic as the fallback | One provider; Anthropic primary | Accepted | [0032](0032-openai-primary-anthropic-fallback.md) |
 | 033 | Google Sheets for Lumio's spreadsheet, XLSX for tests | A local file only | Accepted | [0033](0033-google-sheets-for-lumio.md) |
+| 034 | PyMuPDF for candidate documents; a code classifier for text pages, the vision model for images | Docling and a model classifier for every page | Accepted | [0034](0034-pymupdf-reader-with-code-classifier.md) |

@@ -31,7 +31,7 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-09](phase-1-intake-and-scan/SPEC-09-workflow-skeleton.md) | Case workflow skeleton | 1 | 04, 07 | Python | Done |
 | **Gate B** | EICAR rejected; a clean PDF becomes a case in the inbox | | | | `v0.2.0` |
 | [SPEC-10](phase-2-intelligence/SPEC-10-model-layer.md) | Model layer | 2 | 04 | Python | Done |
-| [SPEC-11](phase-2-intelligence/SPEC-11-extraction.md) | Extraction | 2 | 01, 10 | Python | Not started |
+| [SPEC-11](phase-2-intelligence/SPEC-11-extraction.md) | Extraction | 2 | 01, 10 | Python | Done |
 | [SPEC-12](phase-2-intelligence/SPEC-12-knowledge-ingestion.md) | Knowledge ingestion | 2 | 07, 10 | Python | Not started |
 | [SPEC-13](phase-2-intelligence/SPEC-13-retrieval.md) | Retrieval | 2 | 12 | Python | Not started |
 | [SPEC-14](phase-2-intelligence/SPEC-14-agent-harness.md) | Agent harness and tools | 2 | 09, 11, 13 | Python | Not started |
