@@ -149,7 +149,7 @@ def test_migrations_downgrade_to_empty_and_upgrade_again(empty_database: Databas
 def test_each_revision_applies_on_its_own(empty_database: DatabaseSettings) -> None:
     engine = create_engine(empty_database.url())
     try:
-        for revision in ("0001", "0002", "0003", "0004", "0005"):
+        for revision in ("0001", "0002", "0003", "0004", "0005", "0006"):
             with engine.begin() as connection:
                 migrate_to(connection, revision)
                 assert current_revision(connection) == revision
