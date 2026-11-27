@@ -13,7 +13,23 @@ Lanyard is an onboarding compliance agent for staffing agencies. It reads the do
 | [Architecture](docs/architecture.md) | How Lanyard works and why |
 | [Specs](docs/specs/README.md) | The 28 build specs, gates and rules |
 
-Setup, the demo and evaluation results are added to this README in SPEC-27.
+## Running it locally
+
+Needs Docker, Python 3.12 with uv, and Node 22 with pnpm. `make help` lists every target.
+
+```sh
+make setup                 # Python and Node dependencies, git hooks
+make up                    # the whole stack: stores, ClamAV, API, scan worker, workflow, web
+make migrate && make seed  # schema, checkpoint tables and the demo records
+make send-email FILE=path/to/document.pdf FROM=priya.nair@example.test
+```
+
+The web app is at <http://localhost:3000> and the API's OpenAPI page at
+<http://localhost:4000/v1/docs>. `make check` runs lint, types and unit tests;
+`make test-integration`, `make test-stack` and `make test-e2e` run the tests that need Docker
+or the running stack.
+
+The full setup guide, the demo and evaluation results are added to this README in SPEC-27.
 
 All people, clients and documents in this repository are fictional and synthetic.
 

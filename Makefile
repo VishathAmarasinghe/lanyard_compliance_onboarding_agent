@@ -65,23 +65,37 @@ test-integration: ## Integration tests against real services in containers (need
 	@$(UV) run pytest -m integration; rc=$$?; \
 	  if [ $$rc -eq 5 ]; then echo "pytest: no integration tests yet"; elif [ $$rc -ne 0 ]; then exit $$rc; fi
 
+.PHONY: test-stack
+test-stack: .env ## API route tests against the local stack's Postgres, Valkey and SeaweedFS (after make up)
+	$(PNPM) --filter @lanyard/api test:integration
+
+.PHONY: test-e2e
+test-e2e: .env ## Playwright smoke test of the web app against the running stack (after make up)
+	cd apps/web && WEB_URL=$${WEB_URL:-http://127.0.0.1:3000} $(PNPM) exec playwright test
+
 .PHONY: hooks
 hooks: ## Run every pre-commit hook on all files
 	pre-commit run --all-files
 
 ##@ Local stack
 
-COMPOSE := docker compose --env-file .env \
+# .env.example first, then .env on top: a .env made before a spec added settings still works.
+COMPOSE := docker compose --env-file .env.example --env-file .env \
 	-f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml
 
 .env:
 	@cp .env.example .env && echo "Created .env from .env.example (local dummy values)."
 
 .PHONY: up
+# The stores first, then the one-shot jobs that load queues and buckets, then the app services,
+# which need both to start cleanly.
+INFRA := postgres valkey qdrant rabbitmq seaweedfs clamav mailpit
+
 up: .env ## Start infrastructure and app services, and wait until healthy (first ClamAV start takes minutes)
-	$(COMPOSE) up -d --wait --wait-timeout 1200
+	$(COMPOSE) up -d --wait --wait-timeout 1200 $(INFRA)
 	$(COMPOSE) --profile init run --rm rabbitmq-init
 	$(COMPOSE) --profile init run --rm create-buckets
+	$(COMPOSE) up -d --wait --wait-timeout 600
 
 .PHONY: down
 down: ## Stop the stack and keep its data
@@ -108,12 +122,13 @@ rabbitmq-definitions: ## Regenerate deploy/rabbitmq/definitions.json after chang
 	$(UV) run python deploy/rabbitmq/generate_definitions.py
 
 .PHONY: dev
-dev: ## Run the app services in watch mode against the local stack
-	$(call not_yet,SPEC-05)
+dev: .env ## Run the API and the web app in watch mode against the local stack
+	$(PNPM) turbo run dev --filter @lanyard/api --filter @lanyard/web
 
 .PHONY: migrate
-migrate: .env ## Apply database migrations and set the service role passwords
+migrate: .env ## Apply database migrations, set the service role passwords, set up checkpoints
 	$(UV_ENV) python -m lanyard_db.migrate
+	$(UV_ENV) python -m lanyard_workflow.checkpoints setup
 
 .PHONY: seed
 seed: .env ## Seed TalentBridge, the clients, users and demo placements (SCENARIO=twist adds the twist)
@@ -130,14 +145,15 @@ gen-check: ## Fail if generated contracts are out of date
 	$(UV) run python -m lanyard_contracts.codegen --check
 
 .PHONY: export-graphs
-export-graphs: ## Write the case and agent graphs and tool manifest to exports/
-	$(call not_yet,SPEC-09)
+export-graphs: ## Write the case graph (Mermaid and JSON) to exports/ (the agent graph: SPEC-14)
+	$(UV) run python -m lanyard_workflow.export
 
 ##@ Intake, knowledge and operations
 
 .PHONY: send-email
-send-email: ## Post a sample email to the local webhook (FILE=...)
-	$(call not_yet,SPEC-06)
+send-email: .env ## Post a sample email to the local webhook (FILE=..., FROM=..., SUBJECT=...)
+	@test -n "$(FILE)" || { echo "usage: make send-email FILE=path[,path...] [FROM=...] [SUBJECT=...]" >&2; exit 2; }
+	$(UV_ENV) python scripts/dev/send_email.py "$(FILE)" $(if $(FROM),--from "$(FROM)") $(if $(SUBJECT),--subject "$(SUBJECT)")
 
 .PHONY: ingest-demo
 ingest-demo: ## Ingest the synthetic policies into Qdrant

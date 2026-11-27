@@ -8,9 +8,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
-set -a && source .env && set +a
+set -a && source .env.example && source .env && set +a
 
-COMPOSE=(docker compose --env-file .env -f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml)
+COMPOSE=(docker compose --env-file .env.example --env-file .env -f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml)
 fail=0
 ok() { printf '  \033[32mok\033[0m   %s\n' "$1"; }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=1; }

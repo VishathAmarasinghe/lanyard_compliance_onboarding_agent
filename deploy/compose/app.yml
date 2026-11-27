@@ -1,4 +1,4 @@
-# Lanyard application services. Empty until the first service spec.
+# Lanyard application services.
 # Each spec that creates a process adds its service here, with its Dockerfile
 # (docs/specs/RULES.md rule 11): the API (SPEC-05), outbox relay (SPEC-04), scan worker (SPEC-07),
 # web app (SPEC-08), workflow lanes (SPEC-09), action runner (SPEC-15) and the rest.
@@ -40,4 +40,224 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+
+  # The API (SPEC-05, SPEC-06): webhooks, uploads, login and case reads. On `edge` for Caddy and
+  # the web app, and on `core` for its stores. It writes quarantine and its own tables only.
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: lanyard/api:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      API_TENANT_ID: ${API_TENANT_ID:-talentbridge}
+      API_HOST: 0.0.0.0
+      API_PORT: "4000"
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:4000}
+      API_TRUST_PROXY: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_API_USER: ${POSTGRES_API_USER}
+      POSTGRES_API_PASSWORD: ${POSTGRES_API_PASSWORD}
+      POSTGRES_POOL_SIZE: ${POSTGRES_POOL_SIZE:-10}
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_API_PASSWORD: ${VALKEY_API_PASSWORD}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_API_ACCESS_KEY: ${S3_API_ACCESS_KEY}
+      S3_API_SECRET_KEY: ${S3_API_SECRET_KEY}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOGIN_IP_MAX_FAILURES: ${LOGIN_IP_MAX_FAILURES:-30}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+      IDEMPOTENCY_TTL_HOURS: ${IDEMPOTENCY_TTL_HOURS:-24}
+      INTAKE_MAX_FILE_BYTES: ${INTAKE_MAX_FILE_BYTES:-20971520}
+      INTAKE_MAX_EMAIL_BYTES: ${INTAKE_MAX_EMAIL_BYTES:-26214400}
+      INTAKE_MAX_FILES: ${INTAKE_MAX_FILES:-20}
+      INTAKE_INLINE_IMAGE_MIN_BYTES: ${INTAKE_INLINE_IMAGE_MIN_BYTES:-30720}
+      INTAKE_INLINE_IMAGE_MIN_SHORT_SIDE_PX: ${INTAKE_INLINE_IMAGE_MIN_SHORT_SIDE_PX:-400}
+      INTAKE_SENDER_RATE_LIMIT: ${INTAKE_SENDER_RATE_LIMIT:-30}
+      INTAKE_SENDER_RATE_WINDOW_SECONDS: ${INTAKE_SENDER_RATE_WINDOW_SECONDS:-3600}
+      WEBHOOK_MAX_BODY_BYTES: ${WEBHOOK_MAX_BODY_BYTES:-104857600}
+      WEBHOOK_REPLAY_WINDOW_SECONDS: ${WEBHOOK_REPLAY_WINDOW_SECONDS:-300}
+      EMAIL_MODE: ${EMAIL_MODE:-test}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+      GMAIL_MAILBOX: ${GMAIL_MAILBOX}
+      GMAIL_PUBSUB_TOPIC: ${GMAIL_PUBSUB_TOPIC}
+      GMAIL_PUBSUB_SUBSCRIPTION: ${GMAIL_PUBSUB_SUBSCRIPTION}
+      GMAIL_PUSH_AUDIENCE: ${GMAIL_PUSH_AUDIENCE}
+      GMAIL_PUSH_SERVICE_ACCOUNT: ${GMAIL_PUSH_SERVICE_ACCOUNT}
+      GMAIL_READ_CREDENTIALS: ${GMAIL_READ_CREDENTIALS}
+      GMAIL_PUBSUB_CREDENTIALS: ${GMAIL_PUBSUB_CREDENTIALS}
+      GMAIL_REPLAY_WINDOW_SECONDS: ${GMAIL_REPLAY_WINDOW_SECONDS:-86400}
+      SECRETS_DIR: /run/secrets
+    networks:
+      edge: {}
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  # The scan worker (SPEC-07): the only reader of quarantine. On the internal `scan` network only,
+  # with RabbitMQ, SeaweedFS and ClamAV; it has no database credentials and no internet.
+  scan-worker:
+    build:
+      context: ../..
+      dockerfile: services/scan/Dockerfile
+    image: lanyard/scan-worker:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_SCAN_PASSWORD: ${RABBITMQ_SCAN_PASSWORD}
+      RABBITMQ_PREFETCH: "1"
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_SCAN_ACCESS_KEY: ${S3_SCAN_ACCESS_KEY}
+      S3_SCAN_SECRET_KEY: ${S3_SCAN_SECRET_KEY}
+      SCAN_CLAMAV_HOST: clamav
+      SCAN_CLAMAV_PORT: "3310"
+      SCAN_SIGNATURE_MAX_AGE_HOURS: ${SCAN_SIGNATURE_MAX_AGE_HOURS:-24}
+      SCAN_MAX_FILE_BYTES: ${SCAN_MAX_FILE_BYTES:-26214400}
+      SCAN_MAX_ARCHIVE_MEMBERS: ${SCAN_MAX_ARCHIVE_MEMBERS:-50}
+      SCAN_MAX_EXPANSION_RATIO: ${SCAN_MAX_EXPANSION_RATIO:-100}
+      SCAN_MAX_UNCOMPRESSED_BYTES: ${SCAN_MAX_UNCOMPRESSED_BYTES:-104857600}
+    networks:
+      scan: {}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+
+  # The case workflow (SPEC-09). One image, four processes: the files-ready intake consumer, and a
+  # worker pool per lane so the urgent lane always has reserved consumers (R09-4). The shared
+  # settings are an extension field; each service sets its role, lane and limits.
+  workflow-intake: &workflow
+    build:
+      context: ../..
+      dockerfile: services/workflow/Dockerfile
+    image: lanyard/workflow:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment: &workflow-env
+      WORKFLOW_ROLE: intake
+      LANYARD_SERVICE_NAME: workflow-intake
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_WORKFLOW_USER: ${POSTGRES_WORKFLOW_USER}
+      POSTGRES_WORKFLOW_PASSWORD: ${POSTGRES_WORKFLOW_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_WORKFLOW_PASSWORD: ${RABBITMQ_WORKFLOW_PASSWORD}
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_WORKFLOW_PASSWORD: ${VALKEY_WORKFLOW_PASSWORD}
+      WORKFLOW_PREFETCH: ${WORKFLOW_PREFETCH:-4}
+      WORKFLOW_CLIENT_CAP_URGENT: ${WORKFLOW_CLIENT_CAP_URGENT:-4}
+      WORKFLOW_CLIENT_CAP_NORMAL: ${WORKFLOW_CLIENT_CAP_NORMAL:-2}
+      WORKFLOW_CLIENT_CAP_BULK: ${WORKFLOW_CLIENT_CAP_BULK:-2}
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+  workflow-urgent:
+    <<: *workflow
+    environment:
+      <<: *workflow-env
+      WORKFLOW_ROLE: lane
+      WORKFLOW_LANE: urgent
+      LANYARD_SERVICE_NAME: workflow-urgent
+
+  workflow-normal:
+    <<: *workflow
+    environment:
+      <<: *workflow-env
+      WORKFLOW_ROLE: lane
+      WORKFLOW_LANE: normal
+      LANYARD_SERVICE_NAME: workflow-normal
+
+  workflow-bulk:
+    <<: *workflow
+    environment:
+      <<: *workflow-env
+      WORKFLOW_ROLE: lane
+      WORKFLOW_LANE: bulk
+      LANYARD_SERVICE_NAME: workflow-bulk
+
+  # The web app (SPEC-08): login, the role-aware shell and the live inbox. On `edge` only: it
+  # reaches the API and nothing else, and holds no secrets beyond forwarding the session cookie.
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:4000
+    image: lanyard/web:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      API_INTERNAL_URL: http://api:4000
+    networks:
+      edge: {}
+    depends_on:
+      api:
         condition: service_healthy

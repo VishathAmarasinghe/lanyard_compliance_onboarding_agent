@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 1 · Intake and scan | Not started | Full · Must (scope R2, P7; never cut) | `spec/07-scan-worker` |
+| 1 · Intake and scan | Done | Full · Must (scope R2, P7; never cut) | `spec/07-scan-worker` |
 
 ## Goal
 
@@ -36,9 +36,9 @@ SPEC-02, SPEC-04.
 
 ## Acceptance
 
-- [ ] EICAR fails as infected; a password-protected PDF fails as encrypted; a generated archive bomb fails.
-- [ ] A HEIC photo comes out as a JPEG with no metadata.
-- [ ] With ClamAV stopped, the job dead-letters and nothing appears in `clean`.
+- [x] EICAR fails as infected; a password-protected PDF fails as encrypted; a generated archive bomb fails.
+- [x] A HEIC photo comes out as a JPEG with no metadata.
+- [x] With ClamAV stopped, the job dead-letters and nothing appears in `clean`.
 
 ## Commit plan
 
@@ -60,23 +60,23 @@ Build the EICAR string and the archive bomb at test time; never commit them as f
 
 **R07-1 · The allow-list, exactly** (REVIEW G10, PRD A1). True types allowed: PDF, JPEG, PNG, HEIC/HEIF, DOCX, XLSX, CSV (as UTF-8 text), and ZIP as a container only. Everything else fails as `unsupported`, including Apple Pages, RAR, 7z, video, executables, and macro-enabled Office types (`.docm`, `.xlsm`, and any OOXML with a `vbaProject.bin`), which fail as `macro`. A file whose name says one type and whose content is another is judged by content, and the mismatch is recorded on the verdict. Lands in commits 1 and 4.
 
-- [ ] A PNG renamed `passport.pdf` passes as PNG with `name_mismatch=true`; an executable renamed `.pdf` fails as `unsupported`.
+- [x] A PNG renamed `passport.pdf` passes as PNG with `name_mismatch=true`; an executable renamed `.pdf` fails as `unsupported`.
 
 **R07-2 · Archives in detail** (PRD A3). One level of nesting (a ZIP inside a ZIP is allowed, a third level fails as `archive_limit`). Ignore system entries (`__MACOSX/`, `.DS_Store`, `Thumbs.db`, `desktop.ini`) without counting them. Each accepted member becomes its own file with a new `file_id`, `source='archive_member'` and `parent_file_id`, and goes through every check including ClamAV. A password-protected archive fails as `encrypted`. Lands in commit 3.
 
-- [ ] A ZIP with a PDF, a JPEG and `__MACOSX/` entries yields two verdicts, both scanned.
+- [x] A ZIP with a PDF, a JPEG and `__MACOSX/` entries yields two verdicts, both scanned.
 
 **R07-3 · Stale signatures fail closed** (REVIEW G11, scope P7). Before scanning, check the ClamAV signature age (`VERSION` command); older than a setting (default 24 hours) is treated like a scanner outage: retry, then dead-letter, never pass. Expose the age as a metric for SPEC-21. Lands in commit 2.
 
-- [ ] With the signature-age limit set to zero, a clean PDF dead-letters and nothing reaches `clean`.
+- [x] With the signature-age limit set to zero, a clean PDF dead-letters and nothing reaches `clean`.
 
 **R07-4 · Images: fix rotation, keep quality hints** (PRD C12, Arch §11). Apply EXIF orientation before stripping metadata, so rotated phone photos arrive upright. Record image-quality hints on the verdict (pixel size, a blur score such as Laplacian variance, mean brightness) for the SPEC-11 confidence function. Lands in commit 5.
 
-- [ ] A JPEG with EXIF orientation 6 comes out rotated upright with no EXIF block.
+- [x] A JPEG with EXIF orientation 6 comes out rotated upright with no EXIF block.
 
 **R07-5 · Settlement without a database** (REVIEW C10). The scan worker has no database access, so it tracks settlement in storage: after each verdict it writes `verdicts/{upload_id}/{file_id}.json` to the quarantine bucket and counts the prefix against `expected_file_count` (plus archive members it created). When all are settled it emits `case.files_ready` with `idempotency_key = upload_id`; two workers finishing at once may both emit, and the SPEC-04 inbox makes the second one harmless. Lands in commit 6.
 
-- [ ] Two scan workers finishing the last two files of one upload at the same moment lead to one case update.
+- [x] Two scan workers finishing the last two files of one upload at the same moment lead to one case update.
 
 **R07-6 · Policy uploads go to ingestion** (REVIEW C12). For uploads with `purpose=policy`, emit `ingest.requested` (with client or `shared`) instead of `case.files_ready`, and only for passed files. Lands in commit 6.
 
@@ -84,7 +84,14 @@ Build the EICAR string and the archive bomb at test time; never commit them as f
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | python-magic for the true type? | No: in-house sniffing against the exact allow-list (magic bytes, ISO-BMFF brands, the OOXML content types), with no native library; anything not recognised is `unsupported` | Claude (agent) |
+| 2026-11-27 | PyMuPDF version? | 1.28.x: PyMuPDF 2.x bundles onnxruntime and layout models, which a minimal scanner should not carry | Claude (agent) |
+| 2026-11-27 | Settlement markers? | `verdicts/{tenant}/{upload_id}/{file_id}.json` in quarantine, one per uploaded file holding all its verdicts (archive members are checked inline in the same job), counted against `expected_file_count`; `case.files_ready` has a deterministic message ID | Claude (agent) |
+| 2026-11-27 | Order of ClamAV and type refusals? | Bomb limits first, then ClamAV for every file, then type refusals, so an infected file is always reported as infected (the EICAR file is plain text) | Claude (agent) |
+| 2026-11-27 | Archive member identity? | `uuid5(parent_file_id, path)`, so a redelivered job produces the same verdicts; `parent_file_id` is the uploaded archive, also for members of a nested archive | Claude (agent) |
+| 2026-11-27 | Signature age limit? | 24 hours by default (R07-3); the local `.env.example` allows 72 because a laptop's ClamAV volume can lag upstream, which published about every two days here | Claude (agent) |
+| 2026-11-27 | A consumer without a database? | `StatelessConsumer` in py-common (outside this spec's paths): the same parse, retry and dead-letter path as the inbox consumer, with idempotency from deterministic keys instead of the inbox | Claude (agent) |
+| 2026-11-27 | More active content? | Also refused: ActiveX controls, embedded OLE packages and remote templates in Office files; `/XFA`, `/SubmitForm`, `/ImportData` and `/GoToE` in PDFs | Claude (agent) |
+| 2026-11-27 | Clean copies? | Images are re-encoded from raw pixels (HEIC to JPEG, JPEG and PNG kept); other files are copied byte for byte; the verdict's SHA-256 is the original file's | Claude (agent) |

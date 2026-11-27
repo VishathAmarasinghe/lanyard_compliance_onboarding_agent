@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 1 · Intake and scan | Not started | Full · Must (scope R3) | `spec/09-workflow-skeleton` |
+| 1 · Intake and scan | Done | Full · Must (scope R3) | `spec/09-workflow-skeleton` |
 
 ## Goal
 
@@ -35,10 +35,10 @@ SPEC-04, SPEC-07.
 
 ## Acceptance
 
-- [ ] A clean PDF becomes a case that reaches Needs review through the stub.
-- [ ] A redelivered message creates no second case.
-- [ ] Two uploads for one case never run in parallel.
-- [ ] The graph export exists and matches the code.
+- [x] A clean PDF becomes a case that reaches Needs review through the stub.
+- [x] A redelivered message creates no second case.
+- [x] Two uploads for one case never run in parallel.
+- [x] The graph export exists and matches the code.
 
 ## Commit plan
 
@@ -64,25 +64,32 @@ Follow the interrupt rules in architecture section 15 from the start: side effec
 
 Case IDs are generated as `TB-<year>-<4-digit sequence>`. Lands in commit 1.
 
-- [ ] A test candidate with two active placements emails with no reference: a triage case lists both placements.
-- [ ] With the base seed, an email from Kasun's address joins his Lumio case.
-- [ ] A reply whose `In-Reply-To` matches a drafted request joins that case.
+- [x] A test candidate with two active placements emails with no reference: a triage case lists both placements.
+- [x] With the base seed, an email from Kasun's address joins his Lumio case.
+- [x] A reply whose `In-Reply-To` matches a drafted request joins that case.
 
 **R09-2 · Record every file, including failures** (REVIEW G05, G06). On `case.files_ready`, write a `documents` row for every file in the upload, passed or failed, with `scan_status` and the failure reason, and read intake-rejected files from `upload_files`. The stub proposal (until SPEC-14) routes a case with any failed file, link found or zero files to Waiting on candidate with a placeholder draft, and everything else to Needs review. Lands in commit 2.
 
-- [ ] An upload with one clean PDF and one encrypted PDF shows both documents on the case, the second with reason `encrypted`.
+- [x] An upload with one clean PDF and one encrypted PDF shows both documents on the case, the second with reason `encrypted`.
 
 **R09-3 · One more pass and stale events** (REVIEW G30, Arch §8, §17). Files that arrive while a run holds the case lock are recorded and trigger exactly one more Checking pass when the run ends. Every event that carries `expected_case_version` older than the case's version is dropped and logged as stale. Lands in commit 3.
 
-- [ ] Three uploads arriving during one run lead to one extra pass, not three.
+- [x] Three uploads arriving during one run lead to one extra pass, not three.
 
 **R09-4 · Lanes, urgency and fairness** (REVIEW G29, G48, PRD NFR fairness). Urgent when the start date is within the client's urgent window; until SPEC-18 lands, count calendar days, then switch to working days. Roster child cases always go to the bulk lane. Within each lane, a per-client concurrency cap in Valkey (setting) keeps one client's surge from using every worker; the urgent lane keeps reserved consumers. Each lane runs as its own worker pool with its own `deploy/compose/app.yml` entry (RULES rule 11). Lands in commit 4.
 
-- [ ] With the per-client cap at 2 and 10 Orbit cases queued on the normal lane, a Lumio case starts before the Orbit queue drains.
+- [x] With the per-client cap at 2 and 10 Orbit cases queued on the normal lane, a Lumio case starts before the Orbit queue drains.
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | How do files-ready and the lanes fit together? | The intake consumer settles the upload, matches the case and records documents in one transaction, then queues the case on `case.urgent|normal|bulk` through the workflow outbox; lane pools run the graph | Claude (agent) |
+| 2026-11-27 | How is one run per case enforced? | A transaction-scoped advisory lock. Uploads no Checking pass has covered (no `checking_started` event lists them) trigger exactly one more pass, and the holder re-checks after releasing the lock | Claude (agent) |
+| 2026-11-27 | Interrupts? | Outcome nodes make their (idempotent) state change and hand over to a `wait` node that only calls `interrupt()`; resuming never repeats an effect (architecture section 15) | Claude (agent) |
+| 2026-11-27 | Failed files as documents? | The `documents` table holds passed files only (its constraints), so failed and intake-rejected files stay on `upload_files` with their reason and show on the case as failed files | Claude (agent) |
+| 2026-11-27 | Checkpoint tables? | Created by `python -m lanyard_workflow.checkpoints setup` with admin rights, from `make migrate`, and granted to the workflow role; the worker never creates tables | Claude (agent) |
+| 2026-11-27 | Fairness? | A Valkey sorted-set semaphore with leases per lane and client; over the cap a message is deferred round `<queue>.retry.1` without counting a failure (`BaseConsumer.defer`, py-common) | Claude (agent) |
+| 2026-11-27 | Triage cases? | No client, so every coordinator sees them, with the candidate when it is known and the fitting placements in a `triage` event | Claude (agent) |
+| 2026-11-27 | Urgency? | Calendar days against `urgent_window_working_days` until the working-day calendar (SPEC-18) | Claude (agent) |
+| 2026-11-27 | Replies to our own emails? | `In-Reply-To` and `References` are matched against inbound Message-IDs and against `outbox.external_id`, which the action runner fills when it sends (SPEC-15) | Claude (agent) |

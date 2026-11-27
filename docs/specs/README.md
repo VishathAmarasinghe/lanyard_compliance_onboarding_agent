@@ -24,11 +24,11 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-03](phase-0-foundation/SPEC-03-database-schema.md) | Database schema | 0 | 02 | Python | Done |
 | [SPEC-04](phase-0-foundation/SPEC-04-python-platform.md) | Python platform | 0 | 01, 03 | Python | Done |
 | **Gate A** | `make up` and `make check` pass; exactly-once messaging | | | | `v0.1.0` |
-| [SPEC-05](phase-1-intake-and-scan/SPEC-05-api-skeleton.md) | API service skeleton | 1 | 01, 03 | TypeScript | Not started |
-| [SPEC-06](phase-1-intake-and-scan/SPEC-06-email-intake.md) | Email intake and upload | 1 | 05 | TypeScript | Not started |
-| [SPEC-07](phase-1-intake-and-scan/SPEC-07-scan-worker.md) | Scan worker | 1 | 02, 04 | Python | Not started |
-| [SPEC-08](phase-1-intake-and-scan/SPEC-08-web-shell.md) | Web app shell | 1 | 05 | TypeScript | Not started |
-| [SPEC-09](phase-1-intake-and-scan/SPEC-09-workflow-skeleton.md) | Case workflow skeleton | 1 | 04, 07 | Python | Not started |
+| [SPEC-05](phase-1-intake-and-scan/SPEC-05-api-skeleton.md) | API service skeleton | 1 | 01, 03 | TypeScript | Done |
+| [SPEC-06](phase-1-intake-and-scan/SPEC-06-email-intake.md) | Email intake and upload | 1 | 05 | TypeScript | In progress |
+| [SPEC-07](phase-1-intake-and-scan/SPEC-07-scan-worker.md) | Scan worker | 1 | 02, 04 | Python | Done |
+| [SPEC-08](phase-1-intake-and-scan/SPEC-08-web-shell.md) | Web app shell | 1 | 05 | TypeScript | Done |
+| [SPEC-09](phase-1-intake-and-scan/SPEC-09-workflow-skeleton.md) | Case workflow skeleton | 1 | 04, 07 | Python | Done |
 | **Gate B** | EICAR rejected; a clean PDF becomes a case in the inbox | | | | `v0.2.0` |
 | [SPEC-10](phase-2-intelligence/SPEC-10-model-layer.md) | Model layer | 2 | 04 | Python | Not started |
 | [SPEC-11](phase-2-intelligence/SPEC-11-extraction.md) | Extraction | 2 | 01, 10 | Python | Not started |
