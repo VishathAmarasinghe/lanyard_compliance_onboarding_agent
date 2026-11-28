@@ -1946,12 +1946,12 @@
     {
       "always_on": true,
       "approval": "automatic",
-      "description": "Search this client's policies and the shared agency and country rules for what applies to one required item, and get the clauses with their chunk_id to cite. Ask one question per required item, in plain words (for example \"Is a BRP accepted as right-to-work evidence?\" or \"How recent must a police clearance be?\"). The client, country, contract type and date are applied for you. If it answers no_rule_found, do not guess a rule: request_human_review with code NO_RULE_FOUND. Client clauses come first; where a client clause and a shared clause disagree, the stricter one applies.",
+      "description": "Search this client's policies and the shared agency and country rules for what applies to one required item, and get the clauses with their chunk_id to cite. Ask one short question per required item: name the item by its title from get_client_rules, ask what it requires or accepts, ask about one thing at a time, and write abbreviations out (for example \"What does the photo ID requirement accept?\", \"Is a biometric residence permit accepted as right-to-work evidence?\" or \"How recent must a police clearance be?\"). Answers to \"what makes it acceptable\" or two questions at once often score too low to be found. The client, country, contract type and date are applied for you. If it answers no_rule_found, do not guess a rule: request_human_review with code NO_RULE_FOUND. Client clauses come first; where a client clause and a shared clause disagree, the stricter one applies.",
       "enabled_for": null,
       "input_schema": {
         "properties": {
           "query": {
-            "description": "The question, in plain words, about one required item.",
+            "description": "One short question about one required item, by its title: what it requires or accepts, abbreviations written out.",
             "examples": [
               "Is a biometric residence permit accepted as right-to-work evidence?"
             ],

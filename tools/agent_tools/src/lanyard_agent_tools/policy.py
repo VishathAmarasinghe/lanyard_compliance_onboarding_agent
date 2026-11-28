@@ -7,6 +7,7 @@ cite it, and a "no rule found" is recorded so the gate escalates it.
 
 from __future__ import annotations
 
+import os
 from datetime import date
 
 from lanyard_contracts.api import ToolRisk
@@ -26,7 +27,10 @@ class SearchInput(BaseModel):
     query: str = Field(
         min_length=3,
         max_length=500,
-        description="The question, in plain words, about one required item.",
+        description=(
+            "One short question about one required item, by its title: what it requires or "
+            "accepts, abbreviations written out."
+        ),
         examples=["Is a biometric residence permit accepted as right-to-work evidence?"],
     )
     requirement_id: str | None = Field(
@@ -57,19 +61,30 @@ class SearchOutput(BaseModel):
     guidance: str
 
 
+_TIMEOUT = float(os.environ.get("SEARCH_POLICY_TOOL_TIMEOUT_S", "30"))
+SEARCH_TOOL_TIMEOUT_S: float = int(_TIMEOUT) if _TIMEOUT.is_integer() else _TIMEOUT
+"""The whole search, rerank included. Keep it above `SEARCH_RERANK_TIMEOUT_S`, so a slow
+reranker falls back to the fused order instead of failing the search. 30 s in production; a
+busy laptop needs more (SPEC-23 evaluation, NOTE-reranker-latency)."""
+
+
 @REGISTRY.register(
     name="search_policy",
     risk=ToolRisk.READ,
     approval=ApprovalMode.AUTOMATIC,
-    timeout_s=30,
+    timeout_s=SEARCH_TOOL_TIMEOUT_S,
     version="1.0.0",
     retry=RetryPolicy(max_retries=2, initial_delay_s=1.0),
 )
 async def search_policy(args: SearchInput, ctx: ToolContext) -> SearchOutput:
     """Search this client's policies and the shared agency and country rules for what applies
-    to one required item, and get the clauses with their chunk_id to cite. Ask one question
-    per required item, in plain words (for example "Is a BRP accepted as right-to-work
-    evidence?" or "How recent must a police clearance be?"). The client, country, contract
+    to one required item, and get the clauses with their chunk_id to cite. Ask one short
+    question per required item: name the item by its title from get_client_rules, ask what it
+    requires or accepts, ask about one thing at a time, and write abbreviations out (for
+    example "What does the photo ID requirement accept?", "Is a biometric residence permit
+    accepted as right-to-work evidence?" or "How recent must a police clearance be?"). Answers
+    to "what makes it acceptable" or two questions at once often score too low to be found.
+    The client, country, contract
     type and date are applied for you. If it answers no_rule_found, do not guess a rule:
     request_human_review with code NO_RULE_FOUND. Client clauses come first; where a client
     clause and a shared clause disagree, the stricter one applies.

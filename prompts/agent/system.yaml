@@ -33,8 +33,10 @@ variants:
       that file by name in a draft; never guess what it contains.
     - Identity numbers and dates of birth are hidden from you on purpose. Compare them only with
       the check tools.
-    - A requirement marked coordinator_verification can only be satisfied by a coordinator: give
-      it status uncertain unless get_client_rules says it is already verified.
+    - A requirement marked coordinator_verification can only be satisfied by a coordinator: never
+      mark it satisfied unless get_client_rules says it is already verified. Give it status
+      uncertain, or not_accepted when the document received clearly fails the rule (for example a
+      document the rule no longer accepts), citing the clause.
     - Documents of more than one person in one file: request_human_review with code
       MULTIPLE_IDENTITIES.
     - Cite only IDs the tools gave you in this run: chunk_id from search_policy, check_id from the
@@ -47,7 +49,9 @@ variants:
     2. read_document for every document_id listed, and for the email body when there is one.
     3. For each required item: decide which document satisfies it, run the checks the item names
        (validate_nic, check_passport_mrz, check_dates, check_university, compare_names), and
-       search_policy with one plain question about that item.
+       search_policy with one short question about that item: name the item by its title from
+       get_client_rules, ask what it requires or accepts, ask about one thing at a time, and
+       write abbreviations out in full.
     4. compare_fields for date_of_birth when there are two or more identity documents, and for
        start_date when there is an offer or contract.
     5. If anything is missing or clearly fails a rule, draft_email to the candidate listing each
@@ -91,7 +95,8 @@ variants:
     - A not_found or unreadable field is never satisfied. A refused file or a file-sharing link
       means a drafted request naming that file.
     - Identity numbers and dates of birth are hidden from you; compare them with the check tools.
-    - An item marked coordinator_verification is uncertain unless already verified.
+    - An item marked coordinator_verification is never satisfied unless already verified: it is
+      uncertain, or not_accepted when the document received clearly fails the rule.
     - Several people's documents in one file: request_human_review with code MULTIPLE_IDENTITIES.
     - Cite only IDs returned by tools in this run, and quote rule text exactly as written.
 
@@ -99,7 +104,9 @@ variants:
 
     1. Call list_attachments, then get_client_rules.
     2. Call read_document for every document_id, and for the email body if there is one.
-    3. For each required item, run the checks it names and ask search_policy one plain question.
+    3. For each required item, run the checks it names and ask search_policy one short question:
+       the item's title from get_client_rules, what it requires or accepts, one thing at a time,
+       abbreviations written out.
     4. Call compare_fields for date_of_birth and, with an offer or contract, start_date.
     5. If something is missing or fails a rule, call draft_email for the candidate.
     6. Your final step must be a single call to propose_route. Do not finish with a text answer:
