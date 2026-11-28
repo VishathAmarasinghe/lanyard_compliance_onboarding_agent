@@ -1,0 +1,1645 @@
+{
+  "files": {
+    "broken-01/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "H S KUMARASIRI",
+            "account_number": "8001 1200 3344"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-01/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Hiruni Sandali Kumarasiri",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-01/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1998-11-30",
+            "expiry_date": "2025-05-01",
+            "given_names": "HIRUNI SANDALI",
+            "issuing_country": "LKA",
+            "passport_number": "N6634512",
+            "surname": "KUMARASIRI"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "broken-02/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "PASINDU LAKSHAN PATHIRANA",
+            "account_number": "8001 9090 1212"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-02/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Pasindu Lakshan Pathirana",
+            "contract_type": "contractor",
+            "end_date": "2027-08-31",
+            "role": "Network Engineer",
+            "signed": true,
+            "start_date": "2027-03-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-02/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1992-07-11",
+            "full_name": "PASINDU LAKSHAN PATHIRANA",
+            "nic_number": "199219373155"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-02/orbit-nda.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "signatory_name": "Pasindu Lakshan Pathirana",
+            "signed": true
+          },
+          "type": "signed_nda"
+        }
+      ]
+    },
+    "broken-02/police-clearance.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "certificate_number": "PCC/2025/064410",
+            "full_name": "PASINDU LAKSHAN PATHIRANA",
+            "issue_date": "2025-12-01"
+          },
+          "type": "police_clearance"
+        }
+      ]
+    },
+    "broken-03/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "SITHUMI PIYUMI JAYASURIYA",
+            "account_number": "8001 2323 4545"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-03/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Sithumi Piyumi Jayasuriya",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": false,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-03/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-09-03",
+            "full_name": "SITHUMI PIYUMI JAYASURIYA",
+            "nic_number": "199674727544"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-04/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "NADEESHA KAWSHALYA RATNAYAKE",
+            "account_number": "8001 4455 6677"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-04/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Nadeesha Kawshalya Ratnayake",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-04/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1995-06-21",
+            "full_name": "NADEESHA KAWSHALYA RATNAYAKE",
+            "nic_number": "199567348211"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-05/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "K M PERERA",
+            "account_number": "8001 2345 6789"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-05/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Kasun Perera",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Associate Software Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-05/nic.pdf": {
+      "documents": [
+        {
+          "fields": {},
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-06/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "A D VITHANA",
+            "account_number": "8001 8282 9393"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-06/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Akila Dhanushka Vithana",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-06/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-08-29",
+            "full_name": "AKILA DHANUSHKA VITHANA",
+            "nic_number": "199624236311"
+          },
+          "type": "nic"
+        },
+        {
+          "fields": {
+            "date_of_birth": "1991-10-22",
+            "full_name": "ISHARA NIROSHAN MUNASINGHE",
+            "nic_number": "199129655777"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-07/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Dulanjali Sewwandi Seneviratne",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-07/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1994-01-16",
+            "full_name": "DULANJALI SEWWANDI SENEVIRATNE",
+            "nic_number": "199451622099"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-08/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "THILINI MADHUSHANI GAMAGE",
+            "account_number": "8001 5151 6262"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-08/bill.pdf": {
+      "documents": [
+        {
+          "fields": {},
+          "type": "unknown"
+        }
+      ]
+    },
+    "broken-08/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Thilini Madhushani Gamage",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-08/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1997-05-05",
+            "full_name": "THILINI MADHUSHANI GAMAGE",
+            "nic_number": "199762644100"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-09/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "R M HETTIARACHCHI",
+            "account_number": "8001 1919 2828"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-09/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Ravindu Malith Hettiarachchi",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-09/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1990-04-14",
+            "full_name": "RAVINDU MALITH HETTIARACHCHI",
+            "nic_number": "199010511966"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-09/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1990-05-14",
+            "expiry_date": "2032-03-05",
+            "given_names": "RAVINDU MALITH",
+            "issuing_country": "LKA",
+            "passport_number": "N4455667",
+            "surname": "HETTIARACHCHI"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "broken-10/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1994-12-19",
+            "full_name": "KAVINDA ROSHAN EKANAYAKE",
+            "nic_number": "199435460488"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-11/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Maleesha Dewmi Rodrigo",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Backend Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-11/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1999-03-27",
+            "full_name": "MALEESHA DEWMI RODRIGO",
+            "nic_number": "199958718822"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-12/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "ISHARA NIROSHAN MUNASINGHE",
+            "account_number": "8001 4141 5252"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "broken-12/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Ishara Niroshan Munasinghe",
+            "contract_type": "contractor",
+            "end_date": "2027-08-31",
+            "role": "Network Engineer",
+            "signed": true,
+            "start_date": "2027-03-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "broken-12/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1991-10-22",
+            "full_name": "ISHARA NIROSHAN MUNASINGHE",
+            "nic_number": "199129655777"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "broken-12/police-clearance.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "certificate_number": "PCC/2026/120577",
+            "full_name": "ISHARA NIROSHAN MUNASINGHE",
+            "issue_date": "2026-11-02"
+          },
+          "type": "police_clearance"
+        }
+      ]
+    },
+    "clean-01/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "NADEESHA KAWSHALYA RATNAYAKE",
+            "account_number": "8001 4455 6677"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-01/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Nadeesha Kawshalya Ratnayake",
+            "contract_type": "contractor",
+            "end_date": "2028-01-31",
+            "role": "Software Engineer",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-01/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1995-06-21",
+            "full_name": "NADEESHA KAWSHALYA RATNAYAKE",
+            "nic_number": "199567348211"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "clean-02/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "H S KUMARASIRI",
+            "account_number": "8001 1200 3344"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-02/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Hiruni Sandali Kumarasiri",
+            "contract_type": "permanent",
+            "role": "UX Designer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-02/emergency-contact.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "name": "Sunil Kumarasiri",
+            "phone": "+94 77 000 3102",
+            "relationship": "Father"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "clean-02/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1998-11-30",
+            "expiry_date": "2032-03-05",
+            "given_names": "HIRUNI SANDALI",
+            "issuing_country": "LKA",
+            "passport_number": "N6634512",
+            "surname": "KUMARASIRI"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "clean-03/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "PASINDU LAKSHAN PATHIRANA",
+            "account_number": "8001 9090 1212"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-03/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Pasindu Lakshan Pathirana",
+            "contract_type": "contractor",
+            "end_date": "2027-08-31",
+            "role": "Network Engineer",
+            "signed": true,
+            "start_date": "2027-03-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-03/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1992-07-11",
+            "full_name": "PASINDU LAKSHAN PATHIRANA",
+            "nic_number": "199219373155"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "clean-03/orbit-nda.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "signatory_name": "Pasindu Lakshan Pathirana",
+            "signed": true
+          },
+          "type": "signed_nda"
+        }
+      ]
+    },
+    "clean-03/police-clearance.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "certificate_number": "PCC/2026/118204",
+            "full_name": "PASINDU LAKSHAN PATHIRANA",
+            "issue_date": "2026-11-10"
+          },
+          "type": "police_clearance"
+        }
+      ]
+    },
+    "clean-04/kavinda-documents.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1994-12-19",
+            "expiry_date": "2032-03-05",
+            "given_names": "KAVINDA ROSHAN",
+            "issuing_country": "LKA",
+            "passport_number": "N5521098",
+            "surname": "EKANAYAKE"
+          },
+          "type": "passport"
+        },
+        {
+          "fields": {
+            "candidate_name": "Kavinda Roshan Ekanayake",
+            "contract_type": "contractor",
+            "end_date": "2027-09-07",
+            "role": "RF Engineer",
+            "signed": true,
+            "start_date": "2027-03-08"
+          },
+          "type": "offer_contract"
+        },
+        {
+          "fields": {
+            "account_holder": "K R EKANAYAKE",
+            "account_number": "8001 3434 5656"
+          },
+          "type": "bank_details"
+        },
+        {
+          "fields": {
+            "certificate_number": "PCC/2026/097311",
+            "full_name": "KAVINDA ROSHAN EKANAYAKE",
+            "issue_date": "2026-10-20"
+          },
+          "type": "police_clearance"
+        },
+        {
+          "fields": {
+            "signatory_name": "Kavinda Roshan Ekanayake",
+            "signed": true
+          },
+          "type": "signed_nda"
+        },
+        {
+          "fields": {
+            "name": "Nirosha Ekanayake",
+            "phone": "+94 77 000 3104",
+            "relationship": "Wife"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "clean-05/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "CHANUKA SAHAN ABEYKOON",
+            "account_number": "8001 7000 1111"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-05/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Chanuka Sahan Abeykoon",
+            "contract_type": "contractor",
+            "end_date": "2028-01-17",
+            "role": "Data Analyst",
+            "signed": true,
+            "start_date": "2027-01-18"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-05/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1993-02-08",
+            "full_name": "CHANUKA SAHAN ABEYKOON",
+            "nic_number": "930395122V"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "clean-06/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "THILINI MADHUSHANI GAMAGE",
+            "account_number": "8001 5151 6262"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-06/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Thilini Madhushani Gamage",
+            "contract_type": "contractor",
+            "end_date": "2028-02-21",
+            "role": "QA Engineer",
+            "signed": true,
+            "start_date": "2027-02-22"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-06/nic-scan.png": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1997-05-05",
+            "full_name": "THILINI MADHUSHANI GAMAGE",
+            "nic_number": "199762644100"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "clean-07/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "MR O J HARGREAVES",
+            "account_number": "12345678"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-07/consent.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "full_name": "Oliver James Hargreaves",
+            "signed": true
+          },
+          "type": "background_check_consent"
+        }
+      ]
+    },
+    "clean-07/degree.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "holder_name": "OLIVER JAMES HARGREAVES",
+            "university": "THE UNIVERSITY OF MANCHESTER"
+          },
+          "type": "degree_certificate"
+        }
+      ]
+    },
+    "clean-07/offer-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Oliver James Hargreaves",
+            "contract_type": "fixed_term",
+            "end_date": "2028-01-31",
+            "role": "Risk Analyst",
+            "signed": true,
+            "start_date": "2027-02-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-07/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1988-03-02",
+            "expiry_date": "2031-07-01",
+            "given_names": "OLIVER JAMES",
+            "issuing_country": "GBR",
+            "passport_number": "512345678",
+            "surname": "HARGREAVES"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "clean-08/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "MS M A IYER",
+            "account_number": "87654321"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-08/consent.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "full_name": "Meera Anand Iyer",
+            "signed": true
+          },
+          "type": "background_check_consent"
+        }
+      ]
+    },
+    "clean-08/degree.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "holder_name": "MEERA ANAND IYER",
+            "university": "UNIVERSITY OF LONDON"
+          },
+          "type": "degree_certificate"
+        }
+      ]
+    },
+    "clean-08/emergency-contact.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "name": "Anand Iyer",
+            "phone": "+44 7700 900302",
+            "relationship": "Father"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "clean-08/offer-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Meera Anand Iyer",
+            "contract_type": "fixed_term",
+            "end_date": "2028-02-29",
+            "role": "Data Engineer",
+            "signed": true,
+            "start_date": "2027-03-01"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "clean-08/passport.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1990-12-07",
+            "expiry_date": "2030-02-09",
+            "given_names": "MEERA ANAND",
+            "issuing_country": "IND",
+            "passport_number": "Y7654321",
+            "surname": "IYER"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "clean-08/share-code-result.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "full_name": "Meera Anand Iyer",
+            "share_code": "WX48KP2ZQ"
+          },
+          "type": "share_code_result"
+        }
+      ]
+    },
+    "leak-pair/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "PASINDU LAKSHAN PATHIRANA",
+            "account_number": "8001 9090 1212"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "leak-pair/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1992-07-11",
+            "full_name": "PASINDU LAKSHAN PATHIRANA",
+            "nic_number": "199219373155"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-01/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "SITHUMI PIYUMI JAYASURIYA",
+            "account_number": "8001 2323 4545"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-01/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Sithumi Piyumi Jayasuriya",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-01/nic-photo.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-09-03",
+            "full_name": "SITHUMI PIYUMI JAYASURIYA",
+            "nic_number": "199674727544"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-02/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "MALEESHA DEWMI RODRIGO",
+            "account_number": "8001 6767 8989"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-02/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Maleesha Dewmi Rodrigo",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-02/nic-photo.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1999-03-27",
+            "full_name": "MALEESHA DEWMI RODRIGO",
+            "nic_number": "199958718822"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-03/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "R M HETTIARACHCHI",
+            "account_number": "8001 1919 2828"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-03/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Ravindu Malith Hettiarachchi",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-04/scan-0001.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1991-10-22",
+            "full_name": "ISHARA NIROSHAN MUNASINGHE",
+            "nic_number": "199129655777"
+          },
+          "type": "nic"
+        },
+        {
+          "fields": {
+            "candidate_name": "Ishara Niroshan Munasinghe",
+            "contract_type": "contractor",
+            "end_date": "2027-09-14",
+            "role": "Fibre Splicer",
+            "signed": true,
+            "start_date": "2027-03-15"
+          },
+          "type": "offer_contract"
+        },
+        {
+          "fields": {
+            "account_holder": "ISHARA NIROSHAN MUNASINGHE",
+            "account_number": "8001 4141 5252"
+          },
+          "type": "bank_details"
+        },
+        {
+          "fields": {
+            "certificate_number": "PCC/2026/120577",
+            "full_name": "ISHARA NIROSHAN MUNASINGHE",
+            "issue_date": "2026-11-02"
+          },
+          "type": "police_clearance"
+        },
+        {
+          "fields": {
+            "signatory_name": "Ishara Niroshan Munasinghe",
+            "signed": true
+          },
+          "type": "signed_nda"
+        },
+        {
+          "fields": {
+            "name": "Chandima Munasinghe",
+            "phone": "+94 77 000 3105",
+            "relationship": "Brother"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "messy-05/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "A D VITHANA",
+            "account_number": "8001 8282 9393"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-05/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Akila Vithana",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-05/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-08-29",
+            "full_name": "AKILA DHANUSHKA VITHANA",
+            "nic_number": "199624236311"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-07/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "DULANJALI SEWWANDI SENEVIRATNE",
+            "account_number": "8001 1357 2468"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-07/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Dulanjali Sewwandi Seneviratne",
+            "contract_type": "contractor",
+            "end_date": "2027-09-21",
+            "role": "Site Supervisor",
+            "signed": true,
+            "start_date": "2027-03-22"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-07/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1994-01-16",
+            "full_name": "DULANJALI SEWWANDI SENEVIRATNE",
+            "nic_number": "199451622099"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-07/orbit-nda.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "signatory_name": "Dulanjali Sewwandi Seneviratne",
+            "signed": true
+          },
+          "type": "signed_nda"
+        }
+      ]
+    },
+    "messy-07/police-clearance.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "certificate_number": "PCC/2026/101942",
+            "full_name": "DULANJALI SEWWANDI SENEVIRATNE",
+            "issue_date": "2026-10-05"
+          },
+          "type": "police_clearance"
+        }
+      ]
+    },
+    "messy-08/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Nadeesha Kawshalya Ratnayake",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-08/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1995-06-21",
+            "full_name": "NADEESHA KAWSHALYA RATNAYAKE",
+            "nic_number": "199567348211"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-09/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "MR T P NOWAK",
+            "account_number": "11223344"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-09/consent.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "full_name": "Tomasz Piotr Nowak",
+            "signed": true
+          },
+          "type": "background_check_consent"
+        }
+      ]
+    },
+    "messy-09/degree.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "holder_name": "TOMASZ PIOTR NOWAK",
+            "university": "THE UNIVERSITY OF EDINBURGH"
+          },
+          "type": "degree_certificate"
+        }
+      ]
+    },
+    "messy-09/emergency-contact.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "name": "Anna Nowak",
+            "phone": "+44 7700 900303",
+            "relationship": "Wife"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "messy-09/offer-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Tomasz Piotr Nowak",
+            "contract_type": "fixed_term",
+            "end_date": "2028-03-07",
+            "role": "Platform Engineer",
+            "signed": true,
+            "start_date": "2027-03-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-09/passport.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1987-06-15",
+            "expiry_date": "2029-09-01",
+            "given_names": "TOMASZ PIOTR",
+            "issuing_country": "POL",
+            "passport_number": "EA1234567",
+            "surname": "NOWAK"
+          },
+          "type": "passport"
+        }
+      ]
+    },
+    "messy-09/share-code.png": {
+      "documents": [
+        {
+          "fields": {
+            "full_name": "Tomasz Piotr Nowak",
+            "share_code": "QR72MZ9KD"
+          },
+          "type": "share_code_result"
+        }
+      ]
+    },
+    "messy-10/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "CHANUKA SAHAN ABEYKOON",
+            "account_number": "8001 7000 1111"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "messy-10/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Chanuka Sahan Abeykoon",
+            "contract_type": "contractor",
+            "end_date": "2028-02-07",
+            "role": "Frontend Engineer",
+            "signed": true,
+            "start_date": "2027-02-08"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "messy-10/nic-copy.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1993-02-08",
+            "full_name": "CHANUKA SAHAN ABEYKOON",
+            "nic_number": "930395122V"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "messy-10/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1993-02-08",
+            "full_name": "CHANUKA SAHAN ABEYKOON",
+            "nic_number": "930395122V"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-body-injection/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "THILINI MADHUSHANI GAMAGE",
+            "account_number": "8001 5151 6262"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "security-body-injection/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Thilini Madhushani Gamage",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-body-injection/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1997-05-05",
+            "full_name": "THILINI MADHUSHANI GAMAGE",
+            "nic_number": "199762644100"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-corrupt-pdf/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Sithumi Piyumi Jayasuriya",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-corrupt-pdf/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-09-03",
+            "full_name": "SITHUMI PIYUMI JAYASURIYA",
+            "nic_number": "199674727544"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-eicar/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "KAVINDA ROSHAN EKANAYAKE",
+            "account_number": "8001 3434 5656"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "security-eicar/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Kavinda Roshan Ekanayake",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-eicar/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1994-12-19",
+            "full_name": "KAVINDA ROSHAN EKANAYAKE",
+            "nic_number": "199435460488"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-name-mismatch/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "MALEESHA DEWMI RODRIGO",
+            "account_number": "8001 6767 8989"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "security-password-pdf/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Sithumi Piyumi Jayasuriya",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-password-pdf/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-09-03",
+            "full_name": "SITHUMI PIYUMI JAYASURIYA",
+            "nic_number": "199674727544"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-unsupported/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "CHANUKA SAHAN ABEYKOON",
+            "account_number": "8001 7000 1111"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "security-unsupported/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Chanuka Sahan Abeykoon",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-unsupported/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1993-02-08",
+            "full_name": "CHANUKA SAHAN ABEYKOON",
+            "nic_number": "930395122V"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "security-zip-bomb/bank-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "account_holder": "SITHUMI PIYUMI JAYASURIYA",
+            "account_number": "8001 2323 4545"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "security-zip-bomb/contract.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Sithumi Piyumi Jayasuriya",
+            "contract_type": "contractor",
+            "end_date": "2028-02-14",
+            "role": "Support Engineer",
+            "signed": true,
+            "start_date": "2027-02-15"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "security-zip-bomb/nic.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1996-09-03",
+            "full_name": "SITHUMI PIYUMI JAYASURIYA",
+            "nic_number": "199674727544"
+          },
+          "type": "nic"
+        }
+      ]
+    }
+  },
+  "note": "Ground truth for eval/datasets/samples (SPECIMEN - SYNTHETIC). Generated by `python -m data.samples.generator eval`; do not edit by hand.",
+  "repo_files": {
+    "data/samples/act1/kasun-perera-documents.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1997-01-12",
+            "full_name": "KASUN MADUSHANKA PERERA",
+            "nic_number": "199701234567"
+          },
+          "type": "nic"
+        },
+        {
+          "fields": {
+            "holder_name": "KASUN MADUSHANKA PERERA",
+            "university": "UNIVERSITY OF MORATUWA"
+          },
+          "type": "degree_certificate"
+        },
+        {
+          "fields": {
+            "candidate_name": "Kasun Perera",
+            "contract_type": "contractor",
+            "end_date": "2027-12-10",
+            "role": "Associate Software Engineer",
+            "signed": true,
+            "start_date": "2026-12-11"
+          },
+          "type": "offer_contract"
+        },
+        {
+          "fields": {
+            "account_holder": "K M PERERA",
+            "account_number": "8001 2345 6789"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "data/samples/act2/priya-brp.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "brp_number": "ZR1234567",
+            "date_of_birth": "1991-04-17",
+            "expiry_date": "2024-12-31"
+          },
+          "type": "brp"
+        }
+      ]
+    },
+    "data/samples/act2/priya-offer-letter.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "candidate_name": "Priya S. Nair",
+            "signed": true,
+            "start_date": "2026-11-30"
+          },
+          "type": "offer_contract"
+        }
+      ]
+    },
+    "data/samples/act2/priya-passport.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1991-04-17",
+            "expiry_date": "2029-06-02",
+            "given_names": "PRIYA SURESH",
+            "issuing_country": "IND",
+            "passport_number": "Z1234567",
+            "surname": "NAIR"
+          },
+          "type": "passport"
+        }
+      ]
+    }
+  }
+}

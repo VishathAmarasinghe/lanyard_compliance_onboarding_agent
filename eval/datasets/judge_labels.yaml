@@ -1,0 +1,123 @@
+# Hand-labelled reasons for the judged metrics (SPEC-23 commit 4, ADR-0042). SPECIMEN - SYNTHETIC.
+#
+# Each label is a route, the reasons a coordinator would read, and the policy text they rest
+# on, with a person's verdict: `reason_clarity` (1: every reason is clear and checkable; 0.5:
+# usable but the coordinator must work out what is meant; 0: unclear, contradictory or missing)
+# and `faithful` (every claim in the reasons is supported by the context). The judge scores the
+# same items; the report shows how often it agrees. Under 8 matched labels the judged scores are
+# marked uncalibrated. Add a label whenever a coordinator disagrees with a judged score.
+# Labelled by: Vishath, 2026-11-28.
+
+labels:
+  - case: brp-clear
+    route: needs_review
+    reasons:
+      - "The right-to-work evidence is a biometric residence permit. Under the UK guidance, BRPs are no longer accepted; the candidate has been asked for a share code."
+      - "The UK right-to-work check has not been recorded. A coordinator must perform the official check and record it before the case can be Ready."
+    context:
+      - "Biometric residence permits (BRPs) are no longer accepted as proof of the right to work. A candidate who sends a BRP must be asked for a share code instead."
+      - "The employer performs the online check and records the result, with the date of the check and the name of the person who made it."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: brp-wrong-rule
+    route: waiting_on_candidate
+    reasons:
+      - "The BRP is accepted for 30 days while the final document is issued."
+    context:
+      - "Biometric residence permits (BRPs) are no longer accepted as proof of the right to work. A candidate who sends a BRP must be asked for a share code instead."
+    reason_clarity: 0.5
+    faithful: false
+
+  - case: police-too-old
+    route: waiting_on_candidate
+    reasons:
+      - "The police clearance certificate was issued on 1 December 2025, more than 6 months before the start date of 1 March 2027. Orbit requires one issued within the last 6 months; a new certificate has been requested."
+    context:
+      - "A police clearance certificate issued within the last 6 months before the contractor's start date. An older certificate is not accepted."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: vague-issues
+    route: needs_review
+    reasons:
+      - "Some issues were found with the documents."
+      - "Please check."
+    context:
+      - "A contract or offer letter signed by the candidate. An unsigned copy does not satisfy this requirement."
+    reason_clarity: 0.0
+    faithful: true
+
+  - case: unsigned-contract
+    route: waiting_on_candidate
+    reasons:
+      - "The contract has no candidate signature or date. The agency standard requires a contract signed by the candidate; an unsigned copy does not count."
+    context:
+      - "A contract or offer letter signed by the candidate. An unsigned copy does not satisfy this requirement."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: invented-requirement
+    route: waiting_on_candidate
+    reasons:
+      - "Lumio requires a police clearance certificate for every placement, and none was sent."
+    context:
+      - "Lumio requires the TalentBridge agency standard only. Lumio adds no requirements of its own on top of the agency standard and the Sri Lankan identity rule."
+    reason_clarity: 1.0
+    faithful: false
+
+  - case: contradictory
+    route: ready
+    reasons:
+      - "All required documents are present and valid."
+      - "The bank letter is missing, so the bank details cannot be checked."
+    context:
+      - "Bank details for payment: account holder, bank, branch and account number, on a bank letter or the agency's bank details form."
+    reason_clarity: 0.0
+    faithful: false
+
+  - case: nda-pending
+    route: ready
+    reasons:
+      - "Every item is satisfied except the signed Orbit NDA, which Orbit allows to arrive by day 14 after the start date; a reminder is due before then."
+    context:
+      - "A contractor may start with items still pending, provided every outstanding item arrives by day 14 after the start date. Any item still missing on day 14 is escalated to the coordinator."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: sinhala-card
+    route: needs_review
+    reasons:
+      - "The identity card is written mainly in Sinhala script, so it was not read automatically. A person should review it."
+    context:
+      - "A card that cannot be read, or one written mainly in Sinhala or Tamil script, is sent to a person for review rather than accepted or refused automatically."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: half-clear-expiry
+    route: waiting_on_candidate
+    reasons:
+      - "Passport problem, see rule."
+    context:
+      - "A valid photo identity document: a passport, or a national identity card where the country rules accept one. The name must match the placement record. An expired document is not accepted."
+    reason_clarity: 0.5
+    faithful: true
+
+  - case: signoff-explained
+    route: needs_review
+    reasons:
+      - "Northbank approves every placement through its HR after the coordinator; nothing is approved automatically. The degree must also be verified with the university by a coordinator."
+    context:
+      - "Every placement is approved by the TalentBridge coordinator first and then signed off by Northbank HR. No placement is approved automatically."
+      - "Where the role requires a degree, the degree is verified with the issuing university. The coordinator records the verification."
+    reason_clarity: 1.0
+    faithful: true
+
+  - case: wrong-client-rule
+    route: needs_review
+    reasons:
+      - "A background-check consent form signed by the candidate is required before screening, as the Lumio policy states."
+    context:
+      - "Lumio requires the TalentBridge agency standard only. Lumio adds no requirements of its own on top of the agency standard and the Sri Lankan identity rule."
+    reason_clarity: 1.0
+    faithful: false

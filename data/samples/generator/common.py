@@ -64,8 +64,13 @@ def html_page(
     return page
 
 
-def pdf_bytes(document: pymupdf.Document, *, title: str) -> bytes:
-    """The PDF with fixed metadata and no new file ID, so it is the same on every run."""
+def pdf_bytes(document: pymupdf.Document, *, title: str, subset: bool = False) -> bytes:
+    """The PDF with fixed metadata and no new file ID, so it is the same on every run.
+
+    `subset` keeps only the glyphs used (the evaluation set: about a third of the size); the
+    act samples keep full fonts so their committed bytes do not change."""
+    if subset:
+        document.subset_fonts()
     document.set_metadata(
         {
             "title": f"{title} ({WATERMARK})",
@@ -82,10 +87,12 @@ def pdf_bytes(document: pymupdf.Document, *, title: str) -> bytes:
     return data
 
 
-def single_page_pdf(html: str, *, title: str, size: tuple[float, float] = A4) -> bytes:
+def single_page_pdf(
+    html: str, *, title: str, size: tuple[float, float] = A4, subset: bool = False
+) -> bytes:
     with pymupdf.open() as document:
         html_page(document, html, size=size)
-        return pdf_bytes(document, title=title)
+        return pdf_bytes(document, title=title, subset=subset)
 
 
 def render_card(html: str, *, size: tuple[float, float], dpi: int = 200) -> Image.Image:

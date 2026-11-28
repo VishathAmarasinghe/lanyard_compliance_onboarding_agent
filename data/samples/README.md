@@ -20,4 +20,11 @@ The generator is deterministic: the same code and library versions give the same
 
 Identity numbers, names and contacts match the seeded candidates (`make seed`), so the samples join the seeded placements. Dates in the files are fixed; the demo reset (SPEC-27) moves the seeded placements, not these files.
 
-Edge-case samples used by the tests (Kasun's passport page, a NIC in a file named `passport.pdf`, an unrelated water bill, a Sinhala-script NIC, a bank letter with white hidden instructions, two people's NICs in one PDF, and the same passport photo at three blur levels) are built at test time by `generator/extras.py` and are not committed. SPEC-23 extends the generator for the evaluation set.
+Edge-case samples used by the tests (Kasun's passport page, a NIC in a file named `passport.pdf`, an unrelated water bill, a Sinhala-script NIC, a bank letter with white hidden instructions, two people's NICs in one PDF, and the same passport photo at three blur levels) are built at test time by `generator/extras.py` and are not committed. SPEC-23 extends the generator for the evaluation set (R23-1): `eval_people.py` (fictional people separate from the demo's), `documents.py` (every document type, with signed/unsigned, expired and too-old switches: offers and contracts, bank letters, police clearances, Orbit NDAs, Northbank consent forms, emergency-contact forms, share-code results, degrees, passports), `variants.py` (office scans, phone photos, flatbed PNGs, several documents in one PDF) and `evalset.py`, which writes `eval/datasets/samples/` and its ground truth `manifest.json`:
+
+```bash
+uv run python -m data.samples.generator eval            # make eval-samples
+uv run python -m data.samples.generator eval --check
+```
+
+The broken and adversarial attachments (the EICAR test file, an archive bomb, a password-protected or corrupt PDF, a RAR file, a photo named `contract.pdf`, hidden instructions in white text, a HEIC photo, a roster with a formula cell) are built at run time by `adversarial.py` and never written to the repository (rule 13).
