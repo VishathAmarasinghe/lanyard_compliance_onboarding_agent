@@ -18,12 +18,17 @@ SERVICE_ROLES: dict[str, str] = {
     "lanyard_workflow": "POSTGRES_WORKFLOW",
     "lanyard_ingestion": "POSTGRES_INGESTION",
     "lanyard_mcp": "POSTGRES_MCP",
+    "lanyard_prompts": "POSTGRES_PROMPTS",
+    "lanyard_prompt_watchdog": "POSTGRES_PROMPT_WATCHDOG",
 }
 """Login role name to the prefix of its `*_USER` and `*_PASSWORD` environment variables."""
 
-OPTIONAL_ROLES: frozenset[str] = frozenset({"lanyard_mcp"})
-"""Roles of optional services (the read-only MCP server, SPEC-19 R19-5): without a password in
-the environment they are left without one, and so cannot log in."""
+OPTIONAL_ROLES: frozenset[str] = frozenset(
+    {"lanyard_mcp", "lanyard_prompts", "lanyard_prompt_watchdog"}
+)
+"""Roles of optional services (the read-only MCP server, SPEC-19 R19-5; CI's prompt promotion
+and the prompt watchdog, SPEC-22): without a password in the environment they are left without
+one, and so cannot log in."""
 
 
 class SettingsMissingError(RuntimeError):

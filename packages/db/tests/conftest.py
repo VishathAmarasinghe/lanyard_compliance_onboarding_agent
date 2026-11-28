@@ -26,6 +26,8 @@ ROLE_PASSWORDS = {
     "lanyard_workflow": "test-workflow-password",
     "lanyard_ingestion": "test-ingestion-password",
     "lanyard_mcp": "test-mcp-password",
+    "lanyard_prompts": "test-prompts-password",
+    "lanyard_prompt_watchdog": "test-prompt-watchdog-password",
 }
 
 # The fixtures stop their containers themselves, so the Ryuk reaper (which only cleans up after a

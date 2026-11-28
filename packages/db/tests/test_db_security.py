@@ -249,6 +249,8 @@ def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., E
         "lanyard_workflow",
         "lanyard_ingestion",
         "lanyard_mcp",
+        "lanyard_prompts",
+        "lanyard_prompt_watchdog",
         "lanyard_reader",
         "lanyard_signoff",
     }
@@ -282,3 +284,108 @@ def test_the_mcp_role_sees_only_its_clients_cases_and_nothing_else(
         ):
             _as_mcp(db, "northbank")
             db.execute(text(f"SELECT 1 FROM {table} LIMIT 1"))  # noqa: S608
+
+
+def test_the_prompts_role_only_records_releases(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """SPEC-22: CI's promotion role adds prompt_releases and audit rows and reads nothing else."""
+    with connect("lanyard_prompts").begin() as db:
+        _as(db, TENANT)
+        db.execute(
+            text(
+                "INSERT INTO prompt_releases (name, version, label, eval_run_id, released_by) "
+                "VALUES ('lanyard/agent/system', 3, 'production', 'eval-1', 'ci')"
+            )
+        )
+        db.execute(
+            text(
+                "INSERT INTO audit_log (tenant_id, actor, action, target) "
+                "VALUES (:t, 'ci', 'prompt.promote', 'lanyard/agent/system@3')"
+            ),
+            {"t": TENANT},
+        )
+        assert db.execute(text("SELECT count(*) FROM prompt_releases")).scalar_one() == 1
+    for statement in (
+        "SELECT 1 FROM cases LIMIT 1",
+        "SELECT 1 FROM audit_log LIMIT 1",
+        "DELETE FROM prompt_releases",
+        "UPDATE prompt_releases SET version = 9",
+    ):
+        with (
+            pytest.raises(DBAPIError, match="permission denied"),
+            connect("lanyard_prompts").begin() as db,
+        ):
+            _as(db, TENANT)
+            db.execute(text(statement))
+
+
+def test_the_watchdog_role_reads_releases_and_writes_audit_rows_only(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """SPEC-22 R22-3: the watchdog can restore an approved version but never approve one."""
+    with connect().begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO prompt_releases (name, version, label, eval_run_id, released_by) "
+                "VALUES ('lanyard/read/nic', 2, 'production', 'eval-2', 'ci')"
+            )
+        )
+    with connect("lanyard_prompt_watchdog").begin() as db:
+        _as(db, TENANT)
+        rows = db.execute(text("SELECT name, version FROM prompt_releases")).all()
+        assert [(r.name, r.version) for r in rows] == [("lanyard/read/nic", 2)]
+        db.execute(
+            text(
+                "INSERT INTO audit_log (tenant_id, actor, action, target) "
+                "VALUES (:t, 'prompt-watchdog', 'prompt.label_reverted', 'lanyard/read/nic@2')"
+            ),
+            {"t": TENANT},
+        )
+    for statement in (
+        "INSERT INTO prompt_releases (name, version, label, eval_run_id, released_by) "
+        "VALUES ('lanyard/read/nic', 3, 'production', 'x', 'watchdog')",
+        "UPDATE prompt_releases SET version = 9",
+        "DELETE FROM prompt_releases",
+        "SELECT 1 FROM audit_log LIMIT 1",
+        "SELECT 1 FROM cases LIMIT 1",
+    ):
+        with (
+            pytest.raises(DBAPIError, match="permission denied"),
+            connect("lanyard_prompt_watchdog").begin() as db,
+        ):
+            _as(db, TENANT)
+            db.execute(text(statement))
+
+
+def test_the_case_view_links_the_latest_runs_trace_or_the_intakes(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """SPEC-21 R21-2: the case page's trace link is the latest agent run's trace, or the
+    intake's trace (stored on the case) while the case has no run yet."""
+    intake, run = "a" * 32, "b" * 32
+
+    def link() -> str | None:
+        with connect("lanyard_api").begin() as db:
+            _as(db, TENANT, world["lead"])
+            value: str | None = db.execute(
+                text("SELECT trace_id FROM api_case_detail WHERE case_id = 'TB-2026-0001'")
+            ).scalar_one()
+            return value
+
+    assert link() is None
+    with connect().begin() as db:
+        db.execute(text("UPDATE cases SET trace_id = :t WHERE id = 'TB-2026-0001'"), {"t": intake})
+    assert link() == intake
+    with connect().begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO agent_runs (id, tenant_id, case_id, case_version, started_at, "
+                "trace_id, observation_id) VALUES (gen_random_uuid(), :tenant, 'TB-2026-0001', "
+                "1, now(), :t, 'c0ffee0123456789')"
+            ),
+            {"tenant": TENANT, "t": run},
+        )
+    assert link() == run
+    with pytest.raises(DBAPIError, match="ck_cases_trace_id"), connect().begin() as db:
+        db.execute(text("UPDATE cases SET trace_id = 'not-a-trace' WHERE id = 'TB-2026-0001'"))
