@@ -67,3 +67,15 @@ async def test_other_failures_keep_the_normal_retry_path() -> None:
     outcome = await consumer(channel)._fail(message, RuntimeError("boom"), 0)  # type: ignore[arg-type]
     assert outcome is Outcome.RETRIED
     assert channel.default_exchange.published[0][1] == "case.normal.retry.1"
+
+
+async def test_the_override_accepts_the_base_consumers_occurred_at() -> None:
+    """The base consumer passes `occurred_at` (ADR-0044 holds); the lane override takes it."""
+    from datetime import UTC, datetime
+
+    channel = FakeChannel()
+    message = FakeMessage(attempt=0)
+    outcome = await consumer(channel)._fail(  # type: ignore[arg-type]
+        message, RuntimeError("boom"), 0, datetime.now(UTC)
+    )
+    assert outcome is Outcome.RETRIED

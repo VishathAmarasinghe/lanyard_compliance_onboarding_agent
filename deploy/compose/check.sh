@@ -16,7 +16,7 @@ ok() { printf '  \033[32mok\033[0m   %s\n' "$1"; }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=1; }
 
 echo "Services"
-for svc in postgres valkey qdrant rabbitmq seaweedfs clamav mailpit; do
+for svc in postgres valkey qdrant rabbitmq seaweedfs clamav clamav-updater mailpit; do
   state=$("${COMPOSE[@]}" ps --format '{{.Health}}' "$svc" 2>/dev/null || true)
   [[ "$state" == "healthy" ]] && ok "$svc healthy" || bad "$svc is '${state:-not running}'"
 done
@@ -62,6 +62,16 @@ if "${COMPOSE[@]}" exec -T clamav clamdscan --ping 3 >/dev/null 2>&1; then
   ok "clamd answers PING"
 else
   bad "clamd does not answer PING"
+fi
+
+# ADR-0044: clamd opens hostile files, so it has no internet; only the updater reaches ClamAV.
+clamd_nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' \
+  "$("${COMPOSE[@]}" ps -q clamav)" 2>/dev/null || true)
+[[ "$clamd_nets" != *egress* ]] && ok "clamd has no egress network" || bad "clamd is on egress"
+if "${COMPOSE[@]}" exec -T clamav-updater test -s /var/lib/clamav-status/status.json 2>/dev/null; then
+  ok "signature updater has a successful check on record"
+else
+  bad "signature updater has no successful check on record"
 fi
 
 echo "Networks"

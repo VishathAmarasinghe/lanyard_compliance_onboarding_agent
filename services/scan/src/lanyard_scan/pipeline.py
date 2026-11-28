@@ -35,6 +35,7 @@ from lanyard_scan import archive, images, office, pdf
 from lanyard_scan.clamav import ClamVersion, ScanResult
 from lanyard_scan.errors import FileRejected, ScannerUnavailable
 from lanyard_scan.filetypes import MIME, Detection, Kind, detect, name_mismatch
+from lanyard_scan.freshness import Freshness, judge, read_status
 from lanyard_scan.settings import ScanSettings
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,11 @@ _signature_age = _meter.create_gauge(
     "lanyard_clamav_signature_age_seconds",
     unit="s",
     description="Age of the ClamAV signature database (stale signatures fail closed)",
+)
+_updater_silence = _meter.create_gauge(
+    "lanyard_clamav_updater_silence_seconds",
+    unit="s",
+    description="Time since the signature updater's last successful check (ADR-0044)",
 )
 
 _EXTENSION = {Kind.PDF: "pdf", Kind.DOCX: "docx", Kind.XLSX: "xlsx", Kind.CSV: "csv"}
@@ -101,6 +107,7 @@ class Scanner:
         self._clock = clock
         self._checked_at = float("-inf")
         self._age_s: float | None = None
+        self._freshness: Freshness | None = None
         self._limits = archive.ArchiveLimits(
             max_members=settings.max_archive_members,
             max_uncompressed_bytes=settings.max_uncompressed_bytes,
@@ -113,24 +120,33 @@ class Scanner:
         return self._age_s
 
     async def ensure_fresh_signatures(self) -> float:
-        """The signature age in seconds; `ScannerUnavailable` when it is over the limit (R07-3)."""
+        """The signature age in seconds; `ScannerUnavailable` when the signatures are not
+        trusted (R07-3, ADR-0044: `freshness.judge`). A reading is reused for
+        `signature_check_interval_s`."""
         now = time.monotonic()
         if (
-            self._age_s is None
+            self._freshness is None
             or now - self._checked_at >= self._settings.signature_check_interval_s
         ):
             version = await self._clamd.version()
-            self._age_s = max(
-                (self._clock.now(UTC) - version.signatures_built_at).total_seconds(), 0.0
+            wall = self._clock.now(UTC)
+            path = self._settings.updater_status_file
+            status = await asyncio.to_thread(read_status, path) if path else None
+            self._freshness = judge(
+                self._settings,
+                age_s=max((wall - version.signatures_built_at).total_seconds(), 0.0),
+                loaded_version=version.database_version,
+                status=status,
+                now=wall,
             )
+            self._age_s = self._freshness.age_s
             self._checked_at = now
-            _signature_age.set(self._age_s)
-        limit = self._settings.signature_max_age_hours * 3600
-        if self._age_s > limit:
-            raise ScannerUnavailable(
-                f"ClamAV signatures are {self._age_s / 3600:.1f} hours old (limit {limit / 3600:g})"
-            )
-        return self._age_s
+            _signature_age.set(self._freshness.age_s)
+            if self._freshness.silence_s is not None:
+                _updater_silence.set(self._freshness.silence_s)
+        if self._freshness.refusal is not None:
+            raise ScannerUnavailable(self._freshness.refusal)
+        return self._freshness.age_s
 
     async def scan(
         self, item: Item, data: bytes, *, tenant_id: str, upload_id: uuid.UUID

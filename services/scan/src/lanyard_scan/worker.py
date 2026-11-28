@@ -33,11 +33,12 @@ from lanyard_contracts.events import (
 from lanyard_contracts.intake import UploadPurpose
 from py_common.log import log_context
 from py_common.messaging.consumer import StatelessContext
-from py_common.messaging.errors import PermanentError
+from py_common.messaging.errors import DependencyUnavailable, PermanentError
 from py_common.storage import ObjectStore
 from py_common.telemetry import current_traceparent, scan_span, set_attributes
 from py_common.telemetry import metrics as m
 
+from lanyard_scan.errors import ScannerUnavailable
 from lanyard_scan.pipeline import Item, Scanner, ScanOutput
 from lanyard_scan.settlement import Marker, Settlement
 
@@ -62,11 +63,14 @@ class ScanWorker:
         store: ObjectStore,
         settlement: Settlement,
         publisher: EnvelopePublisher,
+        *,
+        outage_hold_s: float = 0.0,
     ) -> None:
         self._scanner = scanner
         self._store = store
         self._settlement = settlement
         self._publisher = publisher
+        self._outage_hold_s = outage_hold_s
 
     async def handle(self, context: StatelessContext) -> None:
         envelope = context.envelope
@@ -85,7 +89,13 @@ class ScanWorker:
             marker = await self._settlement.read(envelope.tenant_id, file.upload_id, file.file_id)
             replayed = marker is not None
             if marker is None:
-                marker = await self._check(envelope)
+                try:
+                    marker = await self._check(envelope)
+                except ScannerUnavailable as error:
+                    if self._outage_hold_s <= 0:
+                        raise
+                    # Hold, do not drop: the file waits for the scanner (ADR-0044).
+                    raise DependencyUnavailable(str(error), hold_s=self._outage_hold_s) from error
             self._record(span, marker, replayed)
             await self._announce(envelope, marker)
             await self._settle(envelope)

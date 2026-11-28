@@ -1,8 +1,8 @@
 """The two ways a check can stop: the file is refused, or the scanner itself cannot decide.
 
 A refusal is a verdict (`scan.failed` with its reason). A scanner error is never a verdict: the
-job retries and then dead-letters, so a file is never passed because a check broke (fail closed,
-architecture section 21).
+file waits for the scanner (held, `SCAN_OUTAGE_HOLD_HOURS`), then retries and dead-letters, so a
+file is never passed because a check broke (fail closed, architecture section 21, ADR-0044).
 """
 
 from __future__ import annotations

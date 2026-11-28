@@ -22,6 +22,7 @@ from lanyard_scan.settings import ScanSettings
 from lanyard_scan.settlement import Settlement
 from lanyard_scan.worker import ScanWorker
 from py_common.messaging.consumer import StatelessContext
+from py_common.messaging.errors import DependencyUnavailable
 from scan_samples import FakeClamd, MemoryObjectStore, eicar, image_bytes, pdf_bytes
 
 TENANT = "talentbridge"
@@ -147,6 +148,21 @@ async def test_with_clamav_down_nothing_reaches_clean_and_nothing_settles(clamd:
     assert store.keys("clean") == []
     assert [k for k in store.keys("quarantine") if k.startswith("verdicts/")] == []
     assert publisher.published == []
+
+
+async def test_a_scanner_outage_holds_the_file_instead_of_dropping_it(clamd: FakeClamd) -> None:
+    """ADR-0044: the consumer holds the message (DependencyUnavailable) while the scanner is
+    down; nothing is passed, stored or announced meanwhile."""
+    store, publisher = MemoryObjectStore(), RecordingPublisher()
+    clamd.down = True
+    scan = ScanWorker(
+        Scanner(ScanSettings(), clamd), store, Settlement(store), publisher, outage_hold_s=86400
+    )
+    with pytest.raises(DependencyUnavailable) as held:
+        await scan.handle(request(store, uuid.uuid4(), "nic.pdf", pdf_bytes(), 1))
+    assert held.value.hold_s == 86400
+    assert isinstance(held.value.__cause__, ScannerUnavailable)
+    assert publisher.published == [] and store.keys("clean") == []
 
 
 async def test_content_that_does_not_match_its_hash_fails_as_corrupt(clamd: FakeClamd) -> None:

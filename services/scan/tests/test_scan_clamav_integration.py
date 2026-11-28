@@ -16,6 +16,11 @@ from scan_samples import eicar, item, pdf_bytes, zip_bytes
 
 pytestmark = pytest.mark.integration
 
+# Local laptops and CI caches may hold signatures a few days old; the age limits have their own
+# tests (test_scan_freshness.py). Both limits are raised: the hard one may not be below the soft
+# one (ADR-0044), which made these tests fail once clamd was reachable (SPEC-24 CI).
+AGE_HOURS = 24 * 30
+
 HOST = os.environ.get("SCAN_CLAMAV_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SCAN_CLAMAV_PORT", "3310"))
 
@@ -32,7 +37,10 @@ async def clamd() -> ClamdClient:
 
 async def test_real_clamav_finds_eicar_alone_and_inside_a_zip(clamd: ClamdClient) -> None:
     # Local laptops may hold signatures a few days old; the age check has its own tests.
-    scanner = Scanner(ScanSettings(signature_max_age_hours=24 * 30), clamd)
+    scanner = Scanner(
+        ScanSettings(signature_max_age_hours=AGE_HOURS, signature_hard_max_age_hours=AGE_HOURS),
+        clamd,
+    )
     for name, data in (("nic.pdf", eicar()), ("docs.zip", zip_bytes({"nic.pdf": eicar()}))):
         (output,) = await scanner.scan(
             item(name, data), data, tenant_id="t", upload_id=uuid.uuid4()
@@ -43,7 +51,10 @@ async def test_real_clamav_finds_eicar_alone_and_inside_a_zip(clamd: ClamdClient
 
 
 async def test_real_clamav_passes_a_clean_pdf(clamd: ClamdClient) -> None:
-    scanner = Scanner(ScanSettings(signature_max_age_hours=24 * 30), clamd)
+    scanner = Scanner(
+        ScanSettings(signature_max_age_hours=AGE_HOURS, signature_hard_max_age_hours=AGE_HOURS),
+        clamd,
+    )
     data = pdf_bytes()
     (output,) = await scanner.scan(
         item("degree.pdf", data), data, tenant_id="t", upload_id=uuid.uuid4()
@@ -53,6 +64,7 @@ async def test_real_clamav_passes_a_clean_pdf(clamd: ClamdClient) -> None:
 
 async def test_real_signature_age_is_reported(clamd: ClamdClient) -> None:
     age = await Scanner(
-        ScanSettings(signature_max_age_hours=24 * 30), clamd
+        ScanSettings(signature_max_age_hours=AGE_HOURS, signature_hard_max_age_hours=AGE_HOURS),
+        clamd,
     ).ensure_fresh_signatures()
     assert age >= 0

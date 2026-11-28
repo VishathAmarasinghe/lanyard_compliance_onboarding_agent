@@ -68,7 +68,13 @@ async def serve() -> None:
     try:
         publisher = await Publisher.open(connection)
         channel = await connection.channel()
-        worker = ScanWorker(Scanner(settings, clamd), store, Settlement(store), publisher)
+        worker = ScanWorker(
+            Scanner(settings, clamd),
+            store,
+            Settlement(store),
+            publisher,
+            outage_hold_s=settings.outage_hold_hours * 3600,
+        )
         consumer = StatelessConsumer(
             name="scan-worker", queue=QUEUE, handler=worker.handle, channel=channel
         )

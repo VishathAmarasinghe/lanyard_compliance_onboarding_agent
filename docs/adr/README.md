@@ -18,7 +18,7 @@ ADR-001 to ADR-030 are the decisions in `docs/architecture.md` §27. Their one-l
 | 010 | Qdrant with one collection per client | pgvector; JWT payload filters | Accepted | SPEC-27 |
 | 011 | Hybrid retrieval, RRF, cross-encoder reranking, score threshold | Dense only | Accepted | SPEC-27 |
 | 012 | Contextual chunk headers | Plain chunks | Accepted | SPEC-27 |
-| 013 | OpenAI `text-embedding-3-large`; local `bge-reranker-v2-m3` | Local BGE-M3; a hosted reranker | Accepted | SPEC-27 |
+| 013 | OpenAI `text-embedding-3-large`; local `bge-reranker-v2-m3` | Local BGE-M3; a hosted reranker | Accepted; reranker part superseded by ADR-043 (int8 build) | SPEC-27 |
 | 014 | Hosted LLMs from two providers, pinned snapshots | Self-hosted open-weight models | Accepted; providers named in ADR-032 | SPEC-27 |
 | 015 | LangChain middleware for retry and fallback; no model gateway | A LiteLLM proxy | Accepted | SPEC-27 |
 | 016 | Degraded mode: any fallback removes automatic Ready | Treating fallback output as equal | Accepted | SPEC-27 |
@@ -48,3 +48,5 @@ ADR-001 to ADR-030 are the decisions in `docs/architecture.md` §27. Their one-l
 | 040 | Request and reply over RabbitMQ (direct reply-to, short expiry, no retries) for the admin test search, policy activation and MCP discovery; only the API's broker-checked sender may activate | HTTP endpoints on workers; polling a request table | Accepted | [0040](0040-request-reply-over-rabbitmq.md) |
 | 041 | A read-only Lanyard MCP server with its own role reading one client-scoped view, one client per token | Tools in the API as a user; the workflow role filtering in code | Accepted | [0041](0041-read-only-lanyard-mcp-server.md) |
 | 042 | Deterministic custom evaluators are the only merge gates; DeepEval is the one library for judged metrics (report only); ranx, promptfoo and Langfuse keep their jobs | agentevals and Ragas beside DeepEval; no judge library | Accepted | [0042](0042-evaluation-tooling.md) |
+| 043 | The int8 build of `bge-reranker-v2-m3` for reranking: the same ranking on the retrieval set, two to three times faster on CPU, less memory | The fp32 model with a longer timeout; an English-only small reranker | Accepted | [0043](0043-int8-reranker.md) |
+| 044 | Virus signatures: a separate updater (the only ClamAV process with internet) records each successful check; up to 24 h signatures are trusted alone, up to 7 days only while the updater confirms nothing newer, never after; files wait out a scanner outage (24 h) instead of dead-lettering | One higher age limit; the scan worker asking the mirror itself | Accepted | [0044](0044-virus-signature-freshness.md) |

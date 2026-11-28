@@ -11,6 +11,8 @@ For each delivery:
    `PermanentError`) goes straight to `<queue>.dlq`; any other failure goes to
    `<queue>.retry.<n>`, whose TTL sends it back after a growing delay. After the last retry it
    goes to the dead-letter queue. Dead-lettered messages carry the reason in headers.
+   `DependencyUnavailable` (a dependency is down) holds the message instead: round the longest
+   delay queue, uncounted, until its hold time after the event has passed (ADR-0044).
 
 A handler raises `StaleMessage` to drop an out-of-date event (for example one whose
 `expected_case_version` has passed): it is recorded as handled and changes nothing else.
@@ -41,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from py_common.db import Database
 from py_common.log import log_context
 from py_common.masking import mask
-from py_common.messaging.errors import StaleMessage, is_permanent
+from py_common.messaging.errors import DependencyUnavailable, StaleMessage, is_permanent
 from py_common.messaging.topology import (
     ATTEMPT_HEADER,
     FAILED_CONSUMER_HEADER,
@@ -72,6 +74,7 @@ class Outcome(enum.StrEnum):
     RETRIED = "retried"
     DEAD_LETTERED = "dead_lettered"
     DEFERRED = "deferred"
+    HELD = "held"
 
 
 @dataclass(frozen=True)
@@ -204,7 +207,7 @@ class BaseConsumer(abc.ABC):
                 span = trace.get_current_span()
                 span.record_exception(error)
                 span.set_status(Status(StatusCode.ERROR, type(error).__name__))
-                outcome = await self._fail(message, error, attempt)
+                outcome = await self._fail(message, error, attempt, envelope.occurred_at)
                 self._count(outcome)
                 return outcome
             await message.ack()
@@ -216,8 +219,23 @@ class BaseConsumer(abc.ABC):
         m.messages.add(1, {"queue": self.queue_name, "outcome": outcome.value})
 
     async def _fail(
-        self, message: AbstractIncomingMessage, error: Exception, attempt: int
+        self,
+        message: AbstractIncomingMessage,
+        error: Exception,
+        attempt: int,
+        occurred_at: datetime | None = None,
     ) -> Outcome:
+        if isinstance(error, DependencyUnavailable) and occurred_at is not None:
+            waited = (datetime.now(UTC) - occurred_at).total_seconds()
+            if waited < error.hold_s:
+                await self.defer(message, delay_attempt=RETRY_LIMIT)
+                log.warning(
+                    "dependency unavailable; message held (%.0f of %.0f seconds): %s",
+                    waited,
+                    error.hold_s,
+                    mask(str(error)),
+                )
+                return Outcome.HELD
         if is_permanent(error) or attempt >= self._retry_limit:
             await self._dead_letter(message, error, attempt)
             return Outcome.DEAD_LETTERED
@@ -261,12 +279,14 @@ class BaseConsumer(abc.ABC):
         await message.ack()
         log.error("message dead-lettered after %d retries", attempt, exc_info=error)
 
-    async def defer(self, message: AbstractIncomingMessage) -> Outcome:
-        """Not now: send the message round the first delay queue without counting a failure
-        (back-pressure, for example a per-client concurrency cap), then acknowledge it."""
+    async def defer(self, message: AbstractIncomingMessage, *, delay_attempt: int = 1) -> Outcome:
+        """Not now: send the message round a delay queue (the first by default) without counting
+        a failure (back-pressure, for example a per-client concurrency cap, or a dependency
+        outage), then acknowledge it."""
         headers: HeadersType = dict(message.headers or {})
         await self._channel.default_exchange.publish(
-            self._copy(message, headers), routing_key=retry_queue(self.queue_name, 1)
+            self._copy(message, headers),
+            routing_key=retry_queue(self.queue_name, delay_attempt),
         )
         await message.ack()
         return Outcome.DEFERRED

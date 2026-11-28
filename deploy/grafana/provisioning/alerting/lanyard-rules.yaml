@@ -92,12 +92,12 @@ groups:
               }
 
       - uid: lanyard-stale-signatures
-        title: ClamAV signatures are stale
+        title: ClamAV signatures are getting old
         condition: C
         for: 15m
-        labels: { severity: page, area: scan }
+        labels: { severity: warn, area: scan }
         annotations:
-          summary: "Virus signatures are over 24 hours old; the scan worker fails closed."
+          summary: "Virus signatures are over 72 hours old. Scanning continues while the updater confirms ClamAV has nothing newer; past 7 days the scan worker stops scanning (ADR-0044)."
         noDataState: NoData
         execErrState: Error
         data:
@@ -112,7 +112,58 @@ groups:
                 type: threshold,
                 expression: A,
                 refId: C,
-                conditions: [{ evaluator: { type: gt, params: [86400] } }],
+                conditions: [{ evaluator: { type: gt, params: [259200] } }],
+              }
+
+      - uid: lanyard-signature-updater-silent
+        title: The ClamAV signature updater has not checked in
+        condition: C
+        for: 15m
+        labels: { severity: page, area: scan }
+        annotations:
+          summary: "clamav-updater's last successful check is over 6 hours old: it cannot reach ClamAV. Once the signatures pass 24 hours, scanning stops and files wait."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model: { expr: "max(lanyard_clamav_updater_silence_seconds)", instant: true, refId: A }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [21600] } }],
+              }
+
+      - uid: lanyard-files-held
+        title: Files are waiting for the virus scanner
+        condition: C
+        for: 10m
+        labels: { severity: page, area: scan }
+        annotations:
+          summary: "{{ $labels.queue }} is holding messages because a dependency is unavailable (the scanner is down or its signatures are not trusted). Held files dead-letter after 24 hours."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              expr: 'sum by (queue) (rate(lanyard_messaging_messages_total{outcome="held"}[10m]))'
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0] } }],
               }
 
       - uid: lanyard-error-rate

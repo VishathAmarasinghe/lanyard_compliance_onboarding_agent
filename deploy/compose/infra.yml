@@ -220,20 +220,49 @@ services:
 
   clamav:
     # The Debian image is the ClamAV project's multi-arch build (the Alpine one is amd64-only).
-    # It runs clamd and freshclam; freshclam needs egress for signature updates.
+    # Here it runs clamd only, with no internet: the process that opens hostile files cannot
+    # reach out. clamav-updater fetches the signatures; clamd reloads them itself (SelfCheck,
+    # every 10 minutes). ADR-0044.
     image: clamav/clamav-debian:1.5.5
     restart: unless-stopped
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
     volumes:
       - clamav-signatures:/var/lib/clamav
     networks:
       scan: {}
-      egress: {}
+    depends_on:
+      clamav-updater:
+        condition: service_healthy
     healthcheck:
       # Loading signatures needs several GB of memory, and the first download takes minutes.
       test: ["CMD-SHELL", "clamdcheck.sh"]
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 15m
+
+  clamav-updater:
+    # The only ClamAV process with internet access (ADR-0044): freshclam every two hours, and a
+    # record of each successful check for the scan worker (deploy/clamav/updater.sh). Healthy
+    # once the first check is recorded, so on a fresh volume clamd starts after the download.
+    image: clamav/clamav-debian:1.5.5
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/lanyard/updater.sh"]
+    environment:
+      CLAMAV_UPDATE_INTERVAL_S: ${CLAMAV_UPDATE_INTERVAL_S:-7200}
+      CLAMAV_RETRY_INTERVAL_S: ${CLAMAV_RETRY_INTERVAL_S:-900}
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+      - clamav-status:/var/lib/clamav-status
+      - ../clamav/updater.sh:/lanyard/updater.sh:ro
+    networks:
+      egress: {}
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /var/lib/clamav-status/status.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
       start_period: 15m
 
   mailpit:
@@ -302,3 +331,5 @@ volumes:
   rabbitmq-data:
   seaweedfs-data:
   clamav-signatures:
+  # The updater's last successful check, read-only in the scan worker (ADR-0044).
+  clamav-status:

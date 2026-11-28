@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, HeadersType
@@ -175,7 +175,11 @@ class LaneConsumer(Consumer):
             await self._semaphore.release(key, token)
 
     async def _fail(
-        self, message: AbstractIncomingMessage, error: Exception, attempt: int
+        self,
+        message: AbstractIncomingMessage,
+        error: Exception,
+        attempt: int,
+        occurred_at: datetime | None = None,
     ) -> Outcome:
         """A parked case (no model available, R14-6) waits on the longest delay queue as
         often as it takes, without using up its retries: an outage is not a poison message.
@@ -188,4 +192,4 @@ class LaneConsumer(Consumer):
             await message.ack()
             log.warning("case parked: no model available; retrying later")
             return Outcome.DEFERRED
-        return await super()._fail(message, error, attempt)
+        return await super()._fail(message, error, attempt, occurred_at)

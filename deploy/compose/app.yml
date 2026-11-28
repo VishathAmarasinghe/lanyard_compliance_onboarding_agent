@@ -153,6 +153,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      # The signature updater's last successful check (ADR-0044), read-only.
+      - clamav-status:/var/lib/clamav-status:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -174,6 +177,10 @@ services:
       SCAN_CLAMAV_HOST: clamav
       SCAN_CLAMAV_PORT: "3310"
       SCAN_SIGNATURE_MAX_AGE_HOURS: ${SCAN_SIGNATURE_MAX_AGE_HOURS:-24}
+      SCAN_SIGNATURE_HARD_MAX_AGE_HOURS: ${SCAN_SIGNATURE_HARD_MAX_AGE_HOURS:-168}
+      SCAN_UPDATER_STATUS_FILE: /var/lib/clamav-status/status.json
+      SCAN_UPDATER_MAX_SILENCE_HOURS: ${SCAN_UPDATER_MAX_SILENCE_HOURS:-6}
+      SCAN_OUTAGE_HOLD_HOURS: ${SCAN_OUTAGE_HOLD_HOURS:-24}
       SCAN_MAX_FILE_BYTES: ${SCAN_MAX_FILE_BYTES:-26214400}
       SCAN_MAX_ARCHIVE_MEMBERS: ${SCAN_MAX_ARCHIVE_MEMBERS:-50}
       SCAN_MAX_EXPANSION_RATIO: ${SCAN_MAX_EXPANSION_RATIO:-100}
@@ -245,6 +252,9 @@ services:
       S3_WORKFLOW_SECRET_KEY: ${S3_WORKFLOW_SECRET_KEY}
       MODEL_SERVER_URL: http://model-server:8080
       SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
+      SEARCH_RERANK_TIMEOUT_S: ${SEARCH_RERANK_TIMEOUT_S:-20}
+      SEARCH_FUSED_LIMIT: ${SEARCH_FUSED_LIMIT:-20}
+      SEARCH_POLICY_TOOL_TIMEOUT_S: ${SEARCH_POLICY_TOOL_TIMEOUT_S:-30}
       AGENT_MAX_MODEL_CALLS: ${AGENT_MAX_MODEL_CALLS:-40}
       AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-80}
       AGENT_MAX_READ_DOCUMENT_CALLS: ${AGENT_MAX_READ_DOCUMENT_CALLS:-25}
@@ -412,6 +422,9 @@ services:
       # The admin test search over rpc.knowledge (SPEC-20 R20-4) runs the agent's own search.
       MODEL_SERVER_URL: http://model-server:8080
       SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
+      SEARCH_RERANK_TIMEOUT_S: ${SEARCH_RERANK_TIMEOUT_S:-20}
+      SEARCH_FUSED_LIMIT: ${SEARCH_FUSED_LIMIT:-20}
+      SEARCH_POLICY_TOOL_TIMEOUT_S: ${SEARCH_POLICY_TOOL_TIMEOUT_S:-30}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
@@ -441,7 +454,7 @@ services:
       qdrant:
         condition: service_healthy
 
-  # The model server (SPEC-13): the bge-reranker-v2-m3 cross-encoder on CPU, with request batching.
+  # The model server (SPEC-13): the bge-reranker-v2-m3 cross-encoder (int8) on CPU, with batching.
   # On `core` only: it never reaches the internet (the model is baked into the image) and nothing
   # outside the core network reaches it.
   model-server:

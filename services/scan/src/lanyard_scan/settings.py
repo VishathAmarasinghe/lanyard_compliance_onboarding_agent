@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import Field
+from pathlib import Path
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,7 +37,29 @@ class ScanSettings(BaseSettings):
     clamav_port: int = Field(default=3310, ge=1, le=65535)
     clamav_timeout_s: float = Field(default=60.0, gt=0)
     signature_max_age_hours: float = Field(default=24.0, ge=0)
-    """ClamAV signatures older than this count as a scanner outage: retry, then dead-letter."""
+    """Signatures up to this age are trusted on their own (ADR-0044)."""
+
+    signature_hard_max_age_hours: float = Field(default=168.0, ge=0)
+    """Signatures older than this are never trusted, whatever the updater says (ADR-0044)."""
+
+    updater_status_file: Path | None = None
+    """The updater's record of its last successful check (`deploy/clamav/updater.sh`). Between
+    the two ages above, signatures are trusted only while this shows a recent check that found
+    nothing newer than what clamd has loaded. Unset: only `signature_max_age_hours` applies."""
+
+    updater_max_silence_hours: float = Field(default=6.0, gt=0)
+    """How long ago the updater's last successful check may be (it checks every two hours)."""
+
+    outage_hold_hours: float = Field(default=24.0, ge=0)
+    """While the scanner is unavailable (down, or signatures not trusted), a file waits this
+    long after its upload, re-tried every two minutes without counting failures; then it
+    retries and dead-letters as before. 0 turns holding off."""
 
     signature_check_interval_s: float = Field(default=60.0, ge=0)
     """How long a signature-age reading is reused before asking clamd again."""
+
+    @model_validator(mode="after")
+    def _hard_limit_not_below_soft(self) -> ScanSettings:
+        if self.signature_hard_max_age_hours < self.signature_max_age_hours:
+            raise ValueError("the hard signature age limit is below the soft one")
+        return self
