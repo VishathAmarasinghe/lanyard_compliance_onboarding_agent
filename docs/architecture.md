@@ -141,7 +141,7 @@ The stack is TypeScript at the edge and in the browser, Python wherever AI or fi
 | Orchestration | LangGraph + LangChain v1 (`create_agent`, middleware), Postgres checkpointer | MIT | Durable graphs, interrupts for people, built-in retry, fallback, limits and approval middleware |
 | LLMs | Two hosted providers through LangChain provider packages, pinned dated snapshots | Commercial | Best quality; no GPU to run; fallback across providers |
 | Embeddings | OpenAI `text-embedding-3-large` | Commercial | Strong multilingual retrieval; tiny corpus, so cost is trivial |
-| Reranker | `bge-reranker-v2-m3`, run locally on CPU | Apache 2.0 | No third vendor; 20 pairs per query is fast enough for async work |
+| Reranker | `bge-reranker-v2-m3` (int8 build), run locally on CPU | Apache 2.0 | No third vendor; the int8 build ranks our set exactly as the full model, two to three times faster (ADR-0043) |
 | Sparse vectors | FastEmbed `Qdrant/bm25` | Apache 2.0 | Exact-term matching for clause numbers, document names and codes |
 | Document parsing | Docling, PyMuPDF, pillow-heif, python-magic, oletools | MIT, AGPL-3.0, BSD | Layout-aware PDF parsing; HEIC photos; true file type; macro detection |
 | Virus scanning | ClamAV daemon + freshclam | GPL-2.0 | Standard, scriptable, updatable signatures |
@@ -399,7 +399,7 @@ Isolation has four layers:
 1. Build the query from the requirement and the document context.
 2. Qdrant Query API: prefetch dense top 30 and BM25 top 30, filtered by active, effective date on or before the start date, country and contract type.
 3. Fuse with RRF and keep the top 20.
-4. Rerank with `bge-reranker-v2-m3` and keep the top 5.
+4. Rerank with `bge-reranker-v2-m3` (int8 build, ADR-0043) and keep the top 5.
 5. Below the score threshold, return "no rule found", which becomes an escalation reason.
 6. Client results rank above shared results. When layers conflict, the stricter rule wins.
 
@@ -420,7 +420,7 @@ Every model call has a named role, a pinned snapshot and a tested fallback from 
 | Utility | Small, fast model | Email triage, drafting, chunk headers |
 | Judge (evaluation only) | A model from the provider not under test | No model grades its own family's work |
 | Embeddings | OpenAI `text-embedding-3-large` | One vector space for index and queries |
-| Reranker | `bge-reranker-v2-m3`, local | No third vendor |
+| Reranker | `bge-reranker-v2-m3` (int8), local | No third vendor; sized for CPU (ADR-0043) |
 
 Models are set per role in one config file, by dated snapshot, never by a "latest" alias:
 
@@ -432,7 +432,7 @@ roles:
   reader:   { primary: ..., fallback: ... }
   utility:  { primary: ..., fallback: ... }
 embeddings: { provider: openai, model: text-embedding-3-large }
-reranker:   { model: BAAI/bge-reranker-v2-m3, top_n: 5 }
+reranker:   { model: BAAI/bge-reranker-v2-m3-int8, top_n: 5 }
 ```
 
 The primary provider is chosen by a bake-off on the evaluation set (section 28).

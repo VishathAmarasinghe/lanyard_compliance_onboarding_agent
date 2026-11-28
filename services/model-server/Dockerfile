@@ -1,4 +1,4 @@
-# The model server (SPEC-13): the bge-reranker-v2-m3 cross-encoder on CPU. Build from the root:
+# The model server (SPEC-13): the bge-reranker-v2-m3 cross-encoder (int8) on CPU. Build from the root:
 #   docker build -f services/model-server/Dockerfile -t lanyard/model-server .
 # On the internal `core` network only: it has no route to the internet, so the ONNX model is
 # downloaded at build time and the server runs offline. Non-root, read-only root filesystem.
@@ -29,7 +29,7 @@ COPY tools/search_policy/pyproject.toml tools/search_policy/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-model-server --no-install-workspace
 
 # The model next: it changes only when the dependency lock or the model name does.
-ARG MODEL_SERVER_MODEL=BAAI/bge-reranker-v2-m3
+ARG MODEL_SERVER_MODEL=BAAI/bge-reranker-v2-m3-int8
 ENV HF_HOME=/tmp/hf
 RUN /app/.venv/bin/python -c "import sys; from fastembed.rerank.cross_encoder import \
 TextCrossEncoder; TextCrossEncoder(sys.argv[1], cache_dir='/models/fastembed')" \
@@ -43,7 +43,7 @@ COPY services/model-server/pyproject.toml services/model-server/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-model-server --no-editable
 
 FROM python:3.12.12-slim-bookworm
-ARG MODEL_SERVER_MODEL=BAAI/bge-reranker-v2-m3
+ARG MODEL_SERVER_MODEL=BAAI/bge-reranker-v2-m3-int8
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lanyard
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /models /models

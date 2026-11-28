@@ -1,7 +1,7 @@
 """The client for the reranker on the model server (services/model-server, architecture §12).
 
     POST {MODEL_SERVER_URL}/v1/rerank  {"query": "...", "documents": ["...", ...]}
-      -> {"model": "BAAI/bge-reranker-v2-m3", "scores": [0.93, 0.02, ...]}
+      -> {"model": "BAAI/bge-reranker-v2-m3-int8", "scores": [0.93, 0.02, ...]}
 
 Scores are relevance in [0, 1] (the sigmoid of the cross-encoder's logit), in the order sent.
 The server is on the internal `core` network; only workers reach it, never the internet.

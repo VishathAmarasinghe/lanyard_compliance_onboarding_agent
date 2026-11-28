@@ -34,7 +34,7 @@ def sigmoid(logit: float) -> float:
 
 
 class FastEmbedScorer:
-    """`bge-reranker-v2-m3` (or another FastEmbed cross-encoder), loaded once per process."""
+    """`bge-reranker-v2-m3-int8` (or another FastEmbed cross-encoder), loaded once per process."""
 
     def __init__(
         self,

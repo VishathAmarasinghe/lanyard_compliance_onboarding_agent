@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_MODEL = "BAAI/bge-reranker-v2-m3"
+DEFAULT_MODEL = "BAAI/bge-reranker-v2-m3-int8"
 
 
 class ModelServerSettings(BaseSettings):
