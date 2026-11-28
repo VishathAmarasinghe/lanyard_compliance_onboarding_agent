@@ -1,0 +1,37 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	model(model)
+	tools(tools<hr/><small><em>__tools = check_dates, check_passport_mrz, check_university, compare_fields, compare_names, draft_email, find_past_placement, get_client_rules, list_attachments, propose_route, read_document, request_human_review, resolve_client, resolve_institution, search_policy, validate_nic</em></small>)
+	WallClockAndCostBudget\2ebefore_model(WallClockAndCostBudget.before_model)
+	RecordingModelCallLimit\2ebefore_model(RecordingModelCallLimit.before_model)
+	RecordingModelCallLimit\2eafter_model(RecordingModelCallLimit.after_model)
+	RecordingToolCallLimit\5ball\5d\2eafter_model(RecordingToolCallLimit[all].after_model)
+	RecordingToolCallLimit\5bread_document\5d\2eafter_model(RecordingToolCallLimit[read_document].after_model)
+	DegradedFlagMiddleware\2eafter_model(DegradedFlagMiddleware.after_model)
+	HumanInTheLoopMiddleware\2eafter_model(HumanInTheLoopMiddleware.after_model)
+	__end__([<p>__end__</p>]):::last
+	DegradedFlagMiddleware\2eafter_model --> RecordingToolCallLimit\5bread_document\5d\2eafter_model;
+	HumanInTheLoopMiddleware\2eafter_model --> DegradedFlagMiddleware\2eafter_model;
+	RecordingModelCallLimit\2eafter_model -.-> WallClockAndCostBudget\2ebefore_model;
+	RecordingModelCallLimit\2eafter_model -.-> __end__;
+	RecordingModelCallLimit\2eafter_model -.-> tools;
+	RecordingModelCallLimit\2ebefore_model -.-> __end__;
+	RecordingModelCallLimit\2ebefore_model -.-> model;
+	RecordingToolCallLimit\5ball\5d\2eafter_model -.-> RecordingModelCallLimit\2eafter_model;
+	RecordingToolCallLimit\5ball\5d\2eafter_model -.-> __end__;
+	RecordingToolCallLimit\5bread_document\5d\2eafter_model -.-> RecordingToolCallLimit\5ball\5d\2eafter_model;
+	RecordingToolCallLimit\5bread_document\5d\2eafter_model -.-> __end__;
+	WallClockAndCostBudget\2ebefore_model -.-> RecordingModelCallLimit\2ebefore_model;
+	WallClockAndCostBudget\2ebefore_model -.-> __end__;
+	__start__ --> WallClockAndCostBudget\2ebefore_model;
+	model --> HumanInTheLoopMiddleware\2eafter_model;
+	tools -.-> WallClockAndCostBudget\2ebefore_model;
+	tools -.-> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

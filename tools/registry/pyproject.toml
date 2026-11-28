@@ -1,0 +1,27 @@
+# The typed tool registry (SPEC-14, architecture sections 9 and 19): one decorator declares a
+# tool's name, description, schemas, risk, approval rule, timeout, retry policy, enabled clients
+# and version; the server-side `ToolContext` carries the client and case, never the model.
+
+[project]
+name = "lanyard-tool-registry"
+version = "0.1.0"
+description = "Lanyard tool registry: typed tools, server-side context and the tool manifest"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "langchain>=1.5.2,<2",
+    "langchain-core>=1.8.5,<2",
+    "pydantic>=2.14.3,<3",
+    "sqlalchemy[asyncio]>=2.1.8,<2.2",
+]
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_tool_registry"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

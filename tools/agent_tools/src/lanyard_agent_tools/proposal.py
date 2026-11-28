@@ -1,0 +1,269 @@
+"""`propose_route` and the citation guard (architecture section 9; SPEC-14 commits 3 and 5).
+
+The run ends with `propose_route`. Its input names documents by ID instead of copying quotes:
+the harness fills each item's evidence from this run's own readings, so the evidence in the
+proposal is what the reader actually read. Before a proposal is accepted the guard checks it:
+
+- every reason cites only what this run retrieved or computed: a policy chunk returned by
+  `search_policy`, a code check, a document that was read, a refused file, a link, the rule set;
+- any words a reason quotes appear in the text it cites;
+- every required item has a status, and a satisfied item names a read document with evidence;
+  an item only a coordinator can verify is never marked satisfied by the agent;
+- a send_email action names a draft that `draft_email` wrote;
+- a Waiting on candidate route comes with a candidate draft.
+
+A rejected proposal is returned to the model with the problems; the harness asks once, then
+ends the run in Needs review with INVALID_OUTPUT (R14-7).
+"""
+
+from __future__ import annotations
+
+import re
+from uuid import UUID
+
+from lanyard_contracts.api import ToolRisk
+from lanyard_contracts.case import ItemState, ItemStatus, Reason, Route
+from lanyard_contracts.common import ActionType, EmailPurpose
+from lanyard_contracts.documents import Evidence, ExtractedField, Extraction, FieldStatus
+from lanyard_contracts.events import Recipient
+from lanyard_contracts.proposal import ProposedAction, ProposedRoute
+from lanyard_contracts.settings import ApprovalMode
+from lanyard_tool_registry import ToolContext, ToolError
+from pydantic import BaseModel, Field, ValidationError
+
+from lanyard_agent_tools.catalog import REGISTRY
+from lanyard_agent_tools.facts import CaseFacts
+from lanyard_agent_tools.recorder import RunRecorder
+from lanyard_agent_tools.services import recorder_of, services_of
+
+_QUOTE = re.compile(r"\"([^\"]{4,400})\"|“([^”]{4,400})”")
+_NORMAL = re.compile(r"[^\w]+")
+MAX_EVIDENCE_PER_DOCUMENT = 5
+CANDIDATE_PURPOSES = frozenset({EmailPurpose.CANDIDATE_REQUEST, EmailPurpose.RESEND_REQUEST})
+RECIPIENT_FOR: dict[EmailPurpose, Recipient] = {
+    EmailPurpose.CANDIDATE_REQUEST: Recipient.CANDIDATE,
+    EmailPurpose.REMINDER: Recipient.CANDIDATE,
+    EmailPurpose.RESEND_REQUEST: Recipient.CANDIDATE,
+    EmailPurpose.WELCOME: Recipient.CANDIDATE,
+    EmailPurpose.SIGNOFF_REQUEST: Recipient.CLIENT_HR,
+    EmailPurpose.CLIENT_HANDOFF: Recipient.CLIENT_HR,
+}
+
+
+class ItemInput(BaseModel):
+    requirement_id: str = Field(description="A requirement_id from get_client_rules.")
+    status: ItemState = Field(
+        description="satisfied (with documents), missing, not_accepted (a rule clearly "
+        "failed) or uncertain (needs a person)."
+    )
+    document_ids: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description="The read documents that satisfy (or fail) the item.",
+    )
+
+
+class ActionInput(BaseModel):
+    type: ActionType
+    email_purpose: EmailPurpose | None = None
+    draft_id: str | None = Field(default=None, description="From draft_email, for send_email.")
+
+
+class ProposalInput(BaseModel):
+    route: Route = Field(
+        description="ready, waiting_on_candidate, needs_review or client_signoff. The policy "
+        "gate may make it safer, never riskier."
+    )
+    items: list[ItemInput] = Field(description="One entry per required item from get_client_rules.")
+    reasons: list[Reason] = Field(
+        min_length=1,
+        description="Why, in plain words for the reviewer; each cites chunk_id, check_id or "
+        "document citations from this run. Quote rule text only as it appears in the chunk.",
+    )
+    actions: list[ActionInput] = Field(
+        default_factory=list,
+        description="Outbound actions by type only (for example a send_email of your draft). "
+        "The workflow runs them after the gate, with approval where needed.",
+    )
+
+
+class ProposalOutput(BaseModel):
+    accepted: bool
+    route: str
+
+
+def _normal(text: str) -> str:
+    return " ".join(_NORMAL.sub(" ", text.casefold()).split())
+
+
+def quoted_phrases(text: str) -> list[str]:
+    return [a or b for a, b in _QUOTE.findall(text)]
+
+
+def _document_key(recorder: RunRecorder, facts: CaseFacts, raw: str) -> UUID | None:
+    """A reader document ID, or a file's document ID when that file held one document."""
+    try:
+        key = UUID(raw)
+    except ValueError:
+        return None
+    if key in recorder.extractions:
+        return key
+    document = facts.document(key)
+    if document is not None:
+        reading = recorder.readings.get(document.file_id)
+        if reading is not None and len(reading.documents) == 1:
+            return reading.documents[0].extraction.document_id
+    return None
+
+
+def evidence_of(extraction: Extraction) -> list[Evidence]:
+    found = []
+    for name in type(extraction.data).model_fields:
+        value = getattr(extraction.data, name, None)
+        if not isinstance(value, ExtractedField) or value.status is not FieldStatus.FOUND:
+            continue
+        if value.evidence is not None:
+            found.append(value.evidence)
+        if len(found) >= MAX_EVIDENCE_PER_DOCUMENT:
+            break
+    return found
+
+
+def validate_proposal(
+    proposal: ProposalInput, recorder: RunRecorder, facts: CaseFacts
+) -> list[str]:
+    """Every problem with a proposal; an empty list means the guard accepts it."""
+    problems: list[str] = []
+    known = recorder.citable(facts.harness_citations)
+    for number, reason in enumerate(proposal.reasons, start=1):
+        unknown = [c for c in reason.citations if c not in known]
+        if unknown:
+            problems.append(
+                f"reason {number} ({reason.code}) cites what this run did not retrieve or "
+                f"check: {', '.join(unknown[:5])}"
+            )
+            continue
+        texts = [_normal(t) for c in reason.citations for t in recorder.cited_texts(c)]
+        for phrase in quoted_phrases(reason.text):
+            if not any(_normal(phrase) in text for text in texts):
+                problems.append(
+                    f'reason {number} ({reason.code}) quotes "{phrase[:80]}", which is not in '
+                    "the text it cites"
+                )
+    seen: set[str] = set()
+    for item in proposal.items:
+        requirement = facts.requirement(item.requirement_id)
+        if requirement is None:
+            problems.append(f"{item.requirement_id} is not a required item of this case")
+            continue
+        if item.requirement_id in seen:
+            problems.append(f"{item.requirement_id} appears twice")
+        seen.add(item.requirement_id)
+        keys = [_document_key(recorder, facts, d) for d in item.document_ids]
+        if any(k is None for k in keys):
+            problems.append(f"{item.requirement_id} names a document this run did not read")
+        if item.status is ItemState.SATISFIED:
+            if requirement.requirement.coordinator_verification and (
+                item.requirement_id not in facts.coordinator_verified
+            ):
+                problems.append(
+                    f"{item.requirement_id} can only be verified by a coordinator; mark it "
+                    "uncertain"
+                )
+            evidence = [e for k in keys if k for e in evidence_of(recorder.extractions[k])]
+            if not evidence:
+                problems.append(
+                    f"{item.requirement_id} is marked satisfied but names no read document "
+                    "with evidence"
+                )
+    missing = sorted(facts.requirement_ids - seen)
+    if missing:
+        problems.append(
+            "items must give a status for every required item; missing: " + ", ".join(missing)
+        )
+    for action in proposal.actions:
+        if action.type is ActionType.SEND_EMAIL:
+            if action.email_purpose is None:
+                problems.append("a send_email action needs email_purpose")
+            if action.draft_id is not None and action.draft_id not in recorder.drafts:
+                problems.append(
+                    f"send_email names {action.draft_id}, which draft_email did not write"
+                )
+        elif action.draft_id is not None or action.email_purpose is not None:
+            problems.append(f"{action.type.value} takes no draft_id or email_purpose")
+    if proposal.route is Route.WAITING_ON_CANDIDATE and not any(
+        d.purpose in CANDIDATE_PURPOSES for d in recorder.drafts.values()
+    ):
+        problems.append("waiting_on_candidate needs a draft_email to the candidate first")
+    return problems
+
+
+def to_proposed_route(
+    proposal: ProposalInput, recorder: RunRecorder, facts: CaseFacts
+) -> ProposedRoute:
+    """The contract proposal, with each item's evidence taken from this run's readings."""
+    items = []
+    for item in proposal.items:
+        keys = [k for k in (_document_key(recorder, facts, d) for d in item.document_ids) if k]
+        evidence = [e for k in dict.fromkeys(keys) for e in evidence_of(recorder.extractions[k])]
+        items.append(
+            ItemStatus(requirement_id=item.requirement_id, status=item.status, evidence=evidence)
+        )
+    actions = []
+    for action in proposal.actions:
+        if action.type is ActionType.SEND_EMAIL:
+            purpose = action.email_purpose or EmailPurpose.CANDIDATE_REQUEST
+            actions.append(
+                ProposedAction(
+                    type=action.type,
+                    recipient=RECIPIENT_FOR[purpose],
+                    email_purpose=purpose,
+                    draft_id=action.draft_id,
+                )
+            )
+        else:
+            actions.append(ProposedAction(type=action.type))
+    return ProposedRoute(
+        route=proposal.route, items=items, reasons=list(proposal.reasons), actions=actions
+    )
+
+
+class ProposalRejected(ToolError):  # noqa: N818 - reads as a verdict
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__(
+            "The proposal was rejected. Fix these and call propose_route again:\n- "
+            + "\n- ".join(problems)
+        )
+
+
+@REGISTRY.register(
+    name="propose_route",
+    risk=ToolRisk.TERMINAL,
+    approval=ApprovalMode.AUTOMATIC,
+    timeout_s=10,
+    version="1.0.0",
+    terminal=True,
+)
+async def propose_route(args: ProposalInput, ctx: ToolContext) -> ProposalOutput:
+    """End the run with your proposal: the route, a status for every required item with the
+    documents behind it, and the reasons, each citing the chunk_id, check_id or document
+    citation it rests on. Call it exactly once, as your last step, after reading every document
+    and checking every required item. Use ready only when every item is satisfied with
+    evidence; waiting_on_candidate when something is missing or clearly fails a rule (draft the
+    request first); needs_review when anything is uncertain, disagrees or has no rule;
+    client_signoff when the client must approve. The policy gate decides the final route.
+    """
+    services, recorder = services_of(ctx), recorder_of(ctx)
+    problems = validate_proposal(args, recorder, services.facts)
+    if problems:
+        recorder.rejections.append(problems)
+        raise ProposalRejected(problems)
+    try:
+        to_proposed_route(args, recorder, services.facts)
+    except ValidationError as error:
+        problem = f"the proposal does not fit the contract: {error.errors()[0]['msg']}"
+        recorder.rejections.append([problem])
+        raise ProposalRejected([problem]) from None
+    recorder.proposals.append(args)
+    return ProposalOutput(accepted=True, route=args.route.value)

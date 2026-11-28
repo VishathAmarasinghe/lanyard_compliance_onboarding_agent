@@ -248,7 +248,17 @@ class DocumentReader:
                 file_id=source.file_id,
                 notes=(ReadNote(NoteCode.UNREADABLE_FILE, str(error), needs_review=True),),
             )
-        classes = [await self._classify(pages, number) for number in range(1, len(pages.pages) + 1)]
+        if source.type_override is not None:
+            # The coordinator named the type: no classification, every page is that document.
+            override = source.type_override
+            classes = [
+                PageClass(number, override, 1.0, "coordinator")
+                for number in range(1, len(pages.pages) + 1)
+            ]
+        else:
+            classes = [
+                await self._classify(pages, number) for number in range(1, len(pages.pages) + 1)
+            ]
         groups = split(classes)
         limit = asyncio.Semaphore(self.settings.concurrency)
 

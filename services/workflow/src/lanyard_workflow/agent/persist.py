@@ -1,0 +1,312 @@
+"""What a Checking pass writes (SPEC-14 commit 6, R14-5).
+
+In one transaction under the case's row lock:
+
+- one `agent_runs` row: model and tool calls, tokens, cost, duration, degraded, the budget that
+  ended it, the outcome, and every version used (model snapshots, prompts, index, rules,
+  settings, tools);
+- the reader's documents and extractions (a file split into several documents gets one
+  `documents` row per document; the file's placeholder row is replaced);
+- what the email body yielded, each draft, and the pass's summary as `case_events`, so the gate
+  and a later replay read exactly what this run saw.
+
+The thread checkpoint keeps only IDs; the proposal and its evidence live here.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from lanyard_agent_tools import CaseFacts, RunRecorder
+from lanyard_contracts.api import RetrievedChunk
+from lanyard_contracts.case import Reason
+from lanyard_contracts.documents import ExtractedField, Extraction
+from lanyard_contracts.proposal import ProposedRoute
+from lanyard_workflow import cases
+from lanyard_workflow.agent.facts import placeholder_document_id
+from lanyard_workflow.agent.harness import AgentRun
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+EXTRACTION_NAMESPACE = uuid.UUID("c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f")
+CHECKING_FINISHED = "checking_finished"
+
+
+class NoRuleRecord(BaseModel):
+    query: str
+    requirement_id: str | None = None
+
+
+class PassSummary(BaseModel):
+    """The `checking_finished` event: everything the gate needs from one Checking pass."""
+
+    pass_number: int
+    run_id: uuid.UUID | None = None
+    outcome: str
+    proposal: ProposedRoute
+    forced_reasons: list[Reason] = Field(default_factory=list)
+    tools_called: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+    no_rule_found: list[NoRuleRecord] = Field(default_factory=list)
+    degraded_reasons: list[str] = Field(default_factory=list)
+    budget_hit: str | None = None
+    tool_errors: list[str] = Field(default_factory=list)
+    draft_ids: list[str] = Field(default_factory=list)
+    files_read: list[str] = Field(default_factory=list)
+    extraction_document_ids: list[str] = Field(default_factory=list)
+    chunks: list[RetrievedChunk] = Field(
+        default_factory=list, description="Policy text this pass retrieved, for citations."
+    )
+    error: str | None = None
+
+    @property
+    def degraded(self) -> bool:
+        return bool(self.degraded_reasons)
+
+
+def lowest_confidence(extraction: Extraction) -> float | None:
+    values = [
+        getattr(extraction.data, name).confidence
+        for name in type(extraction.data).model_fields
+        if isinstance(getattr(extraction.data, name, None), ExtractedField)
+        and getattr(extraction.data, name).status.value == "found"
+    ]
+    return round(min(values), 3) if values else None
+
+
+async def record_run(conn: AsyncConnection, facts: CaseFacts, run: AgentRun) -> None:
+    """The `agent_runs` row; written for every attempt, including a parked one."""
+    cost = run.cost
+    await conn.execute(
+        text(
+            """
+            INSERT INTO agent_runs (id, tenant_id, case_id, case_version, started_at, ended_at,
+                                    model_calls, tool_calls, tokens_in, tokens_out, cost_usd,
+                                    duration_ms, degraded, budget_hit, outcome, versions)
+            VALUES (:id, :tenant, :case, :version, :started, :ended, :model_calls, :tool_calls,
+                    :tokens_in, :tokens_out, CAST(:cost AS numeric), :duration, :degraded,
+                    :budget, :outcome, CAST(:versions AS jsonb))
+            ON CONFLICT (id) DO NOTHING
+            """
+        ),
+        {
+            "id": run.run_id,
+            "tenant": facts.tenant_id,
+            "case": facts.case_id,
+            "version": facts.case_version,
+            "started": run.started_at,
+            "ended": run.ended_at,
+            "model_calls": cost.model_calls,
+            "tool_calls": cost.tool_calls,
+            "tokens_in": cost.tokens_in,
+            "tokens_out": cost.tokens_out,
+            "cost": cost.cost_usd,
+            "duration": cost.duration_ms,
+            "degraded": run.degraded,
+            "budget": run.budget_hit,
+            "outcome": run.outcome.value,
+            "versions": run.versions.model_dump_json(),
+        },
+    )
+
+
+async def _store_readings(
+    conn: AsyncConnection, facts: CaseFacts, run: AgentRun, case: cases.CaseRow
+) -> list[str]:
+    recorder: RunRecorder = run.recorder
+    by_file = {d.file_id: d for d in facts.documents}
+    read_files: list[str] = []
+    for key, reading in recorder.readings.items():
+        if key in facts.stored_extractions:
+            continue  # read in an earlier pass; nothing new to store
+        document = by_file.get(key)
+        if document is None:
+            if facts.email_body is not None and key == facts.email_body.email_id:
+                await cases.append_event(
+                    conn,
+                    case,
+                    "email_body_read",
+                    f"Read the email body: {len(reading.documents)} item(s) found",
+                    payload={
+                        "email_id": str(key),
+                        "run_id": str(run.run_id),
+                        "extractions": [
+                            json.loads(d.extraction.model_dump_json()) for d in reading.documents
+                        ],
+                    },
+                )
+            continue
+        read_files.append(str(key))
+        new_ids = []
+        for doc in reading.documents:
+            extraction = doc.extraction
+            new_ids.append(extraction.document_id)
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO documents (id, tenant_id, case_id, file_id, sha256, document_type,
+                                           pages, clean_key, quality_notes)
+                    VALUES (:id, :tenant, :case, :file, :sha, :type, :pages, :key, :notes)
+                    ON CONFLICT (id) DO UPDATE SET document_type = EXCLUDED.document_type,
+                                                   pages = EXCLUDED.pages
+                    """
+                ),
+                {
+                    "id": extraction.document_id,
+                    "tenant": facts.tenant_id,
+                    "case": facts.case_id,
+                    "file": key,
+                    "sha": document.sha256,
+                    "type": extraction.data.document_type.value,
+                    "pages": list(extraction.pages),
+                    "key": document.clean_key,
+                    "notes": [n.code.value for n in doc.notes][:20],
+                },
+            )
+            await conn.execute(
+                text(
+                    "UPDATE extractions SET superseded_at = now() "
+                    "WHERE document_id = :doc AND superseded_at IS NULL"
+                ),
+                {"doc": extraction.document_id},
+            )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO extractions (id, tenant_id, document_id, case_id, run_id,
+                                             schema_version, data, confidence)
+                    VALUES (:id, :tenant, :doc, :case, :run, :schema, CAST(:data AS jsonb), :conf)
+                    ON CONFLICT (id) DO NOTHING
+                    """
+                ),
+                {
+                    "id": uuid.uuid5(
+                        EXTRACTION_NAMESPACE, f"{run.run_id}:{extraction.document_id}"
+                    ),
+                    "tenant": facts.tenant_id,
+                    "doc": extraction.document_id,
+                    "case": facts.case_id,
+                    "run": run.run_id,
+                    "schema": extraction.schema_version,
+                    "data": extraction.model_dump_json(),
+                    "conf": lowest_confidence(extraction),
+                },
+            )
+        placeholder = placeholder_document_id(key)
+        if placeholder not in new_ids and new_ids:
+            # The file's single placeholder row is replaced by the documents read from it.
+            await conn.execute(
+                text(
+                    "DELETE FROM documents d WHERE d.id = :id AND NOT EXISTS "
+                    "(SELECT 1 FROM extractions x WHERE x.document_id = d.id)"
+                ),
+                {"id": placeholder},
+            )
+    return read_files
+
+
+async def persist_pass(
+    conn: AsyncConnection,
+    facts: CaseFacts,
+    run: AgentRun,
+    summary: PassSummary,
+) -> None:
+    """Everything a finished run produced, in the caller's transaction."""
+    case = await cases.get_case(conn, facts.case_id, lock=True)
+    if case is None:
+        raise LookupError(f"no case {facts.case_id}")
+    await record_run(conn, facts, run)
+    summary.files_read = await _store_readings(conn, facts, run, case)
+    for draft in run.recorder.drafts.values():
+        await cases.append_event(
+            conn,
+            case,
+            "email_drafted",
+            f"Drafted a {draft.purpose.value.replace('_', ' ')} to the {draft.recipient}",
+            payload={
+                "pass": summary.pass_number,
+                "run_id": str(run.run_id),
+                "draft_id": draft.draft_id,
+                "purpose": draft.purpose.value,
+                "recipient": draft.recipient,
+                "to": list(draft.to),
+                "subject": draft.subject,
+                "body": draft.body,
+                "template": draft.template,
+                "items": [
+                    {"problem": i.problem, "requirement_id": i.requirement_id, "file_id": i.file_id}
+                    for i in draft.items
+                ],
+                "degraded": draft.degraded,
+            },
+        )
+    await write_summary(conn, case, summary)
+    security = any(r.code == "SECURITY_SUSPECTED_INJECTION" for r in summary.forced_reasons)
+    await conn.execute(
+        text(
+            "UPDATE cases SET degraded = :degraded, "
+            "security_flag = security_flag OR :security, updated_at = now() WHERE id = :id"
+        ),
+        {"degraded": summary.degraded, "security": security, "id": facts.case_id},
+    )
+
+
+async def write_summary(conn: AsyncConnection, case: cases.CaseRow, summary: PassSummary) -> None:
+    await cases.append_event(
+        conn,
+        case,
+        CHECKING_FINISHED,
+        f"Checking pass {summary.pass_number} finished: {summary.outcome}, "
+        f"proposed {summary.proposal.route.value}",
+        payload={"pass": summary.pass_number, "summary": json.loads(summary.model_dump_json())},
+    )
+
+
+async def load_summary(conn: AsyncConnection, case_id: str, pass_number: int) -> PassSummary | None:
+    raw: Any = (
+        await conn.execute(
+            text(
+                """
+                SELECT payload -> 'summary' FROM case_events
+                 WHERE case_id = :case AND type = :type AND payload ->> 'pass' = :pass
+                 ORDER BY seq DESC LIMIT 1
+                """
+            ),
+            {"case": case_id, "type": CHECKING_FINISHED, "pass": str(pass_number)},
+        )
+    ).scalar_one_or_none()
+    return PassSummary.model_validate(raw) if raw else None
+
+
+def summarise(
+    run: AgentRun, facts: CaseFacts, pass_number: int, proposal: ProposedRoute
+) -> PassSummary:
+    recorder = run.recorder
+    return PassSummary(
+        pass_number=pass_number,
+        run_id=run.run_id,
+        outcome=run.outcome.value,
+        proposal=proposal,
+        forced_reasons=run.forced_reasons,
+        tools_called=sorted(recorder.tools_called),
+        citations=sorted(recorder.citable(facts.harness_citations)),
+        no_rule_found=[
+            NoRuleRecord(query=n.query, requirement_id=n.requirement_id)
+            for n in recorder.no_rule_found
+        ],
+        degraded_reasons=run.degraded_reasons,
+        budget_hit=run.budget_hit,
+        tool_errors=list(recorder.tool_errors),
+        draft_ids=list(recorder.drafts),
+        extraction_document_ids=[str(k) for k in recorder.extractions],
+        chunks=list(recorder.chunks.values()),
+        error=run.error,
+    )
+
+
+def now() -> datetime:
+    return datetime.now(UTC)

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from uuid import UUID
 
+from lanyard_contracts.common import DocumentType
 from lanyard_contracts.events import ImageQuality, PassedVerdict
 
 PDF = "application/pdf"
@@ -28,6 +29,8 @@ class FileSource:
     true_type: str
     data: bytes = field(repr=False)
     image_quality: ImageQuality | None = None
+    type_override: DocumentType | None = None
+    """A coordinator named the document's type (SPEC-16 R16-3): every page is read as it."""
 
     @classmethod
     def from_verdict(cls, verdict: PassedVerdict, data: bytes) -> FileSource:

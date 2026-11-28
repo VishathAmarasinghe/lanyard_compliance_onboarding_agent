@@ -1,0 +1,454 @@
+"""The agent harness (architecture section 9; SPEC-14 commits 4 and 5).
+
+    harness = AgentHarness(layer)
+    run = await harness.run(facts, services)
+    run.outcome, run.proposal, run.forced_reasons, run.versions, run.cost
+
+Around the model, the harness:
+
+- builds the starting context (case summary, required items, files) as tagged data;
+- injects the tenant, client and case into every tool call on the server side;
+- runs the agent with the middleware stack and hard budgets;
+- takes the proposal only from an accepted `propose_route` call. A run that ends without one
+  is asked once more; then it ends as INVALID_OUTPUT (R14-7). Tool choice stays `auto`, so the
+  same run works on the OpenAI primary and on the Anthropic fallback;
+- adds the security and several-identities reasons itself when the model did not (R14-4);
+- records cost, calls and every version used, so a decision can be replayed (R14-5).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
+
+from langchain.agents import create_agent
+from langchain_core.messages import BaseMessage, HumanMessage
+from langgraph.errors import GraphRecursionError
+from lanyard_agent_tools import (
+    MULTIPLE_IDENTITIES,
+    REGISTRY,
+    SECURITY_SUSPECTED_INJECTION,
+    CaseFacts,
+    RunRecorder,
+    ToolServices,
+    to_proposed_route,
+)
+from lanyard_checks.results import check_id as make_check_id
+from lanyard_contracts.case import CostSummary, Reason, VersionsUsed
+from lanyard_contracts.documents import CheckOutcome
+from lanyard_contracts.proposal import ProposedRoute
+from lanyard_read_document import NoteCode
+from lanyard_tool_registry import ToolContext, ToolRegistry
+from lanyard_workflow.agent.middleware import build_middleware, with_prompt_variant
+from lanyard_workflow.agent.prompts import AgentPrompts, load_agent_prompts
+from lanyard_workflow.agent.settings import AgentSettings
+from py_common.llm import (
+    LlmError,
+    ModelLayer,
+    ModelRefused,
+    ModelUnavailable,
+    RunLedger,
+    model_run,
+)
+from py_common.llm.ledger import META_PROMPT_NAME, META_PROMPT_VERSION
+from py_common.telemetry import tracer
+
+log = logging.getLogger(__name__)
+
+RUN_NAMESPACE = uuid.UUID("b8e2f4a6-1c3d-4e5f-9a7b-2d4f6a8c0e13")
+
+
+class RunOutcome(StrEnum):
+    PROPOSED = "proposed"
+    INVALID_OUTPUT = "invalid_output"
+    MODEL_REFUSED = "model_refused"
+    BUDGET = "budget"
+    MODEL_UNAVAILABLE = "model_unavailable"
+
+
+@dataclass
+class AgentRun:
+    run_id: uuid.UUID
+    outcome: RunOutcome
+    proposal: ProposedRoute | None
+    forced_reasons: list[Reason]
+    recorder: RunRecorder
+    ledger: RunLedger
+    started_at: datetime
+    ended_at: datetime
+    duration_ms: int
+    versions: VersionsUsed
+    error: str | None = None
+    repairs: int = 0
+    degraded_reasons: list[str] = field(default_factory=list)
+
+    @property
+    def degraded(self) -> bool:
+        return bool(self.degraded_reasons)
+
+    @property
+    def budget_hit(self) -> str | None:
+        return self.recorder.budget_hit
+
+    @property
+    def cost(self) -> CostSummary:
+        return self.ledger.cost_summary(
+            tool_calls=len(self.recorder.tool_calls), duration_ms=self.duration_ms
+        )
+
+    @property
+    def citation(self) -> str:
+        """What a system reason about this run cites (budget, refusal, invalid output)."""
+        return f"agent_run:{self.run_id}"
+
+
+def run_id_for(case_id: str, case_version: int, attempt: int) -> uuid.UUID:
+    return uuid.uuid5(RUN_NAMESPACE, f"{case_id}:{case_version}:{attempt}")
+
+
+def starting_context(facts: CaseFacts, today: str) -> str:
+    """The case summary the agent starts from, as data (rule 14)."""
+    placement = facts.placement
+    summary = {
+        "case_id": facts.case_id,
+        "client": facts.client_name,
+        "country": placement.country if placement else None,
+        "contract_type": placement.contract_type if placement else None,
+        "role": placement.role if placement else None,
+        "start_date": placement.start_date.isoformat() if placement else None,
+        "today": today,
+        "candidate_name": facts.candidate.full_name if facts.candidate else None,
+        "files": {
+            "documents": len(facts.documents),
+            "refused": len(facts.refused_files),
+            "links_found": len(facts.links),
+            "email_body": facts.email_body is not None and bool(facts.email_body.text.strip()),
+        },
+        "required_items": [
+            {"requirement_id": r.requirement_id, "title": r.requirement.title}
+            for r in facts.requirements
+        ],
+    }
+    return (
+        '<case_summary type="data">\n'
+        + json.dumps(summary, indent=2, ensure_ascii=False)
+        + "\n</case_summary>\n\nCheck this case with the tools and end by calling propose_route."
+    )
+
+
+def forced_reasons(recorder: RunRecorder) -> list[Reason]:
+    """Reasons the gate cannot drop: every review the model asked for, plus security and
+    several-identities signals the harness adds itself when the model did not (R14-4)."""
+    reasons = list(recorder.review_requests)
+    codes = {r.code for r in reasons}
+
+    def add(code: str, text: str, citation: str) -> None:
+        reason = Reason(code=code, text=text, citations=[citation])
+        if not any(r.code == code and citation in r.citations for r in reasons):
+            reasons.append(reason)
+            codes.add(code)
+
+    for key, reading in recorder.readings.items():
+        for note in reading.all_notes:
+            if note.code is NoteCode.SECURITY:
+                add(
+                    SECURITY_SUSPECTED_INJECTION,
+                    "A document holds text that tries to instruct the system; it was treated "
+                    "as data. A compliance lead must review the case.",
+                    f"document:{note.document_id or key}",
+                )
+            elif note.code is NoteCode.SEVERAL_IDENTITIES:
+                add(
+                    MULTIPLE_IDENTITIES,
+                    f"One file holds documents of more than one person: {note.message}",
+                    f"document:{note.document_id or key}",
+                )
+    for document_id, extraction in recorder.extractions.items():
+        if extraction.security_flags:
+            add(
+                SECURITY_SUSPECTED_INJECTION,
+                "A document holds text that tries to instruct the system ("
+                + ", ".join(sorted({f.kind.value for f in extraction.security_flags}))
+                + "); it was treated as data.",
+                f"document:{document_id}",
+            )
+        if extraction.identities_detected > 1:
+            add(
+                MULTIPLE_IDENTITIES,
+                f"The file holds documents of {extraction.identities_detected} people.",
+                f"document:{document_id}",
+            )
+    for check in recorder.checks.values():
+        if check.check == "security" and check.outcome is CheckOutcome.FAIL:
+            add(
+                SECURITY_SUSPECTED_INJECTION,
+                "Text that tries to instruct the system was found; it was treated as data.",
+                check.check_id,
+            )
+    return reasons
+
+
+class AgentHarness:
+    def __init__(
+        self,
+        layer: ModelLayer,
+        *,
+        registry: ToolRegistry = REGISTRY,
+        settings: AgentSettings | None = None,
+        prompts: AgentPrompts | None = None,
+    ) -> None:
+        self.layer = layer
+        self.registry = registry
+        self.settings = settings or AgentSettings()
+        self.prompts = prompts or load_agent_prompts(self.settings.prompts_dir)
+        self._tracer = tracer("lanyard.agent")
+
+    # ----------------------------------------------------------------------------- build
+
+    def build_agent(
+        self,
+        facts: CaseFacts,
+        *,
+        model_call_limit: int | None = None,
+        tool_overrides: dict[str, bool] | None = None,
+        started: float | None = None,
+    ) -> Any:
+        specs = self.registry.enabled(facts.client_id, facts.settings.enabled_tools, tool_overrides)
+        return self._build(
+            specs,
+            tenant_id=facts.tenant_id,
+            client_id=facts.client_id,
+            case_id=facts.case_id,
+            model_call_limit=model_call_limit,
+            started=started,
+        )
+
+    def build_for_export(self) -> Any:
+        """The agent with every registered tool, for `exports/agent-graph.*` (no case)."""
+        return self._build(
+            list(self.registry),
+            tenant_id="export",
+            client_id="export",
+            case_id="EX-0000-0000",
+            model_call_limit=None,
+        )
+
+    def _build(
+        self,
+        specs: list[Any],
+        *,
+        tenant_id: str,
+        client_id: str,
+        case_id: str,
+        model_call_limit: int | None,
+        started: float | None = None,
+    ) -> Any:
+        tools = [self.registry.langchain_tool(s) for s in specs]
+        settings = self.settings
+        if model_call_limit is not None:
+            settings = settings.model_copy(update={"max_model_calls": max(1, model_call_limit)})
+        ours = build_middleware(
+            settings=settings,
+            tenant_id=tenant_id,
+            client_id=client_id,
+            case_id=case_id,
+            read_only_tools=[s.name for s in specs if s.read_only],
+            all_tools=[s.name for s in specs],
+            started=started,
+        )
+        layer_stack = with_prompt_variant(
+            self.layer.middleware("agent"), self.prompts.fallback.text
+        )
+        return create_agent(
+            model=self.layer.chat_model("agent"),
+            tools=tools,
+            system_prompt=self.prompts.primary.text,
+            middleware=[*ours, *layer_stack],
+            context_schema=ToolContext,
+            name="lanyard_agent",
+        )
+
+    # ----------------------------------------------------------------------------- run
+
+    async def run(
+        self,
+        facts: CaseFacts,
+        services: ToolServices,
+        *,
+        run_id: uuid.UUID | None = None,
+        clock: Any = None,
+        tool_overrides: dict[str, bool] | None = None,
+    ) -> AgentRun:
+        recorder = RunRecorder()
+        placement = facts.placement
+        ctx = ToolContext(
+            tenant_id=facts.tenant_id,
+            client_id=facts.client_id,
+            case_id=facts.case_id,
+            case_version=facts.case_version,
+            country=placement.country if placement else facts.settings.country.value,
+            contract_type=placement.contract_type if placement else None,
+            start_date=placement.start_date if placement else None,
+            services=services,
+            run=recorder,
+            **({"clock": clock} if clock is not None else {}),
+        )
+        run_id = run_id or run_id_for(facts.case_id, facts.case_version, 1)
+        started_at, started = datetime.now(UTC), time.monotonic()
+        outcome, error, repairs = RunOutcome.INVALID_OUTPUT, None, 0
+        messages: list[BaseMessage] = [HumanMessage(starting_context(facts, ctx.today.isoformat()))]
+        config: dict[str, Any] = {
+            "recursion_limit": self.settings.max_model_calls * 3 + 25,
+            "metadata": {
+                META_PROMPT_NAME: self.prompts.primary.name,
+                META_PROMPT_VERSION: self.prompts.primary.version,
+                "lanyard_case_id": facts.case_id,
+            },
+            "run_name": "lanyard_agent",
+        }
+        with (
+            self._tracer.start_as_current_span(
+                "agent.run", attributes={"lanyard.case_id": facts.case_id}
+            ),
+            model_run() as ledger,
+        ):
+            try:
+                while True:
+                    remaining = self.settings.max_model_calls - len(ledger.calls)
+                    if remaining <= 0:
+                        recorder.budget_hit = recorder.budget_hit or "model_calls"
+                        break
+                    agent = self.build_agent(
+                        facts,
+                        model_call_limit=remaining,
+                        tool_overrides=tool_overrides,
+                        started=started,
+                    )
+                    result = await agent.ainvoke({"messages": messages}, config=config, context=ctx)
+                    messages = list(result.get("messages", messages))
+                    if recorder.budget_hit or recorder.proposals:
+                        break
+                    if repairs >= self.settings.repair_attempts:
+                        break
+                    repairs += 1
+                    messages.append(HumanMessage(self._repair_message(recorder)))
+                    log.info("agent ended without a proposal; asking once more")
+            except ModelUnavailable as exc:
+                outcome, error = RunOutcome.MODEL_UNAVAILABLE, str(exc)
+            except ModelRefused as exc:
+                outcome, error = RunOutcome.MODEL_REFUSED, str(exc)
+            except GraphRecursionError:
+                recorder.budget_hit = recorder.budget_hit or "steps"
+            except LlmError as exc:
+                outcome, error = RunOutcome.INVALID_OUTPUT, f"{type(exc).__name__}: {exc}"
+            else:
+                error = None
+            proposal: ProposedRoute | None = None
+            if outcome not in (RunOutcome.MODEL_UNAVAILABLE, RunOutcome.MODEL_REFUSED):
+                if recorder.budget_hit:
+                    outcome = RunOutcome.BUDGET
+                elif recorder.proposals:
+                    proposal = to_proposed_route(recorder.proposals[-1], recorder, facts)
+                    outcome = RunOutcome.PROPOSED
+                else:
+                    outcome = RunOutcome.INVALID_OUTPUT
+                    error = error or "the run ended without an accepted propose_route call"
+        duration_ms = int((time.monotonic() - started) * 1000)
+        degraded = list(recorder.degraded_reasons)
+        for reason in ledger.degraded_reasons:
+            if reason not in degraded:
+                degraded.append(reason)
+        if ledger.degraded and not degraded:
+            degraded.append("a fallback model was used")
+        run = AgentRun(
+            run_id=run_id,
+            outcome=outcome,
+            proposal=proposal,
+            forced_reasons=forced_reasons(recorder),
+            recorder=recorder,
+            ledger=ledger,
+            started_at=started_at,
+            ended_at=datetime.now(UTC),
+            duration_ms=duration_ms,
+            versions=self.versions(facts, recorder, ledger),
+            error=error,
+            repairs=repairs,
+            degraded_reasons=degraded,
+        )
+        log.info(
+            "agent run finished",
+            extra={
+                "case_id": facts.case_id,
+                "outcome": outcome.value,
+                "model_calls": len(ledger.calls),
+                "tool_calls": len(recorder.tool_calls),
+                "degraded": run.degraded,
+                "budget_hit": recorder.budget_hit,
+                "repairs": repairs,
+            },
+        )
+        return run
+
+    @staticmethod
+    def _repair_message(recorder: RunRecorder) -> str:
+        problems = recorder.rejections[-1] if recorder.rejections else []
+        lines = "\n".join(f"- {p}" for p in problems) or "- no propose_route call was made"
+        return (
+            "Your run ended without an accepted proposal. Problems:\n"
+            f"{lines}\n"
+            "Fix them and call propose_route now. Do not answer in plain text."
+        )
+
+    def versions(self, facts: CaseFacts, recorder: RunRecorder, ledger: RunLedger) -> VersionsUsed:
+        snapshots = dict(ledger.snapshots) or {
+            "agent": self.layer.config.role("agent").primary.model
+        }
+        prompts: dict[str, int] = {self.prompts.primary.name: self.prompts.primary.version}
+        if any(call.provider == "anthropic" and call.role == "agent" for call in ledger.calls):
+            prompts[self.prompts.fallback.name] = self.prompts.fallback.version
+        for name, version in ledger.prompt_versions.items():
+            prompts[name] = version
+        for reading in recorder.readings.values():
+            for document in reading.documents:
+                for ref in document.prompts:
+                    prompt_name, _, prompt_version = ref.rpartition("@")
+                    if prompt_name and prompt_version.isdigit():
+                        prompts[prompt_name] = int(prompt_version)
+        if recorder.drafts:
+            prompts[self.prompts.draft.name] = self.prompts.draft.version
+        client_layer = facts.rule_set_versions.get(f"client:{facts.client_id}")
+        agency_layer = facts.rule_set_versions.get("agency:shared")
+        policy = {
+            chunk.document_title[:200]: chunk.document_version for chunk in recorder.chunks.values()
+        }
+        policy.update({f"rules:{k}"[:200]: str(v) for k, v in facts.rule_set_versions.items()})
+        return VersionsUsed(
+            rule_set_version=client_layer or agency_layer,
+            settings_version=facts.settings_version,
+            model_snapshots={k[:63]: v[:200] for k, v in snapshots.items()},
+            prompt_versions=prompts,
+            index_versions=dict(recorder.index_versions),
+            policy_versions=policy,
+            tool_versions=recorder.tool_versions,
+        )
+
+
+def system_check_id(run_id: uuid.UUID, what: str) -> str:
+    return make_check_id(what, str(run_id))
+
+
+__all__: Sequence[str] = (
+    "AgentHarness",
+    "AgentRun",
+    "RunOutcome",
+    "forced_reasons",
+    "run_id_for",
+    "starting_context",
+)

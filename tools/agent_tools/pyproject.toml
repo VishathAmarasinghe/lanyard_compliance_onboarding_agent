@@ -1,0 +1,36 @@
+# The agent's tools (SPEC-14): one module per tool, each registered once with the registry
+# decorator. Read, check, draft and signal tools only: the agent never calls a write tool.
+
+[project]
+name = "lanyard-agent-tools"
+version = "0.1.0"
+description = "Lanyard agent tools: read, check, retrieval, drafting, review and propose-route"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-checks",
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "lanyard-read-document",
+    "lanyard-resolvers",
+    "lanyard-search-policy",
+    "lanyard-tool-registry",
+    "langchain-core>=1.8.5,<2",
+    "pydantic>=2.14.3,<3",
+]
+
+[tool.uv.sources]
+lanyard-checks = { workspace = true }
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+lanyard-read-document = { workspace = true }
+lanyard-resolvers = { workspace = true }
+lanyard-search-policy = { workspace = true }
+lanyard-tool-registry = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_agent_tools"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

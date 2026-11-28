@@ -1,0 +1,240 @@
+{
+  "edges": [
+    {
+      "source": "DegradedFlagMiddleware.after_model",
+      "target": "RecordingToolCallLimit[read_document].after_model"
+    },
+    {
+      "source": "HumanInTheLoopMiddleware.after_model",
+      "target": "DegradedFlagMiddleware.after_model"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingModelCallLimit.after_model",
+      "target": "WallClockAndCostBudget.before_model"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingModelCallLimit.after_model",
+      "target": "__end__"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingModelCallLimit.after_model",
+      "target": "tools"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingModelCallLimit.before_model",
+      "target": "__end__"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingModelCallLimit.before_model",
+      "target": "model"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingToolCallLimit[all].after_model",
+      "target": "RecordingModelCallLimit.after_model"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingToolCallLimit[all].after_model",
+      "target": "__end__"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingToolCallLimit[read_document].after_model",
+      "target": "RecordingToolCallLimit[all].after_model"
+    },
+    {
+      "conditional": true,
+      "source": "RecordingToolCallLimit[read_document].after_model",
+      "target": "__end__"
+    },
+    {
+      "conditional": true,
+      "source": "WallClockAndCostBudget.before_model",
+      "target": "RecordingModelCallLimit.before_model"
+    },
+    {
+      "conditional": true,
+      "source": "WallClockAndCostBudget.before_model",
+      "target": "__end__"
+    },
+    {
+      "source": "__start__",
+      "target": "WallClockAndCostBudget.before_model"
+    },
+    {
+      "source": "model",
+      "target": "HumanInTheLoopMiddleware.after_model"
+    },
+    {
+      "conditional": true,
+      "source": "tools",
+      "target": "WallClockAndCostBudget.before_model"
+    },
+    {
+      "conditional": true,
+      "source": "tools",
+      "target": "__end__"
+    }
+  ],
+  "nodes": [
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "__start__"
+      },
+      "id": "__start__",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "model"
+      },
+      "id": "model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "prebuilt",
+          "tool_node",
+          "ToolNode"
+        ],
+        "name": "tools"
+      },
+      "id": "tools",
+      "metadata": {
+        "__tools": [
+          "check_dates",
+          "check_passport_mrz",
+          "check_university",
+          "compare_fields",
+          "compare_names",
+          "draft_email",
+          "find_past_placement",
+          "get_client_rules",
+          "list_attachments",
+          "propose_route",
+          "read_document",
+          "request_human_review",
+          "resolve_client",
+          "resolve_institution",
+          "search_policy",
+          "validate_nic"
+        ]
+      },
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "WallClockAndCostBudget.before_model"
+      },
+      "id": "WallClockAndCostBudget.before_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "RecordingModelCallLimit.before_model"
+      },
+      "id": "RecordingModelCallLimit.before_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "RecordingModelCallLimit.after_model"
+      },
+      "id": "RecordingModelCallLimit.after_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "RecordingToolCallLimit[all].after_model"
+      },
+      "id": "RecordingToolCallLimit[all].after_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "RecordingToolCallLimit[read_document].after_model"
+      },
+      "id": "RecordingToolCallLimit[read_document].after_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "DegradedFlagMiddleware.after_model"
+      },
+      "id": "DegradedFlagMiddleware.after_model",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "HumanInTheLoopMiddleware.after_model"
+      },
+      "id": "HumanInTheLoopMiddleware.after_model",
+      "type": "runnable"
+    },
+    {
+      "id": "__end__"
+    }
+  ]
+}
