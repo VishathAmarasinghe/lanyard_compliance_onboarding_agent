@@ -38,6 +38,7 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 from lanyard_search_policy.encoders import DenseQueryEncoder, SparseQueryEncoder
 from lanyard_search_policy.filters import SearchScope, policy_filter
 from lanyard_search_policy.fusion import rrf
+from lanyard_search_policy.glossary import spelled_out, with_full_terms
 from lanyard_search_policy.reranker import Reranker, RerankerUnavailable
 from lanyard_search_policy.results import Layer, SearchHit, SearchResult, to_chunk
 from lanyard_search_policy.settings import SearchSettings
@@ -122,11 +123,15 @@ class PolicySearch:
         layers = [(Layer.CLIENT, scope.client_id)] if scope.client_id != SHARED else []
         layers.append((Layer.SHARED, SHARED))
 
+        # Abbreviations: BM25 gets both forms, the embedding and the reranker the full term.
+        lexical, semantic = with_full_terms(query), spelled_out(query)
         dense_vector: list[float] | None = None
-        sparse_task = asyncio.create_task(self._sparse.encode_query(query)) if use_sparse else None
+        sparse_task = (
+            asyncio.create_task(self._sparse.encode_query(lexical)) if use_sparse else None
+        )
         if use_dense:
             try:
-                dense_vector = await self._dense.aembed_query(query)
+                dense_vector = await self._dense.aembed_query(semantic)
             except EmbeddingsUnavailable as error:
                 degraded.append("embeddings unavailable: BM25-only retrieval")
                 log.warning("embeddings unavailable; BM25 only", extra={"error": str(error)})
@@ -158,7 +163,7 @@ class PolicySearch:
                 lists[f"{layer.value}:{name}"] = ranked
 
         fused = rrf(lists, k=self.settings.rrf_k, limit=self.settings.fused_limit)
-        hits = await self._rank(query, [(f, candidates[f.key]) for f in fused], rerank, degraded)
+        hits = await self._rank(semantic, [(f, candidates[f.key]) for f in fused], rerank, degraded)
         result = SearchResult(
             query=query,
             hits=tuple(hits),

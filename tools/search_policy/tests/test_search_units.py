@@ -221,3 +221,24 @@ async def test_a_mismatched_payload_is_dropped_and_logged(
     assert result.hits == ()
     assert result.dropped_for_isolation >= 1
     assert any(getattr(r, "security_event", None) == event for r in caplog.records)
+
+
+def test_abbreviations_are_spelled_out_for_meaning_and_kept_for_keywords() -> None:
+    """SPEC-13 decisions log 2026-11-28: the scorer does not know "NIC" (SPEC-23 RC1)."""
+    from lanyard_search_policy.glossary import spelled_out, with_full_terms
+
+    question = "Can the NIC satisfy photo ID?"
+    assert spelled_out(question) == "Can the national identity card satisfy photo ID?"
+    assert with_full_terms(question) == "Can the NIC (national identity card) satisfy photo ID?"
+    assert with_full_terms("NIC or passport, which NIC format?") == (
+        "NIC (national identity card) or passport, which NIC format?"
+    )
+    assert spelled_out("Are BRPs accepted?") == "Are biometric residence permits accepted?"
+    assert spelled_out("Is a national identity card (NIC) accepted?") == (
+        "Is a national identity card accepted?"
+    )
+    assert with_full_terms("Is a national identity card (NIC) accepted?") == (
+        "Is a national identity card (NIC) accepted?"
+    )
+    assert spelled_out("Nic Perera's contract") == "Nic Perera's contract"  # a name
+    assert spelled_out("Is a signed contract required?") == "Is a signed contract required?"
