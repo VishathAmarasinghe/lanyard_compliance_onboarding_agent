@@ -1,0 +1,40 @@
+# The toolchains every job needs, from the repository's own pins: Python from .python-version
+# through uv (uv.lock), Node from .nvmrc and pnpm from package.json's packageManager
+# (pnpm-lock.yaml). Installs are frozen to the lockfiles (SPEC-24).
+name: Set up Lanyard
+description: uv and the Python environment, and/or Node, pnpm and node_modules
+inputs:
+  python:
+    description: Install uv and run `uv sync --frozen`
+    default: "true"
+  node:
+    description: Install Node and pnpm and run `pnpm install --frozen-lockfile`
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: uv
+      if: inputs.python == 'true'
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: "0.10.4"
+        python-version: "3.12"
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+    - name: Python environment
+      if: inputs.python == 'true'
+      shell: bash
+      run: uv sync --frozen
+    - name: pnpm
+      if: inputs.node == 'true'
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - name: Node
+      if: inputs.node == 'true'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - name: node_modules
+      if: inputs.node == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

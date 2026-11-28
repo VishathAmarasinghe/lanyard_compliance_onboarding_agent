@@ -1,0 +1,402 @@
+# Pull request checks (SPEC-24; architecture sections 20, 24, 25, 26).
+#
+# Path filters run inside the workflow (the `changes` job), so a job that is not needed shows as
+# skipped; `ci-ok` fails if anything failed or was cancelled and is the one check branch
+# protection requires, with `never-skip` (R24-1). Real model calls happen only in `stack`, for
+# pull requests that change the agent, prompts, tools, retrieval or the gate, once they are
+# ready for review; a new push cancels the run before it.
+name: pr
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      typescript: ${{ steps.filter.outputs.typescript }}
+      contracts: ${{ steps.filter.outputs.contracts }}
+      integration: ${{ steps.filter.outputs.integration }}
+      agent: ${{ steps.filter.outputs.agent }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            python:
+              - "**/*.py"
+              - "**/pyproject.toml"
+              - "uv.lock"
+              - "prompts/**"
+              - "config/**"
+            typescript:
+              - "**/*.ts"
+              - "**/*.tsx"
+              - "apps/**"
+              - "packages/ts-common/**"
+              - "package.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
+              - "turbo.json"
+              - "tsconfig*.json"
+              - "eslint.config.*"
+            contracts:
+              - "packages/contracts/**"
+            integration:
+              - "packages/**"
+              - "services/**"
+              - "tools/**"
+              - "deploy/**"
+              - "**/pyproject.toml"
+              - "uv.lock"
+            agent:
+              - "prompts/**"
+              - "config/**"
+              - "tools/**"
+              - "eval/**"
+              - "data/policies/**"
+              - "services/workflow/src/lanyard_workflow/agent/**"
+              - "services/workflow/src/lanyard_workflow/gate/**"
+              - "services/model-server/**"
+              - "services/ingestion/**"
+              - "packages/py-common/src/py_common/llm/**"
+              - "packages/py-common/src/py_common/prompts/**"
+            app:
+              - "apps/**"
+              - "packages/ts-common/**"
+              - "deploy/compose/**"
+
+  repo:
+    name: repo (pins, formatting, exports)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every action pinned to a commit SHA
+        run: python3 .github/scripts/check_action_pins.py
+      - uses: ./.github/actions/setup
+      - name: Prettier
+        run: pnpm exec prettier --check . --no-error-on-unmatched-pattern
+      - name: Exports match the code (R24-3)
+        run: |
+          make export-graphs
+          git diff --exit-code -- exports/ || {
+            echo "::error::exports/ is out of date: run 'make export-graphs' and commit the result"
+            exit 1
+          }
+
+  never-skip:
+    name: never-skip (isolation, gate, scan, masking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Day for the signature cache
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: ClamAV signatures (cache, R24-2)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .ci/clamav
+          key: clamav-${{ steps.day.outputs.day }}
+          restore-keys: clamav-
+      - name: Refresh signatures and start clamd (fails if none load)
+        run: |
+          .github/scripts/clamav.sh update "$PWD/.ci/clamav"
+          .github/scripts/clamav.sh start "$PWD/.ci/clamav"
+      - name: Stores for the API route tests
+        run: |
+          cp .env.example .env
+          COMPOSE="docker compose --env-file .env.example --env-file .env -f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml"
+          $COMPOSE up -d --wait --wait-timeout 300 postgres valkey seaweedfs
+          $COMPOSE --profile init run --rm create-buckets
+          make migrate
+      - name: Python (unit and integration)
+        env:
+          SCAN_CLAMAV_HOST: 127.0.0.1
+          SCAN_CLAMAV_PORT: "3310"
+        run: .github/scripts/never-skip.sh python
+      - name: Node (masking, and the API isolation routes)
+        run: .github/scripts/never-skip.sh node
+
+  python:
+    name: python (lint, types, unit)
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+      - name: Ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: mypy (strict)
+        run: uv run mypy packages/*/src services/*/src tools eval scripts
+      - name: Unit tests
+        run: uv run pytest -m "not integration"
+      - name: Gate branch coverage (100%, SPEC-15)
+        run: make gate-coverage
+
+  typescript:
+    name: typescript (lint, types, unit)
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true' || needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python: "false"
+      - name: ESLint
+        run: pnpm exec eslint . --no-error-on-unmatched-pattern
+      - name: Lint, types and tests per package
+        run: pnpm turbo run lint typecheck test
+
+  contracts:
+    name: contracts (drift)
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Generated JSON Schema, TypeScript and Zod match the contracts
+        run: make gen-check
+
+  integration:
+    name: integration (Testcontainers)
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+      # The real-ClamAV tests run in never-skip, with the signature cache.
+      - name: Integration tests
+        run: >-
+          uv run pytest -m integration
+          --ignore=services/scan/tests/test_scan_clamav_integration.py
+
+  security:
+    name: security (secrets, dependencies, code, files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: gitleaks (the pull request's commits)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+      - uses: ./.github/actions/setup
+      - name: pip-audit (every locked Python package)
+        run: |
+          uv export --frozen --all-packages --no-emit-workspace --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx --from "pip-audit==2.10.1" pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip --progress-spinner off
+      - name: Bandit (high severity fails; ruff's S rules review the rest at lint time)
+        run: uvx --from "bandit==1.9.4" bandit -q -r packages/*/src services/*/src tools/*/src -lll
+      - name: npm audit (high and critical)
+        run: pnpm audit --audit-level high
+      - name: Trivy (file system)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          skip-dirs: node_modules,.venv,eval/reports
+          exit-code: "1"
+
+  stack:
+    name: stack (Playwright, evaluation smoke)
+    needs: changes
+    if: >-
+      github.event.pull_request.draft == false &&
+      (needs.changes.outputs.agent == 'true' || needs.changes.outputs.app == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      RUN_EVAL: ${{ needs.changes.outputs.agent }}
+      RUN_E2E: ${{ needs.changes.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Disk space for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: ./.github/actions/setup
+      - name: Evaluation key (a branch in this repository only)
+        id: key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ "$RUN_EVAL" = "true" ] && [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::this pull request changes the agent, but the evaluation needs OPENAI_API_KEY, which pull requests from forks never get; a maintainer runs it from a branch in this repository"
+            exit 1
+          fi
+      - name: Settings for a small runner
+        run: |
+          cp .env.example .env
+          # The settings the SPEC-23 laptop runs used: one case at a time, and timeouts that
+          # fit a CPU reranker (each report's Environment section shows them).
+          cat >> .env <<'EOF'
+          SEARCH_RERANK_TIMEOUT_S=120
+          SEARCH_POLICY_TOOL_TIMEOUT_S=150
+          SEARCH_FUSED_LIMIT=10
+          EVAL_CONCURRENCY=1
+          EVAL_JUDGE=false
+          EOF
+      - name: Model key for the stack
+        if: env.RUN_EVAL == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" >> .env
+      - name: Day for the signature cache
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: ClamAV signatures (cache, R24-2)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .ci/clamav
+          key: clamav-${{ steps.day.outputs.day }}
+          restore-keys: clamav-
+      - name: Seed the stack's signature volume
+        run: |
+          .github/scripts/clamav.sh update "$PWD/.ci/clamav"
+          .github/scripts/clamav.sh seed-volume "$PWD/.ci/clamav" lanyard_clamav-signatures
+      - name: Start the stack
+        run: |
+          make up
+          make migrate
+          make seed
+      - name: Policies into the knowledge base
+        if: env.RUN_EVAL == 'true'
+        run: make ingest-demo
+      - name: Wait until every queue has its worker
+        run: uv run --env-file .env.example --env-file .env python -m lanyard_eval wait-ready --timeout 900
+      - name: Playwright
+        if: env.RUN_E2E == 'true'
+        run: |
+          pnpm --filter @lanyard/web exec playwright install --with-deps chromium
+          make test-e2e
+      - name: Evaluation smoke subset
+        id: eval
+        if: env.RUN_EVAL == 'true'
+        run: make eval-smoke
+      - name: Report on the pull request
+        if: always() && env.RUN_EVAL == 'true' && hashFiles('eval/reports/latest.md') != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- lanyard-evaluation -->";
+            const report = fs.readFileSync("eval/reports/latest.md", "utf8");
+            const limit = 60000;
+            const text = report.length > limit ? report.slice(0, limit) + "\n\n(cut; the full report is in the run's artifact)" : report;
+            const body = `${marker}\n${text}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find((c) => c.user.type === "Bot" && c.body.startsWith(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+      - name: Evaluation report as an artifact
+        if: always() && env.RUN_EVAL == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluation-report
+          path: eval/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Stack state on failure
+        if: failure()
+        run: |
+          COMPOSE="docker compose --env-file .env.example --env-file .env -f deploy/compose/infra.yml -f deploy/compose/dev-ports.yml -f deploy/compose/app.yml"
+          $COMPOSE ps
+          $COMPOSE logs --tail 80
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, repo, never-skip, python, typescript, contracts, integration, security, stack]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"(failure|cancelled)"'; then
+            echo "::error::a required job failed or was cancelled"
+            exit 1
+          fi
