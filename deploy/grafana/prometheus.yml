@@ -1,0 +1,24 @@
+# Prometheus on the ops VM (architecture section 23, SPEC-21). Metrics arrive from the collector
+# through the OTLP receiver (`--web.enable-otlp-receiver`): counters get `_total`, histograms
+# `_bucket`/`_sum`/`_count` and units their suffix (`lanyard_messaging_wait_seconds`). The
+# resource's service.namespace/service.name become `job`; the attributes below become labels too.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - service.namespace
+    - deployment.environment.name
+  keep_identifying_resource_attributes: true
+
+storage:
+  tsdb:
+    # The collector batches; points can arrive a little out of order.
+    out_of_order_time_window: 10m
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

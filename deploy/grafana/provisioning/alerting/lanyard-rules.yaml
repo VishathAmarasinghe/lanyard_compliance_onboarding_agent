@@ -1,0 +1,287 @@
+# Grafana alert rules (architecture section 23, SPEC-21 commit 5 and R21-5). Langfuse monitors
+# cover model quality; these cover the system. Every rule reads Prometheus; thresholds are
+# starting points to tune from real traffic, never from feel.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: lanyard-system
+    folder: Lanyard
+    interval: 1m
+    rules:
+      - uid: lanyard-dead-letter
+        title: A message was dead-lettered
+        condition: C
+        for: 0s
+        labels: { severity: page, area: messaging }
+        annotations:
+          summary: "{{ $labels.queue }} holds dead letters: a message failed every retry."
+          runbook: "Open the dead-letter queue in RabbitMQ, read the x-death headers, fix, re-drive."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: 'sum by (queue) (rabbitmq_detailed_queue_messages_ready{queue=~".+\\.dlq"}) or sum by (queue) (increase(lanyard_messaging_messages_total{outcome="dead_lettered"}[5m]))'
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0] } }],
+              }
+
+      - uid: lanyard-oldest-message
+        title: Messages wait too long in a lane
+        condition: C
+        for: 5m
+        labels: { severity: warn, area: messaging }
+        annotations:
+          summary: "{{ $labels.queue }}: p99 wait before handling is over 5 minutes."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              expr: "histogram_quantile(0.99, sum by (le, queue) (rate(lanyard_messaging_wait_seconds_bucket[10m])))"
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [300] } }],
+              }
+
+      - uid: lanyard-stuck-queue
+        title: A queue has messages and nothing consumes them
+        condition: C
+        for: 10m
+        labels: { severity: page, area: messaging }
+        annotations:
+          summary: "{{ $labels.queue }} has waiting messages and handled none for 10 minutes."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              expr: 'sum by (queue) (rabbitmq_detailed_queue_messages_ready{queue!~".+\\.(dlq|retry\\..+)"}) > 0 unless on (queue) sum by (queue) (rate(lanyard_messaging_messages_total[10m])) > 0'
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0] } }],
+              }
+
+      - uid: lanyard-stale-signatures
+        title: ClamAV signatures are stale
+        condition: C
+        for: 15m
+        labels: { severity: page, area: scan }
+        annotations:
+          summary: "Virus signatures are over 24 hours old; the scan worker fails closed."
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model: { expr: "max(lanyard_clamav_signature_age_seconds)", instant: true, refId: A }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [86400] } }],
+              }
+
+      - uid: lanyard-error-rate
+        title: Error-rate spike in message handling
+        condition: C
+        for: 10m
+        labels: { severity: warn, area: messaging }
+        annotations:
+          summary: "Over 10% of deliveries were retried or dead-lettered in the last 10 minutes."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              expr: 'sum(rate(lanyard_messaging_messages_total{outcome=~"retried|dead_lettered"}[10m])) / clamp_min(sum(rate(lanyard_messaging_messages_total[10m])), 1e-9)'
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0.1] } }],
+              }
+
+  - orgId: 1
+    name: lanyard-agent
+    folder: Lanyard
+    interval: 5m
+    rules:
+      - uid: lanyard-cost-per-case-jump
+        title: Cost per case jumped
+        condition: C
+        for: 15m
+        labels: { severity: warn, area: agent }
+        annotations:
+          summary: "The last hour's average cost per case is over twice the last day's."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              expr: "(sum(rate(lanyard_case_cost_usd_sum[1h])) / sum(rate(lanyard_case_cost_usd_count[1h]))) / clamp_min(sum(rate(lanyard_case_cost_usd_sum[1d])) / sum(rate(lanyard_case_cost_usd_count[1d])), 0.01)"
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [2] } }],
+              }
+
+      - uid: lanyard-corrections-jump
+        title: Reviewer corrections jumped
+        condition: C
+        for: 15m
+        labels: { severity: warn, area: agent }
+        annotations:
+          summary: "Field corrections per review in the last hour are over twice the last day's."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              expr: "(sum(rate(lanyard_review_corrections_total[1h])) / clamp_min(sum(rate(lanyard_review_decisions_total[1h])), 1e-9)) / clamp_min(sum(rate(lanyard_review_corrections_total[1d])) / clamp_min(sum(rate(lanyard_review_decisions_total[1d])), 1e-9), 0.05)"
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [2] } }],
+              }
+
+      - uid: lanyard-degraded-jump
+        title: Degraded agent runs jumped
+        condition: C
+        for: 15m
+        labels: { severity: warn, area: agent }
+        annotations:
+          summary: "Over 20% of agent runs in the last hour used a fallback model or prompt."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 3600, to: 0 }
+            model:
+              expr: 'sum(rate(lanyard_agent_runs_total{degraded="true"}[1h])) / clamp_min(sum(rate(lanyard_agent_runs_total[1h])), 1e-9)'
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0.2] } }],
+              }
+
+      - uid: lanyard-model-unavailable
+        title: A case is parked as "model unavailable" too long
+        condition: C
+        for: 0s
+        labels: { severity: page, area: agent }
+        annotations:
+          summary: "A case has waited longer than AGENT_MODEL_UNAVAILABLE_ALERT_MINUTES for a model."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 1800, to: 0 }
+            model:
+              {
+                expr: "sum(increase(lanyard_case_model_unavailable_alerts_total[30m]))",
+                instant: true,
+                refId: A,
+              }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0] } }],
+              }
+
+      - uid: lanyard-prompt-watchdog
+        title: A prompt's production label was moved outside CI
+        condition: C
+        for: 0s
+        labels: { severity: page, area: prompts }
+        annotations:
+          summary: "{{ $labels.prompt }}: the live production label did not match prompt_releases; the watchdog moved it back."
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              {
+                expr: "sum by (prompt) (increase(lanyard_prompt_watchdog_mismatches_total[5m]))",
+                instant: true,
+                refId: A,
+              }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              {
+                type: threshold,
+                expression: A,
+                refId: C,
+                conditions: [{ evaluator: { type: gt, params: [0] } }],
+              }
