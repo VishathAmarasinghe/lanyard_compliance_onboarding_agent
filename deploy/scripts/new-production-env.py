@@ -74,7 +74,10 @@ def bcrypt_b64(password: str) -> str:
         ]  # fmt: skip
     else:
         sys.exit("need caddy or docker to hash the admin password")
-    hashed = subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+    # The command is fixed above; only the generated password is an argument.
+    hashed = subprocess.run(  # noqa: S603
+        command, check=True, capture_output=True, text=True
+    ).stdout.strip()
     return base64.b64encode(hashed.encode()).decode()
 
 
@@ -128,7 +131,9 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             "LANGFUSE_BASE_URL": f"https://langfuse.{domain}",
             "LANGFUSE_INIT_USER_EMAIL": f"admin@{domain}",
             "GRAFANA_PUBLIC_URL": f"https://grafana.{domain}",
-            "TRACE_URL_TEMPLATE": trace.replace("http://localhost:3301", f"https://grafana.{domain}"),
+            "TRACE_URL_TEMPLATE": trace.replace(
+                "http://localhost:3301", f"https://grafana.{domain}"
+            ),
             "COOKIE_SECURE": "true",
         }
     )

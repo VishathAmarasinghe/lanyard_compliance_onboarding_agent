@@ -42,7 +42,8 @@ def upgrade() -> None:
     op.execute(f"ALTER DEFAULT PRIVILEGES IN SCHEMA {SCHEMAS} GRANT SELECT ON TABLES TO {READONLY}")
     # Withheld: session token hashes, and password hashes (every other users column stays).
     op.execute(f"REVOKE ALL ON sessions FROM {READONLY}")
-    op.execute(f"REVOKE SELECT ON users FROM {READONLY}")
+    op.execute(f"REVOKE SELECT ON users FROM {READONLY}")  # noqa: S608 - constants only
+    # The role name is a module constant.
     op.execute(
         f"""
         DO $$
@@ -55,16 +56,20 @@ def upgrade() -> None:
             EXECUTE format('GRANT SELECT (%s) ON users TO {READONLY}', cols);
         END
         $$
-        """
+        """  # noqa: S608
     )
 
 
 def downgrade() -> None:
-    op.execute(
-        "DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'lanyard_readonly') THEN "
-        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {SCHEMAS} REVOKE SELECT ON TABLES FROM {READONLY}; "
+    # Role and schema names are module constants, never input.
+    revoke = (
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {SCHEMAS} REVOKE SELECT ON TABLES FROM {READONLY}; "  # noqa: S608
         f"REVOKE ALL ON ALL TABLES IN SCHEMA {SCHEMAS} FROM {READONLY}; "
         f"REVOKE EXECUTE ON FUNCTION app.tenant_id() FROM {READONLY}; "
         f"REVOKE ALL ON SCHEMA {SCHEMAS} FROM {READONLY}; "
-        f"DROP ROLE {READONLY}; END IF; END $$"
+        f"DROP ROLE {READONLY};"
+    )
+    op.execute(
+        "DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'lanyard_readonly') "
+        f"THEN {revoke} END IF; END $$"
     )

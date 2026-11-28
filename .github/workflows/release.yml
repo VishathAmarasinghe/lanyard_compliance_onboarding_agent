@@ -1,0 +1,142 @@
+# Release: a version tag deploys that commit to the VM, after approval (SPEC-25 commit 6;
+# architecture section 25).
+#
+#   git tag v1.0.0 && git push origin v1.0.0     -> `check`: the images for that commit exist
+#   Actions > release > Run workflow, tag v1.0.0  -> `deploy`: the approval, then the deploy
+#
+# Approval: GitHub's required reviewers on an environment need a paid plan for a private repository
+# (the API refuses it), and the project sets no branch rules. So the tag alone never deploys: a
+# person with write access starts the deploy by hand for that tag (workflow_dispatch), and that run
+# is the approval, recorded in the run history and the `Lanyard - Production` environment.
+#
+# The deploy job copies the release's deploy files to /opt/lanyard/releases/<sha>/ and runs
+# deploy.sh there in --pull mode, over SSH with the restricted release key: that key can only
+# upload into the releases folder and start a deploy (deploy/scripts/ssh-gate.sh). The registry
+# token goes on stdin and lives only for this job. deploy.sh migrates, restarts one service at a
+# time, checks /readyz, runs the smoke test and rolls back to the previous release on any failure;
+# this job fails when it does.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (vX.Y.Z); running this is the approval"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # On the tag push: are main's images there? Then wait for a person to start the deploy.
+  check:
+    name: check ${{ github.ref_name }}
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Wait for the release's images (main.yml builds them on the merge to main)
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+        run: &wait-images |
+          owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in api web scan-worker workflow action-runner ingestion-worker model-server \
+            mcp-server fake-orbit-mcp outbox-relay prompt-watchdog; do
+            image="ghcr.io/${owner}/lanyard-${service}:${SHA}"
+            for attempt in $(seq 1 80); do
+              docker manifest inspect "$image" >/dev/null 2>&1 && { echo "found $image"; break; }
+              [ "$attempt" = 80 ] && { echo "::error::$image is missing; did main.yml run for $SHA?"; exit 1; }
+              sleep 30
+            done
+          done
+          docker logout ghcr.io
+      - name: Next step
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "### ${TAG} (${SHA}) is ready to deploy"
+            echo "Approve by running **Actions > release > Run workflow** with tag \`${TAG}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Started by hand for a tag: the approval. Then the deploy.
+  deploy:
+    name: deploy ${{ inputs.tag }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment:
+      name: Lanyard - Production
+      url: https://lanyard.vishathamarasinghe.com
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: The tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: The tag's commit
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the release's images
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: *wait-images
+
+      - name: Release key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/release
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/release ~/.ssh/known_hosts
+
+      - name: Copy the release's files
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          rsync -a --delete \
+            -e "ssh -i $HOME/.ssh/release -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            deploy config data scripts .env.example \
+            "deploy@${DEPLOY_HOST}:/opt/lanyard/releases/${SHA}/"
+
+      - name: Deploy (migrate, rolling restart, readiness, smoke test, rollback on failure)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          GHCR_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/release" -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "deploy@${DEPLOY_HOST}" "deploy ${SHA}"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/release

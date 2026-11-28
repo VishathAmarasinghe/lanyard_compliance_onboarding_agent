@@ -87,9 +87,9 @@ services:
     volumes:
       - ../egress/squid.conf:/etc/squid/squid.conf:ro
     tmpfs:
-      - /var/spool/squid
-      - /var/log/squid
-      - /run
+      # squid runs as `proxy` (uid 13); its logs live here, capped, and vanish on restart.
+      - /var/log/squid:uid=13,gid=13,mode=0750,size=256m
+      - /var/spool/squid:uid=13,gid=13,mode=0750,size=16m
     networks:
       egress: {}
       internet: {}
@@ -141,6 +141,9 @@ services:
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?set PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD}
+      # The image runs as a non-root user and listens on 8080 (not 80) since pgAdmin 9.
+      PGADMIN_LISTEN_ADDRESS: 0.0.0.0
+      PGADMIN_LISTEN_PORT: "8080"
       PGADMIN_SERVER_JSON_FILE: /pgadmin4/servers.json
       PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
       PGADMIN_DISABLE_POSTFIX: "true"
@@ -159,7 +162,7 @@ services:
       core: {}
       langfuse: {}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/misc/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/misc/ping"]
       interval: 15s
       timeout: 5s
       retries: 8
@@ -280,6 +283,12 @@ services:
     env_file:
       - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
     environment: &job-env
+      # The settings file carries .env.example's laptop paths (relative to a checkout); inside
+      # the images these files live under /app and /models, as each Dockerfile sets them.
+      LANYARD_MODELS_CONFIG: /app/config/models.yaml
+      PROMPTS_DIR: /app/prompts
+      REFERENCE_DIR: /app/data/reference
+      SEARCH_FASTEMBED_CACHE_DIR: /models/fastembed
       POSTGRES_HOST: postgres
       POSTGRES_HOST_PORT: "5432"
       POSTGRES_PORT: "5432"

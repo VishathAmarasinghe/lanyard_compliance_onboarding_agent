@@ -74,7 +74,7 @@ ensure_ops_network() {
 }
 
 wait_healthy() {  # <sha> <service> [timeout seconds]
-  local sha=$1 service=$2 timeout=${3:-300} waited=0 id status
+  local sha=$1 service=$2 timeout=${3:-300} waited=0 id="" status=missing
   while :; do
     id=$(compose "$sha" ps -q "$service" 2>/dev/null | head -1)
     if [ -n "$id" ]; then
@@ -114,15 +114,29 @@ readiness() {  # <sha>: step 5
 }
 
 start_stores_and_ops() {  # <sha>: step 2
-  local sha=$1
+  # Every command checks its own result: deploy.sh calls this under `||`, where bash ignores -e.
+  local sha=$1 service
   ensure_ops_network
   log "stores and ops stack"
-  # First start downloads the ClamAV signatures through the proxy: up to 20 minutes.
-  compose "$sha" up -d --wait --wait-timeout 1500 "${STORES[@]}" "${OPS[@]}"
-  compose "$sha" --profile init run --rm rabbitmq-init >/dev/null
-  compose "$sha" --profile init run --rm create-buckets >/dev/null
-  compose "$sha" --profile init run --rm langfuse-bucket >/dev/null
-  compose "$sha" run --rm ops-setup
+  # The first start downloads the ClamAV signatures through the proxy: up to 20 minutes.
+  compose "$sha" up -d --wait --wait-timeout 1500 "${STORES[@]}" "${OPS[@]}" || return 1
+  # A first boot can pass --wait before a slow store settles; wait on each one explicitly.
+  for service in postgres rabbitmq seaweedfs qdrant valkey langfuse-postgres langfuse-web; do
+    wait_healthy "$sha" "$service" 600 || return 1
+  done
+  run_job "$sha" --profile init run --rm rabbitmq-init || return 1
+  run_job "$sha" --profile init run --rm create-buckets || return 1
+  run_job "$sha" --profile init run --rm langfuse-bucket || return 1
+  run_job "$sha" run --rm ops-setup || return 1
+}
+
+run_job() {  # <sha> <compose args...>: a one-shot job, retried once (idempotent jobs only)
+  local sha=$1
+  shift
+  compose "$sha" "$@" >/dev/null && return 0
+  log "job failed, retrying in 15s: $*"
+  sleep 15
+  compose "$sha" "$@"
 }
 
 rollback_to() {  # <sha>

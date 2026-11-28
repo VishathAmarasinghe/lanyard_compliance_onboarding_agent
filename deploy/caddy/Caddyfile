@@ -37,7 +37,8 @@
 }
 
 (no_framing) {
-	header X-Frame-Options "DENY"
+	# Set unless the app already sends one (the web app does).
+	header ?X-Frame-Options "DENY"
 }
 
 (admin_gate) {
@@ -121,7 +122,7 @@ db.{$LANYARD_DOMAIN} {
 	import security_headers
 	import admin_gate
 	encode zstd gzip
-	reverse_proxy pgadmin:80 {
+	reverse_proxy pgadmin:8080 {
 		header_up X-Forwarded-Proto https
 	}
 }
@@ -139,8 +140,11 @@ qdrant.{$LANYARD_DOMAIN} {
 	import no_framing
 	import admin_gate
 	encode zstd gzip
-	redir / /dashboard 302
-	reverse_proxy qdrant:6333
+	# `route` keeps this order, after the gate (a bare redir would run before basic_auth).
+	route {
+		redir / /dashboard 302
+		reverse_proxy qdrant:6333
+	}
 }
 
 mail.{$LANYARD_DOMAIN} {

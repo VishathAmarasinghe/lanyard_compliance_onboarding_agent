@@ -84,12 +84,21 @@ if ! sops --version 2>/dev/null | grep -q "${SOPS_VERSION}"; then
   rm -rf "$tmp"
 fi
 
-log "Kernel settings (Valkey and ClickHouse)"
+log "Kernel settings (Valkey and ClickHouse; IPv6 off unless LANYARD_IPV6=1)"
 cat > /etc/sysctl.d/90-lanyard.conf <<'EOF'
 vm.overcommit_memory = 1
 vm.swappiness = 10
 net.core.somaxconn = 1024
 EOF
+# A VM whose IPv6 route is broken makes downloads (image pulls, ACME, model providers) fail at
+# random when a host answers on IPv6 first. The DNS has A records only, so nothing needs it.
+if [ "${LANYARD_IPV6:-0}" != 1 ]; then
+  cat > /etc/sysctl.d/91-lanyard-ipv6.conf <<'EOF'
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 0
+EOF
+fi
 sysctl --system >/dev/null
 
 log "Swap (${SWAP_SIZE_GB} GB)"
