@@ -83,6 +83,26 @@ EXPIRY_FIELDS: dict[DocumentType, str] = {
 }
 SIGNED_TYPES = frozenset({T.OFFER_CONTRACT, T.SIGNED_NDA, T.BACKGROUND_CHECK_CONSENT})
 
+TYPE_CHECKS: dict[str, DocumentType] = {
+    "validate_nic": T.NIC,
+    "check_passport_mrz": T.PASSPORT,
+}
+"""Checks that only make sense on one document type. A requirement that accepts several types
+(Sri Lankan identity: a NIC or a passport) lists the check for one of them; the check that runs
+is the one for the document received (SPEC-23 found passports could never be Ready)."""
+
+
+def required_checks(listed: Sequence[str], kind: DocumentType) -> list[str]:
+    """The requirement's checks for this document: a type-specific check for another type is
+    swapped for this type's own check, if it has one."""
+    own = [check for check, doc in TYPE_CHECKS.items() if doc is kind]
+    out: list[str] = []
+    for check in listed:
+        applies_to = TYPE_CHECKS.get(check)
+        chosen = own if applies_to is not None and applies_to is not kind else [check]
+        out += [c for c in chosen if c not in out]
+    return out
+
 
 def _check_key_fields() -> None:
     """Every key field must be a field of its document's schema (fails at import, not live)."""
@@ -488,7 +508,8 @@ def _assess_document(
             found.add("LOW_CONFIDENCE", Severity.REVIEW, text, [cite])
             return ItemState.UNCERTAIN, text
 
-    missing_checks = [c for c in req.requirement.required_checks if c not in inputs.tools_called]
+    checks = required_checks(req.requirement.required_checks, kind)
+    missing_checks = [c for c in checks if c not in inputs.tools_called]
     if missing_checks:
         text = f"{title}: the required check {', '.join(missing_checks)} was not run."
         found.add("REQUIRED_CHECK_NOT_RUN", Severity.REVIEW, text, [rule], system=False)

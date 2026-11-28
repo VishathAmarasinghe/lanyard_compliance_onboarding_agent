@@ -24,7 +24,7 @@ from gate_kit import (
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Reason, Route
 from lanyard_contracts.events import FailureReason
 from lanyard_workflow.gate import GateInputs, decide, safer
-from lanyard_workflow.gate.rules import SAFETY
+from lanyard_workflow.gate.rules import SAFETY, required_checks
 
 ROUTES = list(Route)
 
@@ -414,6 +414,42 @@ def test_a_failed_integrity_check_needs_review() -> None:
     assert "CHECK_FAILED" in codes(lumio(extractions=extractions))
 
 
+def test_a_check_a_correction_cleared_no_longer_stands() -> None:
+    """R16-2: once a coordinator's correction clears a failed check, the check and every
+    reason resting only on it are dropped; other reasons stay."""
+    nic = edited(
+        "kasun-nic",
+        date_of_birth={
+            **found("1997-01-13", "13/01/1997", file_id="98d486fc-7d37-5f08-bf63-ac711dbc021e"),
+            "checks": [
+                {
+                    "check_id": "check:nic_birth_date:x",
+                    "check": "nic_birth_date",
+                    "outcome": "fail",
+                    "detail": "differs",
+                }
+            ],
+        },
+    )
+    extractions = {**kasun_extractions(), str(nic.document_id): nic}
+    on_check = Reason(code="DOB_MISMATCH", text="x", citations=["check:nic_birth_date:x"])
+    other = Reason(code="NOTE", text="y", citations=["rule:z"])
+    inputs = lumio(
+        extractions=extractions,
+        cleared_checks=frozenset({"check:nic_birth_date:x"}),
+        forced_reasons=(on_check,),
+    )
+    inputs = replace(
+        inputs,
+        proposal=inputs.proposal.model_copy(
+            update={"reasons": [*inputs.proposal.reasons, on_check, other]}
+        ),
+    )
+    decision = decide(inputs)
+    assert "CHECK_FAILED" not in decision.condition_codes()
+    assert "DOB_MISMATCH" not in [r.code for r in decision.reasons]
+
+
 def test_a_valid_document_is_not_blocked_by_a_weaker_alternative() -> None:
     passport = edited(
         "priya-passport",
@@ -567,3 +603,16 @@ def test_key_fields_are_checked_against_the_schemas(monkeypatch: pytest.MonkeyPa
     monkeypatch.setitem(rules.KEY_FIELDS, DocumentType.NIC, ("full_name", "shoe_size"))
     with pytest.raises(RuntimeError, match="shoe_size"):
         rules._check_key_fields()
+
+
+def test_a_type_specific_check_follows_the_document_received() -> None:
+    """Sri Lankan identity accepts a NIC or a passport and lists validate_nic: a passport needs
+    its MRZ check instead, and a type without its own check needs none (SPEC-23 finding)."""
+    from lanyard_contracts.common import DocumentType as T
+
+    assert required_checks(["validate_nic"], T.NIC) == ["validate_nic"]
+    assert required_checks(["validate_nic"], T.PASSPORT) == ["check_passport_mrz"]
+    assert required_checks(["validate_nic", "check_passport_mrz"], T.PASSPORT) == [
+        "check_passport_mrz"
+    ]
+    assert required_checks(["validate_nic", "compare_names"], T.BRP) == ["compare_names"]
