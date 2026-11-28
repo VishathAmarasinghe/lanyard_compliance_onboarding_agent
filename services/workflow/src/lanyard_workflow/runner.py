@@ -29,6 +29,10 @@ log = logging.getLogger(__name__)
 FILES_ARRIVED = {"kind": "files_arrived"}
 
 
+class CaseBusy(RuntimeError):  # noqa: N818 - reads as a state
+    """Another runner holds the case right now; the message is retried after a delay."""
+
+
 class CaseRunner:
     def __init__(self, db: Database, graph: CompiledStateGraph[Any, Any, Any, Any]) -> None:
         self._db = db
@@ -54,10 +58,42 @@ class CaseRunner:
             # A run that stopped mid-way (a crash): continue from the last checkpoint.
             await self._graph.ainvoke(None, config)
             return True
-        if snapshot.interrupts and await self._uncovered(tenant, case_id):
+        if (
+            snapshot.interrupts
+            and snapshot.values.get("at") != "closed"
+            and await self._uncovered(tenant, case_id)
+        ):
             await self._graph.ainvoke(Command(resume=FILES_ARRIVED), config)
             return True
         return False
+
+    async def deliver(self, tenant: str, case_id: str, signal: dict[str, str]) -> bool:
+        """Resume the case's paused thread with `signal` (a person's decision, a timer, a
+        sign-off), then carry on with any new files. Raises `CaseBusy` while another runner
+        holds the case, so the message is retried; False when the thread is not paused."""
+        config = self._config(case_id)
+        async with self._db.transaction(tenant) as lock:
+            held = (
+                await lock.execute(
+                    text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"lanyard:case:{tenant}:{case_id}"},
+                )
+            ).scalar_one()
+            if not held:
+                raise CaseBusy("the case is running elsewhere")
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.values and snapshot.next and not snapshot.interrupts:
+                await self._graph.ainvoke(None, config)  # finish a crashed run first
+                snapshot = await self._graph.aget_state(config)
+            if not snapshot.interrupts:
+                log.warning("case thread is not paused; signal not delivered")
+                return False
+            await self._graph.ainvoke(Command(resume=signal), config)
+            while await self._step(tenant, case_id):
+                pass
+        if await self._uncovered(tenant, case_id):
+            await self.run(tenant, case_id)
+        return True
 
     async def run(self, tenant: str, case_id: str) -> int:
         """Run the case until it waits with nothing new; returns the steps taken here."""

@@ -8,27 +8,94 @@ graph TD;
 	received(received)
 	checking(checking)
 	gate(gate)
+	regate(regate)
 	waiting_on_candidate(waiting_on_candidate)
 	needs_review(needs_review)
 	client_signoff(client_signoff)
 	ready(ready)
+	review(review)
 	wait(wait)
+	decide(decide)
+	timer(timer)
+	signed(signed)
 	closed(closed)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> received;
 	checking --> gate;
-	client_signoff --> wait;
+	client_signoff -.-> wait;
+	closed -.-> wait;
+	decide -.-> checking;
+	decide -.-> client_signoff;
+	decide -.-> closed;
+	decide -.-> needs_review;
+	decide -.-> ready;
+	decide -.-> regate;
+	decide -.-> review;
+	decide -.-> signed;
+	decide -.-> timer;
+	decide -.-> wait;
+	decide -.-> waiting_on_candidate;
 	gate -.-> client_signoff;
 	gate -.-> needs_review;
 	gate -.-> ready;
 	gate -.-> waiting_on_candidate;
-	needs_review --> wait;
-	ready --> wait;
+	needs_review -.-> review;
+	ready -.-> wait;
 	received --> checking;
+	regate -.-> client_signoff;
+	regate -.-> needs_review;
+	regate -.-> ready;
+	regate -.-> waiting_on_candidate;
+	review -.-> checking;
+	review -.-> client_signoff;
+	review -.-> closed;
+	review -.-> decide;
+	review -.-> needs_review;
+	review -.-> ready;
+	review -.-> regate;
+	review -.-> signed;
+	review -.-> timer;
+	review -.-> wait;
+	review -.-> waiting_on_candidate;
+	signed -.-> checking;
+	signed -.-> client_signoff;
+	signed -.-> closed;
+	signed -.-> decide;
+	signed -.-> needs_review;
+	signed -.-> ready;
+	signed -.-> regate;
+	signed -.-> review;
+	signed -.-> timer;
+	signed -.-> wait;
+	signed -.-> waiting_on_candidate;
+	timer -.-> checking;
+	timer -.-> client_signoff;
+	timer -.-> closed;
+	timer -.-> decide;
+	timer -.-> needs_review;
+	timer -.-> ready;
+	timer -.-> regate;
+	timer -.-> review;
+	timer -.-> signed;
+	timer -.-> wait;
+	timer -.-> waiting_on_candidate;
 	wait -.-> checking;
+	wait -.-> client_signoff;
 	wait -.-> closed;
-	waiting_on_candidate --> wait;
-	closed --> __end__;
+	wait -.-> decide;
+	wait -.-> needs_review;
+	wait -.-> ready;
+	wait -.-> regate;
+	wait -.-> review;
+	wait -.-> signed;
+	wait -.-> timer;
+	wait -.-> waiting_on_candidate;
+	waiting_on_candidate -.-> wait;
+	gate -.-> __end__;
+	decide -.-> decide;
+	review -.-> review;
+	signed -.-> signed;
+	timer -.-> timer;
 	wait -.-> wait;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0

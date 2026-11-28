@@ -1,10 +1,9 @@
-"""The stub agent and stub gate: placeholders until SPEC-14 (agent) and SPEC-15 (policy gate).
+"""The SPEC-09 stub proposal, kept for tests and the graph export (`StubChecker`).
 
-The stub proposal looks only at what intake and the scan already know (R09-2): a case with a
-refused file, a file-sharing link, or no file at all goes to Waiting on candidate with a
-placeholder draft; a triage case and everything else go to Needs review. It never proposes
-Ready. The stub gate already keeps the gate's one promise: it may make a route safer, never
-riskier, so a Ready proposal becomes Needs review until the real gate exists.
+It looks only at what intake and the scan already know (R09-2): a case with a refused file, a
+file-sharing link, or no file at all goes to Waiting on candidate; a triage case and everything
+else go to Needs review. It never proposes Ready. Lane workers run the agent (SPEC-14) instead,
+and every proposal, the stub's included, passes the real policy gate (SPEC-15).
 """
 
 from __future__ import annotations
@@ -12,12 +11,10 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from lanyard_contracts.case import CaseState, Reason, Route
+from lanyard_contracts.case import Reason, Route
 from lanyard_contracts.proposal import ProposedRoute
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
-
-from lanyard_workflow.cases import TRANSITIONS
 
 _REFUSAL_TEXT = {
     "infected": "did not pass the virus scan; please send a fresh copy",
@@ -132,52 +129,4 @@ def stub_proposal(files: CaseFiles, *, triage: bool) -> ProposedRoute:
                 citations=["workflow.stub"],
             )
         ],
-    )
-
-
-@dataclass(frozen=True)
-class GateResult:
-    route: Route
-    reasons: list[Reason]
-    conditions: list[str]
-
-
-def stub_gate(proposal: ProposedRoute, current: CaseState) -> GateResult:
-    """Allowed from the current state, and never riskier than proposed (architecture section 8)."""
-    target = CaseState(proposal.route.value)
-    if target not in TRANSITIONS[current]:
-        return GateResult(
-            Route.NEEDS_REVIEW,
-            [
-                *proposal.reasons,
-                Reason(
-                    code="GATE_ROUTE_NOT_ALLOWED",
-                    text="That route is not allowed from the case's state; a person decides.",
-                    citations=["gate.transition"],
-                ),
-            ],
-            ["route_not_allowed"],
-        )
-    if proposal.route is Route.READY:
-        return GateResult(
-            Route.NEEDS_REVIEW,
-            [
-                *proposal.reasons,
-                Reason(
-                    code="GATE_NOT_READY",
-                    text="Automatic approval needs the policy gate; a person approves for now.",
-                    citations=["gate.stub"],
-                ),
-            ],
-            ["gate_not_available"],
-        )
-    return GateResult(proposal.route, list(proposal.reasons), [])
-
-
-def placeholder_draft(reasons: list[Reason]) -> str:
-    """A plain request listing what is needed; the real draft comes from templates (SPEC-15)."""
-    lines = "\n".join(f"- {reason.text}" for reason in reasons)
-    return (
-        "Hello,\n\nThank you for your email. To continue, we need the following:\n"
-        f"{lines}\n\nThank you."
     )

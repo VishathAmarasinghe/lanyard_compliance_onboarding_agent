@@ -9,8 +9,74 @@
       "target": "gate"
     },
     {
+      "conditional": true,
       "source": "client_signoff",
       "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "closed",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "closed"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "decide"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "regate"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "review"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "signed"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "timer"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "decide",
+      "target": "waiting_on_candidate"
     },
     {
       "conditional": true,
@@ -33,10 +99,12 @@
       "target": "waiting_on_candidate"
     },
     {
+      "conditional": true,
       "source": "needs_review",
-      "target": "wait"
+      "target": "review"
     },
     {
+      "conditional": true,
       "source": "ready",
       "target": "wait"
     },
@@ -46,8 +114,213 @@
     },
     {
       "conditional": true,
+      "source": "regate",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "regate",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "regate",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "regate",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "closed"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "decide"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "regate"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "review"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "signed"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "timer"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "review",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "closed"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "decide"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "regate"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "review"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "signed"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "timer"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "signed",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "client_signoff"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "closed"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "decide"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "regate"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "review"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "signed"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "timer"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "wait"
+    },
+    {
+      "conditional": true,
+      "source": "timer",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "conditional": true,
       "source": "wait",
       "target": "checking"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "client_signoff"
     },
     {
       "conditional": true,
@@ -57,14 +330,56 @@
     {
       "conditional": true,
       "source": "wait",
+      "target": "decide"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "needs_review"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "ready"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "regate"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "review"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "signed"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
+      "target": "timer"
+    },
+    {
+      "conditional": true,
+      "source": "wait",
       "target": "wait"
     },
     {
+      "conditional": true,
+      "source": "wait",
+      "target": "waiting_on_candidate"
+    },
+    {
+      "conditional": true,
       "source": "waiting_on_candidate",
       "target": "wait"
     },
     {
-      "source": "closed",
+      "conditional": true,
+      "source": "gate",
       "target": "__end__"
     }
   ],
@@ -129,6 +444,19 @@
           "_runnable",
           "RunnableCallable"
         ],
+        "name": "regate"
+      },
+      "id": "regate",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
         "name": "waiting_on_candidate"
       },
       "id": "waiting_on_candidate",
@@ -181,9 +509,61 @@
           "_runnable",
           "RunnableCallable"
         ],
+        "name": "review"
+      },
+      "id": "review",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
         "name": "wait"
       },
       "id": "wait",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "decide"
+      },
+      "id": "decide",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "timer"
+      },
+      "id": "timer",
+      "type": "runnable"
+    },
+    {
+      "data": {
+        "id": [
+          "langgraph",
+          "_internal",
+          "_runnable",
+          "RunnableCallable"
+        ],
+        "name": "signed"
+      },
+      "id": "signed",
       "type": "runnable"
     },
     {

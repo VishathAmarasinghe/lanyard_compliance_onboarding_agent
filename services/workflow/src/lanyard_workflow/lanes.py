@@ -1,7 +1,7 @@
 """Lanes, urgency and fairness (architecture sections 17 and 22, SPEC-09 R09-4).
 
-- A case is urgent when its start date is within the client's urgent window. Until the working-day
-  calendar arrives (SPEC-18) the window is counted in calendar days.
+- A case is urgent when its start date is within the client's urgent window, counted in working
+  days in the placement country's calendar (SPEC-18 R18-5; calendar days when it is unknown).
 - Roster child cases always run on the bulk lane, so a roster never delays a single case.
 - Each lane is its own queue and its own worker pool; the urgent pool is never shared, so urgent
   cases always have reserved consumers.
@@ -18,13 +18,17 @@ import uuid
 from datetime import date
 from typing import Protocol
 
-from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
+from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, HeadersType
 from lanyard_contracts.case import Lane, Priority
 from lanyard_contracts.events import parse_envelope
+from py_common.calendar import working_days_until
 from py_common.db import Database
 from py_common.messaging.consumer import Consumer, Handler, Outcome
+from py_common.messaging.topology import RETRY_LIMIT, retry_queue
 from pydantic import ValidationError
 from sqlalchemy import text
+
+from lanyard_workflow.checking import CaseParked
 
 log = logging.getLogger(__name__)
 
@@ -39,12 +43,10 @@ def choose_lane(
     urgent_window_days: int | None,
     roster_child: bool,
     today: date,
+    country: str | None = None,
 ) -> tuple[Priority, Lane]:
-    urgent = (
-        start_date is not None
-        and urgent_window_days is not None
-        and (start_date - today).days <= urgent_window_days
-    )
+    days = working_days_until(country, start_date, today)
+    urgent = days is not None and urgent_window_days is not None and days <= urgent_window_days
     priority = Priority.URGENT if urgent else Priority.NORMAL
     if roster_child:
         return priority, Lane.BULK
@@ -171,3 +173,19 @@ class LaneConsumer(Consumer):
             return await super().process(message)
         finally:
             await self._semaphore.release(key, token)
+
+    async def _fail(
+        self, message: AbstractIncomingMessage, error: Exception, attempt: int
+    ) -> Outcome:
+        """A parked case (no model available, R14-6) waits on the longest delay queue as
+        often as it takes, without using up its retries: an outage is not a poison message.
+        The case shows "model unavailable" and alerts once it waits too long (SPEC-14)."""
+        if isinstance(error, CaseParked):
+            headers: HeadersType = dict(message.headers or {})
+            await self._channel.default_exchange.publish(
+                self._copy(message, headers), routing_key=retry_queue(self.queue_name, RETRY_LIMIT)
+            )
+            await message.ack()
+            log.warning("case parked: no model available; retrying later")
+            return Outcome.DEFERRED
+        return await super()._fail(message, error, attempt)

@@ -3,7 +3,9 @@
 `WORKFLOW_ROLE=intake` consumes `case.files_ready`: it matches each settled upload to a case and
 queues the case on its lane. `WORKFLOW_ROLE=lane` with `WORKFLOW_LANE=urgent|normal|bulk` is
 one lane's worker pool: it runs case graphs, with a per-client cap (R09-4). Each pool is its own
-container, so the urgent lane always has reserved consumers.
+container, so the urgent lane always has reserved consumers. `WORKFLOW_ROLE=decisions` consumes
+people's decisions, client sign-offs and fired timers, and resumes each paused case (SPEC-16,
+SPEC-18).
 """
 
 from __future__ import annotations
@@ -14,8 +16,6 @@ import functools
 import logging
 import signal
 import sys
-import time
-from pathlib import Path
 
 from py_common.db import Database
 from py_common.llm import EmbeddingModelMismatch
@@ -26,6 +26,8 @@ from py_common.settings import ServiceSettings, postgres_url, rabbitmq_url
 from py_common.telemetry import init_telemetry
 from valkey.asyncio import Valkey
 
+from lanyard_workflow import heartbeat
+from lanyard_workflow.checking import AgentChecker, Checker, StubChecker
 from lanyard_workflow.checkpoints import checkpointer
 from lanyard_workflow.graph import CaseNodes, build_case_graph
 from lanyard_workflow.intake import handle_files_ready
@@ -36,7 +38,7 @@ from lanyard_workflow.vectors import check_embedding_stamps
 
 log = logging.getLogger("lanyard_workflow")
 
-HEARTBEAT_FILE = Path("/tmp/lanyard-workflow-heartbeat")  # noqa: S108 - tmpfs in the container
+HEARTBEAT_FILE = heartbeat.WORKFLOW
 
 
 async def _heartbeat(stop: asyncio.Event) -> None:
@@ -48,7 +50,8 @@ async def _heartbeat(stop: asyncio.Event) -> None:
 
 async def serve() -> None:
     settings = WorkflowSettings()
-    name = "workflow-intake" if settings.role == "intake" else f"workflow-{settings.lane.value}"
+    suffix = settings.lane.value if settings.role == "lane" else settings.role
+    name = f"workflow-{suffix}"
     service = ServiceSettings(service_name=name)
     configure_logging(service.service_name, service.log_level)
     init_telemetry(service.service_name)
@@ -77,40 +80,87 @@ async def serve() -> None:
         stack.push_async_callback(db.dispose)
         stack.push_async_callback(connection.close)
         channel = await connection.channel()
-        consumer: BaseConsumer
+        consumers: list[BaseConsumer] = []
         if settings.role == "intake":
-            consumer = Consumer(
-                name="workflow.files_ready",
-                queue="case.files_ready",
-                handler=handle_files_ready,
-                db=db,
-                channel=channel,
+            consumers.append(
+                Consumer(
+                    name="workflow.files_ready",
+                    queue="case.files_ready",
+                    handler=handle_files_ready,
+                    db=db,
+                    channel=channel,
+                )
             )
         else:
             saver = await stack.enter_async_context(checkpointer(max_size=settings.db_pool_size))
-            graph = build_case_graph(CaseNodes(db), saver)
+            checker: Checker
+            if settings.agent:
+                from lanyard_agent_tools import REGISTRY
+                from lanyard_tool_registry import sync_tools
+
+                from lanyard_workflow.agent.runtime import open_agent_runtime
+
+                runtime = await stack.enter_async_context(open_agent_runtime(db))
+                for tenant in service.tenant_ids():
+                    async with db.transaction(tenant) as conn:
+                        await sync_tools(conn, REGISTRY)
+                checker = AgentChecker(db, runtime.harness, runtime.services)
+            else:
+                log.warning("WORKFLOW_AGENT is off: every case with documents goes to a person")
+                checker = StubChecker(db)
+            nodes = CaseNodes(db, checker=checker, coordinator_channel=settings.coordinator_channel)
+            graph = build_case_graph(nodes, saver)
             runner = CaseRunner(db, graph)
-            valkey_settings = ValkeySettings()
-            valkey = Valkey(
-                host=valkey_settings.host,
-                port=valkey_settings.port,
-                username=valkey_settings.username,
-                password=valkey_settings.workflow_password.get_secret_value(),
-            )
-            stack.push_async_callback(valkey.aclose)
-            consumer = LaneConsumer(
-                lane=settings.lane,
-                handler=functools.partial(handle_case_message, runner),
-                db=db,
-                channel=channel,
-                semaphore=ValkeySemaphore(valkey),
-                client_cap=settings.client_cap(settings.lane),
-                lease_seconds=settings.lease_seconds,
-            )
-        await consumer.start(prefetch=settings.prefetch)
-        log.info("workflow started", extra={"role": settings.role, "queue": consumer.queue_name})
+            if settings.role == "decisions":
+                from lanyard_workflow.review.consumer import (
+                    handle_review_decided,
+                    handle_signoff_decided,
+                    handle_timer_fired,
+                )
+
+                for queue, handler in (
+                    ("case.review_decided", handle_review_decided),
+                    ("case.signoff_decided", handle_signoff_decided),
+                    ("case.timer_fired", handle_timer_fired),
+                ):
+                    consumers.append(
+                        Consumer(
+                            name=f"workflow.{queue.removeprefix('case.')}",
+                            queue=queue,
+                            handler=functools.partial(handler, runner, db),
+                            db=db,
+                            channel=await connection.channel(),
+                        )
+                    )
+            else:
+                valkey_settings = ValkeySettings()
+                valkey = Valkey(
+                    host=valkey_settings.host,
+                    port=valkey_settings.port,
+                    username=valkey_settings.username,
+                    password=valkey_settings.workflow_password.get_secret_value(),
+                )
+                stack.push_async_callback(valkey.aclose)
+                consumers.append(
+                    LaneConsumer(
+                        lane=settings.lane,
+                        handler=functools.partial(handle_case_message, runner),
+                        db=db,
+                        channel=channel,
+                        semaphore=ValkeySemaphore(valkey),
+                        client_cap=settings.client_cap(settings.lane),
+                        lease_seconds=settings.lease_seconds,
+                    )
+                )
+        for consumer in consumers:
+            await consumer.start(prefetch=settings.prefetch)
+        log.info(
+            "workflow started",
+            extra={"role": settings.role, "queues": [c.queue_name for c in consumers]},
+        )
         await stop.wait()
-        await consumer.stop()
+        for consumer in consumers:
+            await consumer.stop()
     beat.cancel()
     log.info("workflow stopped")
 
@@ -128,10 +178,7 @@ def main() -> None:
 
 
 def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
-    try:
-        return time.time() - HEARTBEAT_FILE.stat().st_mtime < max_age_s
-    except FileNotFoundError:
-        return False
+    return heartbeat.is_fresh(HEARTBEAT_FILE, max_age_s)
 
 
 if __name__ == "__main__":

@@ -8,13 +8,17 @@ In the consumer's transaction (so it happens exactly once, with the inbox row):
    or a triage case when no single placement fits (R09-1).
 3. Add a `documents` row for each passed file, link the upload to the case, record the event.
 4. Choose the lane (R09-4) and queue the case run on it through the outbox.
+
+A roster is different (SPEC-19 R19-1): an email from a client contact with a CSV or XLSX file
+that passed the scan becomes a batch of cases on the bulk lane (`roster.importer`), not one case.
+A spreadsheet from anyone else takes the normal path and lands in triage.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -36,10 +40,37 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from lanyard_workflow import cases
 from lanyard_workflow.lanes import choose_lane, lane_queue
 from lanyard_workflow.matching import Match, MatchedBy, UploadFacts, match_upload
+from lanyard_workflow.roster.importer import RosterFile, RosterSource, import_roster, roster_sender
+from lanyard_workflow.roster.parse import roster_kind
 
 log = logging.getLogger(__name__)
 
 NAMESPACE = uuid.UUID("0c1f1f6e-9a55-4c7a-93b5-7d0a3f2b6e10")
+
+
+CleanReader = Callable[[str], Awaitable[bytes]]
+_clean_reader: CleanReader | None = None
+
+
+async def _read_clean(key: str) -> bytes:
+    """A clean file's bytes, with the workflow's own S3 identity (read clean only)."""
+    global _clean_reader
+    if _clean_reader is None:
+        from py_common.storage import ObjectStore
+
+        store = ObjectStore.from_settings("WORKFLOW")
+
+        async def read(found: str) -> bytes:
+            return await store.get(store.buckets.clean, found)
+
+        _clean_reader = read
+    return await _clean_reader(key)
+
+
+def set_clean_reader(reader: CleanReader | None) -> None:
+    """Tests replace the S3 reader with an in-memory one."""
+    global _clean_reader
+    _clean_reader = reader
 
 
 def document_id(file_id: uuid.UUID) -> uuid.UUID:
@@ -263,6 +294,8 @@ async def handle_files_ready(context: MessageContext) -> None:
             return
 
         await _record_verdicts(conn, tenant, upload.id, ready)
+        if await _import_rosters(conn, tenant, upload, ready, envelope.traceparent):
+            return
         match = await match_upload(conn, await _facts(conn, upload, envelope.case_id))
         case_id, created = await resolve_case(conn, tenant, match)
         await conn.execute(
@@ -334,6 +367,7 @@ async def handle_files_ready(context: MessageContext) -> None:
             urgent_window_days=settings.get("urgent_window_working_days"),
             roster_child=await _is_roster_child(conn, case_id),
             today=datetime.now(UTC).date(),
+            country=await _country(conn, case.placement_id),
         )
         if (priority.value, lane.value) != (case.priority, case.lane):
             await conn.execute(
@@ -364,8 +398,60 @@ async def handle_files_ready(context: MessageContext) -> None:
         )
 
 
+async def _import_rosters(
+    conn: AsyncConnection, tenant: str, upload: Any, ready: FilesReady, traceparent: str | None
+) -> bool:
+    """Import every roster file of an upload from a client contact; True when it was a roster.
+
+    Only an upload whose files are all rosters is taken this way: a roster sent together with
+    other documents goes to a person (triage), who can sort it out."""
+    passed = [v for v in ready.verdicts if isinstance(v, PassedVerdict)]
+    if not passed:
+        return False
+    kinds = [roster_kind(v.true_type, v.filename) for v in passed]
+    if not all(kinds):
+        return False
+    sender = await roster_sender(conn, upload.inbound_email_id)
+    if sender is None:
+        return False
+    client_id, address = sender
+    source = RosterSource(upload_id=upload.id, client_id=client_id, sender=address)
+    for verdict, kind in zip(passed, kinds, strict=True):
+        if kind is None:  # every kind was checked above; this narrows the type
+            continue
+        data = await _read_clean(verdict.clean_key)
+        await import_roster(
+            conn,
+            tenant,
+            source,
+            RosterFile(
+                file_id=verdict.file_id,
+                filename=verdict.filename,
+                kind=kind,
+                clean_key=verdict.clean_key,
+            ),
+            data,
+            today=datetime.now(UTC).date(),
+            traceparent=current_traceparent() or traceparent,
+        )
+    await conn.execute(
+        text("UPDATE uploads SET settled_at = now() WHERE id = :id"), {"id": upload.id}
+    )
+    return True
+
+
 async def _is_roster_child(conn: AsyncConnection, case_id: str) -> bool:
     result = await conn.execute(
         text("SELECT EXISTS (SELECT 1 FROM batch_rows WHERE case_id = :case)"), {"case": case_id}
     )
     return bool(result.scalar_one())
+
+
+async def _country(conn: AsyncConnection, placement_id: Any) -> str | None:
+    if placement_id is None:
+        return None
+    result = await conn.execute(
+        text("SELECT country FROM placements WHERE id = :id"), {"id": placement_id}
+    )
+    found = result.scalar_one_or_none()
+    return str(found) if found else None

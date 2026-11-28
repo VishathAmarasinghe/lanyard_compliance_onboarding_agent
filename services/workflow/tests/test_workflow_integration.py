@@ -6,10 +6,10 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from conftest import Env
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from lanyard_contracts.case import CaseChanged, CaseState
@@ -24,6 +24,9 @@ from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import StaleMessage
 from sqlalchemy import text
 from workflow_testkit import TENANT, TestFile, Upload, add_placement, add_upload, rows, scalar
+
+if TYPE_CHECKING:
+    from conftest import Env  # type only: several test folders have a conftest
 
 pytestmark = pytest.mark.integration
 
@@ -78,7 +81,9 @@ async def test_a_clean_pdf_becomes_a_case_that_reaches_needs_review(env: Env) ->
         "files_received",
         "state_changed",
         "checking_started",
+        "checking_finished",
         "state_changed",
+        "actions_planned",
     ]
     decision = rows(
         env.admin, "SELECT proposed_route, final_route FROM decisions WHERE case_id = :c", c=case_id
@@ -255,12 +260,19 @@ async def test_every_file_is_recorded_and_a_refused_one_asks_the_candidate(env: 
 
     await runner(env).run(TENANT, case_id)
     assert state_of(env, case_id) == "waiting_on_candidate"
-    draft = scalar(
+    # SPEC-15: the request is a drafted email waiting for a person's approval.
+    approval = rows(
         env.admin,
-        "SELECT payload FROM case_events WHERE case_id = :c AND type = 'request_drafted'",
+        "SELECT action_type, email_purpose, recipient, status, payload FROM approvals "
+        "WHERE case_id = :c",
         c=case_id,
     )
-    assert "payslip.pdf is password-protected" in draft["draft"]
+    assert [(a.action_type, a.email_purpose, a.recipient, a.status) for a in approval] == [
+        ("send_email", "candidate_request", "candidate", "pending")
+    ]
+    body = approval[0].payload["action"]["body_text"]
+    assert "payslip.pdf is password-protected" in body
+    assert approval[0].payload["action"]["to"] == ["kasun.perera@example.test"]
 
 
 async def test_an_email_with_no_attachment_still_reaches_the_candidate(env: Env) -> None:

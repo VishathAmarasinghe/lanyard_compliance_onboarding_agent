@@ -1,7 +1,12 @@
-"""`make export-graphs`: the case graph as Mermaid and JSON in exports/ (SPEC-09 commit 5).
+"""`make export-graphs`: the case graph, the agent graph and the tool manifest in exports/
+(SPEC-09 commit 5, SPEC-14 commit 7).
 
-python -m lanyard_workflow.export          # write exports/case-graph.mmd and .json
+python -m lanyard_workflow.export          # write the files
 python -m lanyard_workflow.export --check  # fail when the files do not match the code
+
+Every file is rendered from the code itself (LangGraph's own graph, the registry's own
+declarations), so the exports always match what runs. Nothing here needs a database or a model
+key: the agent is built over scripted fake models that are never called.
 """
 
 from __future__ import annotations
@@ -17,13 +22,45 @@ from lanyard_workflow.graph import CaseNodes, build_case_graph
 EXPORTS = Path(__file__).resolve().parents[4] / "exports"
 
 
+def _agent_graph() -> Any:
+    from lanyard_agent_tools import REGISTRY
+    from py_common.llm import ModelLayer, ProviderKeys, load_models_config
+    from py_common.llm.fake import ScriptedFakeChatModel
+    from pydantic import SecretStr
+
+    from lanyard_workflow.agent.harness import AgentHarness
+
+    config = load_models_config()
+    agent = config.role("agent")
+    layer = ModelLayer(
+        config,
+        keys=ProviderKeys(
+            openai_api_key=SecretStr("export"), anthropic_api_key=SecretStr("export")
+        ),
+        overrides={
+            agent.primary.model: ScriptedFakeChatModel(model_name="primary"),
+            agent.fallback.model: ScriptedFakeChatModel(model_name="fallback"),
+        },
+    )
+    return AgentHarness(layer, registry=REGISTRY).build_for_export().get_graph()
+
+
 def render() -> dict[str, str]:
-    """The exported files, by name. Built without a database: nodes are never called."""
-    graph = build_case_graph(CaseNodes(db=None)).get_graph()  # type: ignore[arg-type]
-    shape: dict[str, Any] = graph.to_json()
+    """The exported files, by name."""
+    from lanyard_agent_tools import REGISTRY
+
+    case_graph = build_case_graph(CaseNodes(db=None)).get_graph()  # type: ignore[arg-type]
+    agent_graph = _agent_graph()
+
+    def as_json(shape: Any) -> str:
+        return json.dumps(shape, indent=2, sort_keys=True, default=str) + "\n"
+
     return {
-        "case-graph.mmd": graph.draw_mermaid(),
-        "case-graph.json": json.dumps(shape, indent=2, sort_keys=True, default=str) + "\n",
+        "case-graph.mmd": case_graph.draw_mermaid(),
+        "case-graph.json": as_json(case_graph.to_json()),
+        "agent-graph.mmd": agent_graph.draw_mermaid(),
+        "agent-graph.json": as_json(agent_graph.to_json()),
+        "tool-manifest.json": REGISTRY.manifest_json(),
     }
 
 

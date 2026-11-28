@@ -6,11 +6,10 @@ import asyncio
 import uuid
 from datetime import date
 
-from lanyard_contracts.case import CaseState, Lane, Priority, Reason, Route
-from lanyard_contracts.proposal import ProposedRoute
+from lanyard_contracts.case import Lane, Priority, Route
 from lanyard_workflow import export
 from lanyard_workflow.lanes import MemorySemaphore, choose_lane, slot_key
-from lanyard_workflow.stub import CaseFiles, stub_gate, stub_proposal
+from lanyard_workflow.stub import CaseFiles, stub_proposal
 
 TODAY = date(2026, 11, 27)
 
@@ -84,22 +83,6 @@ def test_stub_routes_refusals_links_and_empty_emails_to_the_candidate() -> None:
     clean = CaseFiles(passed=2, refused=[], link_hosts=[])
     assert stub_proposal(clean, triage=False).route is Route.NEEDS_REVIEW
     assert stub_proposal(refused, triage=True).reasons[0].code == "TRIAGE_PLACEMENT"
-
-
-def test_the_stub_gate_never_upgrades_a_route() -> None:
-    ready = ProposedRoute(
-        route=Route.READY, items=[], reasons=[Reason(code="ALL_GOOD", text="ok", citations=["x"])]
-    )
-    result = stub_gate(ready, CaseState.CHECKING)
-    assert result.route is Route.NEEDS_REVIEW
-    assert "gate_not_available" in result.conditions
-    waiting = ProposedRoute(
-        route=Route.WAITING_ON_CANDIDATE,
-        items=[],
-        reasons=[Reason(code="NEEDS_FILE", text="x", citations=["y"])],
-    )
-    assert stub_gate(waiting, CaseState.CHECKING).route is Route.WAITING_ON_CANDIDATE
-    assert stub_gate(waiting, CaseState.RECEIVED).route is Route.NEEDS_REVIEW
 
 
 def test_the_graph_export_exists_and_matches_the_code() -> None:

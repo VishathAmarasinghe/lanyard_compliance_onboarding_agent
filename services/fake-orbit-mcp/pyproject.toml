@@ -1,0 +1,27 @@
+# A fake of Orbit Telecom's ticketing system (SPEC-19 commit 3): an MCP server over streamable
+# HTTP with `create_ticket` and `get_ticket`, for the demo and the MCP client's tests. It holds
+# tickets in memory and has no database; it runs on the `core` network only.
+
+[project]
+name = "lanyard-fake-orbit-mcp"
+version = "0.1.0"
+description = "Fake Orbit ticketing MCP server (create_ticket, get_ticket) over streamable HTTP"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "mcp>=2.3.0,<3",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "starlette>=0.47,<2",
+    "uvicorn>=0.35,<1",
+]
+
+[project.scripts]
+lanyard-fake-orbit-mcp = "lanyard_fake_orbit_mcp.__main__:main"
+
+[tool.uv.build-backend]
+module-name = "lanyard_fake_orbit_mcp"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

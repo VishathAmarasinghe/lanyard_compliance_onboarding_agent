@@ -43,7 +43,8 @@ TRANSITIONS: dict[CaseState, frozenset[CaseState]] = {
     CaseState.CLIENT_SIGNOFF: frozenset(
         {CaseState.CHECKING, CaseState.READY, CaseState.NEEDS_REVIEW}
     ),
-    CaseState.READY: frozenset({CaseState.CHECKING}),
+    # Ready back to a person only when a hand-off to the client's system failed (SPEC-19 R19-3).
+    CaseState.READY: frozenset({CaseState.CHECKING, CaseState.NEEDS_REVIEW}),
     CaseState.CLOSED: frozenset({CaseState.CHECKING}),
 }
 
@@ -187,6 +188,10 @@ async def transition(
         conn, moved, "state_changed", summary, actor=actor, state=to, payload=payload
     )
     await notify(conn, moved)
+    # The new state's timers, in the same transaction (SPEC-18): no process sleeps on a case.
+    from lanyard_workflow.scheduler.timers import schedule_state_timers
+
+    await schedule_state_timers(conn, moved, previous=case.state)
     log.info("case moved", extra={"case_id": case_id, "from": case.state.value, "to": to.value})
     return moved
 

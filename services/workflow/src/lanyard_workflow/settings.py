@@ -14,7 +14,9 @@ class WorkflowSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="WORKFLOW_", extra="ignore")
 
-    role: Literal["intake", "lane"] = "intake"
+    role: Literal["intake", "lane", "decisions"] = "intake"
+    """`decisions` consumes `case.review_decided`, `case.signoff_decided` and `case.timer_fired`
+    and resumes paused cases (SPEC-16, SPEC-18)."""
     lane: Lane = Lane.NORMAL
     prefetch: int = Field(default=4, ge=1, le=100)
     """Messages in flight per process; each is one case run."""
@@ -28,6 +30,18 @@ class WorkflowSettings(BaseSettings):
     """A held concurrency slot expires after this, so a crashed worker cannot keep it."""
 
     db_pool_size: int = Field(default=10, ge=2, le=100)
+
+    agent: bool = True
+    """Run the agent in the Checking step (SPEC-14). False runs the SPEC-09 stub, which sends
+    every case with documents to a person; only for a stack without model keys."""
+
+    coordinator_channel: str = Field(
+        default="#lanyard-coordinators",
+        validation_alias=AliasChoices(
+            "WORKFLOW_COORDINATOR_CHANNEL", "ACTIONS_COORDINATOR_CHANNEL"
+        ),
+    )
+    """The coordinators' Slack channel, for security alerts (R15-1)."""
 
     def client_cap(self, lane: Lane) -> int:
         return {
