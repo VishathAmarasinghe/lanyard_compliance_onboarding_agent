@@ -40,6 +40,22 @@ export interface ActionRequestedEnvelope {
 /** Outbound actions. The agent only names them; the workflow runs them after the gate. */
 export type ActionType = "save_record" | "send_email" | "notify_slack" | "append_sheet_row" | "update_client_system";
 
+/** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
+export interface AgentRunSummary {
+  run_id: string;
+  started_at: string;
+  outcome?: string | null;
+  degraded?: boolean;
+  budget_hit?: string | null;
+  model_calls: number;
+  tool_calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  /** A non-negative decimal amount as a string, so no precision is lost. */
+  cost_usd: string;
+  duration_ms: number;
+}
+
 /** Append one row to the client's spreadsheet; every cell is written as text. */
 export interface AppendSheetRowAction {
   type: "append_sheet_row";
@@ -54,6 +70,17 @@ export interface ApprovalDecision {
   /** Required to reject. */
   reject_reason_code?: string | null;
   note?: string | null;
+}
+
+/** Query parameters of `GET /approvals`. */
+export interface ApprovalListQuery {
+  status?: ApprovalStatus;
+  client_id?: string | null;
+  /** The template (email purpose) to filter by. */
+  email_purpose?: EmailPurpose | null;
+  case_id?: string | null;
+  cursor?: string | null;
+  limit?: number;
 }
 
 /** `GET /approvals`. */
@@ -80,14 +107,21 @@ export interface ApprovalSummary {
   approval_id: string;
   /** Human-readable case reference, for example 'TB-2026-0142'. */
   case_id: string;
+  client_id?: string | null;
+  candidate_name?: string | null;
   action_type: ActionType;
   email_purpose?: EmailPurpose | null;
   recipient?: Recipient | null;
   status: ApprovalStatus;
   /** Rendered from a candidate template, so it may be batch-approved. */
   templated: boolean;
+  /** A templated request to a candidate: it may join a batch approval (R16-4). */
+  batchable?: boolean;
+  /** What the action does, in words. */
+  summary?: string | null;
   preview?: EmailPreview | null;
   created_at: string;
+  decided_at?: string | null;
 }
 
 /** A person's decision on one outbound action. */
@@ -107,8 +141,31 @@ export interface AssignPlacement {
   placement_id: string;
 }
 
+/** An automatic Ready sampled for a reviewer after the fact (REVIEW G37, R16-6). */
+export interface AuditSample {
+  sample_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  candidate_name?: string | null;
+  sampled_at: string;
+  verdict?: "correct" | "wrong_ready" | null;
+}
+
+/** `GET /audit-samples`. */
+export interface AuditSampleList {
+  items: Array<AuditSample>;
+}
+
 /** SPF or DKIM result as reported by the email provider. */
 export type AuthResult = "pass" | "fail" | "softfail" | "neutral" | "none" | "temperror" | "permerror";
+
+/** `PUT /admin/clients/{id}/automation`: the client's kill switch (architecture §21). */
+export interface AutomationSwitch {
+  automation_enabled: boolean;
+  note?: string | null;
+}
 
 /** A background-check consent form. */
 export interface BackgroundCheckConsentData {
@@ -139,6 +196,72 @@ export interface BatchApprovalRequest {
 export interface BatchApprovalResponse {
   batch_approval_id: string;
   approval_ids: Array<string>;
+}
+
+/** `GET /batches/{id}`: the batch and every row. */
+export interface BatchDetail {
+  batch_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  client_name?: string | null;
+  filename?: string | null;
+  row_count: number;
+  status: BatchStatus;
+  cases_created: number;
+  merged: number;
+  flagged: number;
+  invalid: number;
+  /** The batch's cases by their current state. */
+  by_state?: Record<string, number>;
+  created_at: string;
+  completed_at?: string | null;
+  rows: Array<BatchRow>;
+}
+
+/** `GET /batches`. */
+export interface BatchListResponse {
+  items: Array<BatchSummary>;
+  next_cursor?: string | null;
+}
+
+/** One roster row: the case it became, or why it did not become one. */
+export interface BatchRow {
+  row_number: number;
+  status: BatchRowStatus;
+  /** The name on the row, as text (never evaluated). */
+  display_name?: string | null;
+  errors?: Array<string>;
+  flags?: Array<string>;
+  case_id?: string | null;
+  case_state?: CaseState | null;
+  merged_into_row?: number | null;
+  /** A contractor placed with us before. */
+  returning?: boolean;
+}
+
+/** What became of one roster row (SPEC-19 R19-2). */
+export type BatchRowStatus = "case_created" | "merged_duplicate" | "flagged" | "invalid";
+
+/** Where a roster import is. */
+export type BatchStatus = "processing" | "completed" | "failed";
+
+/** One roster import and its progress. */
+export interface BatchSummary {
+  batch_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  client_name?: string | null;
+  filename?: string | null;
+  row_count: number;
+  status: BatchStatus;
+  cases_created: number;
+  merged: number;
+  flagged: number;
+  invalid: number;
+  /** The batch's cases by their current state. */
+  by_state?: Record<string, number>;
+  created_at: string;
+  completed_at?: string | null;
 }
 
 /** An extracted yes or no, such as whether a document is signed. */
@@ -243,6 +366,14 @@ export interface CaseDetail {
   cost?: CostSummary | null;
   pending_approvals?: number;
   trace_url?: string | null;
+  /** Each agent run, oldest first; `cost` is the total. */
+  runs?: Array<AgentRunSummary>;
+  /** Placements that fit a triage case's email. */
+  triage_options?: Array<TriageOption>;
+  /** The route of the latest decision (the gate's or a person's). */
+  final_route?: Route | null;
+  closed_reason?: string | null;
+  rule_set_version?: number | null;
 }
 
 /** One entry of the case's append-only history. */
@@ -358,11 +489,37 @@ export interface ClearanceResultField {
   confidence: number;
 }
 
+/** A client in the admin list. */
+export interface ClientInfo {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  name: string;
+  country: Country;
+  auto_approval: boolean;
+  automation_enabled: boolean;
+  settings_version: number;
+  updated_at: string;
+}
+
+/** `GET /admin/clients`. */
+export interface ClientListResponse {
+  items: Array<ClientInfo>;
+}
+
 /** `GET /admin/clients/{id}/rules`: the client's rule sets, newest version first. */
 export interface ClientRulesResponse {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
   client_id: string;
   rule_sets: Array<RuleSet>;
+}
+
+/** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
+export interface ClientRulesUpdate {
+  /** When the new version starts to apply. */
+  effective_date: string;
+  requirements: Array<Requirement>;
+  /** Shown for context; requirements carry their contract types. */
+  contract_type?: ContractType | null;
 }
 
 /** One client's settings, validated before anything is written (scope A4). */
@@ -813,6 +970,12 @@ export interface KnowledgeSearchResponse {
   chunks: Array<RetrievedChunk>;
 }
 
+/** `POST /admin/knowledge`: the policy file was taken onto the scan path (R20-3). */
+export interface KnowledgeUploadResponse {
+  upload_id: string;
+  files: Array<IntakeFileReceipt>;
+}
+
 /** The queue lane a case runs on (ADR-007: lanes, not message priorities). */
 export type Lane = "urgent" | "normal" | "bulk";
 
@@ -866,6 +1029,24 @@ export interface McpConnectionCreate {
   credential_ref?: string | null;
 }
 
+/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
+export interface McpConnectionDetail {
+  connection_id: string;
+  name: string;
+  url: string;
+  transport?: "streamable_http";
+  status: McpConnectionStatus;
+  created_at: string;
+  credential_ref?: string | null;
+  discovered_at?: string | null;
+  tools?: Array<McpToolReview>;
+}
+
+/** `GET /admin/mcp`. */
+export interface McpConnectionList {
+  items: Array<McpConnection>;
+}
+
 /** State of an MCP connection. */
 export type McpConnectionStatus = "registered" | "discovered" | "disabled";
 
@@ -889,6 +1070,30 @@ export interface McpToolGrant {
   connection: string;
   tool: string;
   approval?: ApprovalMode;
+}
+
+/** One client's grant of a tool. */
+export interface McpToolGrantInfo {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  approval: ApprovalMode;
+  enabled: boolean;
+  description_sha256: string;
+}
+
+/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
+export interface McpToolReview {
+  name: string;
+  /** The current description: untrusted data, shown, never obeyed. */
+  description: string;
+  description_sha256: string;
+  read_only?: boolean | null;
+  /** The text an admin approved, when it differs from the current. */
+  pinned_description?: string | null;
+  pinned_sha256?: string | null;
+  /** The description changed since it was approved. */
+  changed?: boolean;
+  grants?: Array<McpToolGrantInfo>;
 }
 
 /** A Sri Lankan national identity card (old or new number format). */
@@ -1185,6 +1390,12 @@ export interface RejectCase {
   note?: string | null;
 }
 
+/** An admin reopens a Closed case: it returns to Checking (SPEC-20 R20-5). */
+export interface ReopenCase {
+  kind: "reopen";
+  reason: string;
+}
+
 /** `POST /cases/{id}/reopen` (admin): the case returns to Checking. */
 export interface ReopenRequest {
   reason: string;
@@ -1266,7 +1477,7 @@ export interface ReviewDecidedEnvelope {
 }
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval;
+export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export interface RightToWorkEvidenceData {
@@ -1677,6 +1888,16 @@ export interface ToolListResponse {
 /** What a tool can do (architecture section 9). */
 export type ToolRisk = "read" | "code_check" | "draft" | "signal" | "terminal" | "write";
 
+/** A placement that could fit a triage case's email (PRD B6, R16-3). */
+export interface TriageOption {
+  placement_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  client_name?: string | null;
+  role?: string | null;
+  start_date?: string | null;
+}
+
 /**
  * A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).
  *
@@ -1741,8 +1962,45 @@ export interface UploadResponse {
   files: Array<IntakeFileReceipt>;
 }
 
+/** `POST /admin/users`. */
+export interface UserCreate {
+  /** A bare email address, without a display name. */
+  email: string;
+  display_name: string;
+  role: UserRole;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  password: string;
+  /** For coordinators: the clients they may see. */
+  client_ids?: Array<string>;
+}
+
+/** An account in the admin list. */
+export interface UserInfo {
+  user_id: string;
+  /** A bare email address, without a display name. */
+  email: string;
+  display_name: string;
+  role: UserRole;
+  active: boolean;
+  client_ids: Array<string>;
+  last_login_at?: string | null;
+}
+
+/** `GET /admin/users`. */
+export interface UserListResponse {
+  items: Array<UserInfo>;
+}
+
 /** Account roles (REVIEW C09). Client HR has no account; it uses signed links. */
 export type UserRole = "coordinator" | "compliance_lead" | "admin";
+
+/** `PUT /admin/users/{id}`: role, status and, for coordinators, assigned clients. */
+export interface UserUpdate {
+  display_name: string;
+  role: UserRole;
+  active: boolean;
+  client_ids?: Array<string>;
+}
 
 /** Every version a run used, so any decision can be replayed (architecture section 14). */
 export interface VersionsUsed {

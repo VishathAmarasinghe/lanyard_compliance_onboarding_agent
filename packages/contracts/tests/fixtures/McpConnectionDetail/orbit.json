@@ -1,0 +1,29 @@
+{
+  "connection_id": "0192f5f8-0000-7000-8000-000000000030",
+  "name": "orbit-tickets",
+  "url": "http://fake-orbit-mcp:8090/mcp",
+  "transport": "streamable_http",
+  "status": "discovered",
+  "created_at": "2026-11-27T10:00:00Z",
+  "credential_ref": "secret://orbit-mcp",
+  "discovered_at": "2026-11-28T09:00:00Z",
+  "tools": [
+    {
+      "name": "create_ticket",
+      "description": "Open an onboarding ticket.",
+      "description_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "read_only": false,
+      "pinned_description": "Open a ticket.",
+      "pinned_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "changed": true,
+      "grants": [
+        {
+          "client_id": "orbit",
+          "approval": "approval_required",
+          "enabled": false,
+          "description_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  ]
+}

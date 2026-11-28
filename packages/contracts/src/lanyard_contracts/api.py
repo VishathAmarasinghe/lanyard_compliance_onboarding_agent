@@ -29,11 +29,18 @@ from lanyard_contracts.common import (
     KnowledgeScope,
     Note,
     PageNumber,
+    ReasonCode,
     ShortText,
     Slug,
 )
 from lanyard_contracts.events import FailureReason, Recipient
-from lanyard_contracts.settings import ApprovalMode, ClientSettings, McpToolGrant, RuleSet
+from lanyard_contracts.settings import (
+    ApprovalMode,
+    ClientSettings,
+    McpToolGrant,
+    Requirement,
+    RuleSet,
+)
 
 Cursor = Annotated[str, StringConstraints(min_length=1, max_length=500)]
 
@@ -226,6 +233,8 @@ class ApprovalSummary(ContractModel):
 
     approval_id: UUID
     case_id: CaseId
+    client_id: ClientId | None = None
+    candidate_name: ShortText | None = None
     action_type: ActionType
     email_purpose: EmailPurpose | None = None
     recipient: Recipient | None = None
@@ -233,8 +242,27 @@ class ApprovalSummary(ContractModel):
     templated: bool = Field(
         description="Rendered from a candidate template, so it may be batch-approved."
     )
+    batchable: bool = Field(
+        default=False,
+        description="A templated request to a candidate: it may join a batch approval (R16-4).",
+    )
+    summary: Note | None = Field(default=None, description="What the action does, in words.")
     preview: EmailPreview | None = None
     created_at: AwareDatetime
+    decided_at: AwareDatetime | None = None
+
+
+class ApprovalListQuery(ContractModel):
+    """Query parameters of `GET /approvals`."""
+
+    status: ApprovalStatus = ApprovalStatus.PENDING
+    client_id: ClientId | None = None
+    email_purpose: EmailPurpose | None = Field(
+        default=None, description="The template (email purpose) to filter by."
+    )
+    case_id: CaseId | None = None
+    cursor: Cursor | None = None
+    limit: int = Field(default=50, ge=1, le=200)
 
 
 class ApprovalListResponse(ContractModel):
@@ -273,6 +301,95 @@ class SignoffView(ContractModel):
     summary: list[Note] = Field(description="What was checked, in plain words.")
     documents: list[SignoffDocument]
     expires_at: AwareDatetime
+
+
+# --------------------------------------------------------------------------------- batches
+
+
+class BatchStatus(StrEnum):
+    """Where a roster import is."""
+
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class BatchRowStatus(StrEnum):
+    """What became of one roster row (SPEC-19 R19-2)."""
+
+    CASE_CREATED = "case_created"
+    MERGED_DUPLICATE = "merged_duplicate"
+    FLAGGED = "flagged"
+    INVALID = "invalid"
+
+
+class BatchSummary(ContractModel):
+    """One roster import and its progress."""
+
+    batch_id: UUID
+    client_id: ClientId
+    client_name: ShortText | None = None
+    filename: Annotated[str, StringConstraints(max_length=255)] | None = None
+    row_count: int = Field(ge=0)
+    status: BatchStatus
+    cases_created: int = Field(ge=0)
+    merged: int = Field(ge=0)
+    flagged: int = Field(ge=0)
+    invalid: int = Field(ge=0)
+    by_state: dict[CaseState, int] = Field(
+        default_factory=dict, description="The batch's cases by their current state."
+    )
+    created_at: AwareDatetime
+    completed_at: AwareDatetime | None = None
+
+
+class BatchRow(ContractModel):
+    """One roster row: the case it became, or why it did not become one."""
+
+    row_number: int = Field(ge=1)
+    status: BatchRowStatus
+    display_name: ShortText | None = Field(
+        default=None, description="The name on the row, as text (never evaluated)."
+    )
+    errors: list[Note] = Field(default_factory=list)
+    flags: list[ReasonCode] = Field(default_factory=list)
+    case_id: CaseId | None = None
+    case_state: CaseState | None = None
+    merged_into_row: int | None = Field(default=None, ge=1)
+    returning: bool = Field(default=False, description="A contractor placed with us before.")
+
+
+class BatchListResponse(ContractModel):
+    """`GET /batches`."""
+
+    items: list[BatchSummary]
+    next_cursor: Cursor | None = None
+
+
+class BatchDetail(BatchSummary):
+    """`GET /batches/{id}`: the batch and every row."""
+
+    rows: list[BatchRow]
+
+
+# ---------------------------------------------------------------------------- audit samples
+
+
+class AuditSample(ContractModel):
+    """An automatic Ready sampled for a reviewer after the fact (REVIEW G37, R16-6)."""
+
+    sample_id: UUID
+    case_id: CaseId
+    client_id: ClientId
+    candidate_name: ShortText | None = None
+    sampled_at: AwareDatetime
+    verdict: Literal["correct", "wrong_ready"] | None = None
+
+
+class AuditSampleList(ContractModel):
+    """`GET /audit-samples`."""
+
+    items: list[AuditSample]
 
 
 # ------------------------------------------------------------------------------------ admin
@@ -451,15 +568,153 @@ class McpAllowlistRequest(ContractModel):
     tools: list[McpToolGrant]
 
 
+class McpToolGrantInfo(ContractModel):
+    """One client's grant of a tool."""
+
+    client_id: ClientId
+    approval: ApprovalMode
+    enabled: bool
+    description_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class McpToolReview(ContractModel):
+    """A discovered tool as the admin reviews it: the pinned text beside the current one."""
+
+    name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")]
+    description: Annotated[str, StringConstraints(max_length=10_000)] = Field(
+        description="The current description: untrusted data, shown, never obeyed."
+    )
+    description_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    read_only: bool | None = None
+    pinned_description: Annotated[str, StringConstraints(max_length=10_000)] | None = Field(
+        default=None, description="The text an admin approved, when it differs from the current."
+    )
+    pinned_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+    changed: bool = Field(
+        default=False, description="The description changed since it was approved."
+    )
+    grants: list[McpToolGrantInfo] = Field(default_factory=list)
+
+
+class McpConnectionDetail(McpConnection):
+    """`GET /admin/mcp/{id}`: the connection and every discovered tool for review."""
+
+    credential_ref: Annotated[str, StringConstraints(max_length=200)] | None = None
+    discovered_at: AwareDatetime | None = None
+    tools: list[McpToolReview] = Field(default_factory=list)
+
+
+class McpConnectionList(ContractModel):
+    """`GET /admin/mcp`."""
+
+    items: list[McpConnection]
+
+
+class ClientInfo(ContractModel):
+    """A client in the admin list."""
+
+    client_id: ClientId
+    name: ShortText
+    country: Country
+    auto_approval: bool
+    automation_enabled: bool
+    settings_version: int = Field(ge=1)
+    updated_at: AwareDatetime
+
+
+class ClientListResponse(ContractModel):
+    """`GET /admin/clients`."""
+
+    items: list[ClientInfo]
+
+
+class ClientRulesUpdate(ContractModel):
+    """`PUT /admin/clients/{id}/rules`: a new version of the client's rule set."""
+
+    effective_date: date = Field(description="When the new version starts to apply.")
+    requirements: list[Requirement] = Field(min_length=1)
+    contract_type: ContractType | None = Field(
+        default=None, description="Shown for context; requirements carry their contract types."
+    )
+
+
+class AutomationSwitch(ContractModel):
+    """`PUT /admin/clients/{id}/automation`: the client's kill switch (architecture §21)."""
+
+    automation_enabled: bool
+    note: Note | None = None
+
+
+class UserInfo(ContractModel):
+    """An account in the admin list."""
+
+    user_id: UUID
+    email: EmailAddress
+    display_name: ShortText
+    role: UserRole
+    active: bool
+    client_ids: list[ClientId]
+    last_login_at: AwareDatetime | None = None
+
+
+class UserListResponse(ContractModel):
+    """`GET /admin/users`."""
+
+    items: list[UserInfo]
+
+
+class UserCreate(ContractModel):
+    """`POST /admin/users`."""
+
+    email: EmailAddress
+    display_name: ShortText
+    role: UserRole
+    password: Annotated[str, StringConstraints(min_length=12, max_length=256)] = Field(
+        json_schema_extra=SENSITIVE
+    )
+    client_ids: list[ClientId] = Field(
+        default_factory=list, description="For coordinators: the clients they may see."
+    )
+
+
+class UserUpdate(ContractModel):
+    """`PUT /admin/users/{id}`: role, status and, for coordinators, assigned clients."""
+
+    display_name: ShortText
+    role: UserRole
+    active: bool
+    client_ids: list[ClientId] = Field(default_factory=list)
+
+
+class KnowledgeUploadResponse(ContractModel):
+    """`POST /admin/knowledge`: the policy file was taken onto the scan path (R20-3)."""
+
+    upload_id: UUID
+    files: list[IntakeFileReceipt]
+
+
 __all__ = [
     "Accepted",
+    "ApprovalListQuery",
     "ApprovalListResponse",
     "ApprovalStatus",
     "ApprovalSummary",
+    "AuditSample",
+    "AuditSampleList",
+    "AutomationSwitch",
     "BatchApprovalResponse",
+    "BatchDetail",
+    "BatchListResponse",
+    "BatchRow",
+    "BatchRowStatus",
+    "BatchStatus",
+    "BatchSummary",
     "CaseListQuery",
     "CaseListResponse",
+    "ClientInfo",
+    "ClientListResponse",
     "ClientRulesResponse",
+    "ClientRulesUpdate",
     "ClientSettingsResponse",
     "CurrentUser",
     "DecisionAccepted",
@@ -474,14 +729,19 @@ __all__ = [
     "KnowledgePatch",
     "KnowledgeSearchRequest",
     "KnowledgeSearchResponse",
+    "KnowledgeUploadResponse",
     "LoginRequest",
     "LoginResponse",
     "McpAllowlistRequest",
     "McpConnection",
     "McpConnectionCreate",
+    "McpConnectionDetail",
+    "McpConnectionList",
     "McpConnectionStatus",
     "McpDiscoverResponse",
     "McpToolDescription",
+    "McpToolGrantInfo",
+    "McpToolReview",
     "Problem",
     "ReadinessResponse",
     "ReadinessStatus",
@@ -495,5 +755,9 @@ __all__ = [
     "ToolListResponse",
     "ToolRisk",
     "UploadResponse",
+    "UserCreate",
+    "UserInfo",
+    "UserListResponse",
     "UserRole",
+    "UserUpdate",
 ]

@@ -1,0 +1,13 @@
+{
+  "run_id": "0192f5f8-0000-7000-8000-000000000040",
+  "started_at": "2026-11-28T09:01:00Z",
+  "outcome": "proposed",
+  "degraded": false,
+  "budget_hit": null,
+  "model_calls": 7,
+  "tool_calls": 12,
+  "tokens_in": 18250,
+  "tokens_out": 1420,
+  "cost_usd": "0.0412",
+  "duration_ms": 41000
+}

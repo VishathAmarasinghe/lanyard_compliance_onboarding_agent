@@ -1,0 +1,19 @@
+{
+  "effective_date": "2027-01-01",
+  "requirements": [
+    {
+      "requirement_id": "orbit.police_clearance",
+      "title": "Police clearance under 6 months",
+      "document_type": "police_clearance",
+      "contract_types": ["contractor"],
+      "conditions": {
+        "max_age_days": 183,
+        "accepted_types": [],
+        "pending_allowed_until_day": 14
+      },
+      "required_checks": [],
+      "coordinator_verification": false
+    }
+  ],
+  "contract_type": "contractor"
+}

@@ -1,0 +1,7 @@
+{
+  "email": "nadia@talentbridge.example.test",
+  "display_name": "Nadia Perera",
+  "role": "coordinator",
+  "password": "local-dummy-password-123",
+  "client_ids": ["lumio"]
+}

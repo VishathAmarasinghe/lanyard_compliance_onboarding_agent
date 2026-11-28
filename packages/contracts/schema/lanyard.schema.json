@@ -181,6 +181,87 @@
       "title": "ActionType",
       "type": "string"
     },
+    "AgentRunSummary": {
+      "additionalProperties": false,
+      "description": "One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2).",
+      "properties": {
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "budget_hit": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens_in": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens_out": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run_id",
+        "started_at",
+        "model_calls",
+        "tool_calls",
+        "tokens_in",
+        "tokens_out",
+        "cost_usd",
+        "duration_ms"
+      ],
+      "title": "AgentRunSummary",
+      "type": "object"
+    },
     "AppendSheetRowAction": {
       "additionalProperties": false,
       "description": "Append one row to the client's spreadsheet; every cell is written as text.",
@@ -256,6 +337,75 @@
         "decision"
       ],
       "title": "ApprovalDecision",
+      "type": "object"
+    },
+    "ApprovalListQuery": {
+      "additionalProperties": false,
+      "description": "Query parameters of `GET /approvals`.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ApprovalStatus",
+          "default": "pending"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "email_purpose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailPurpose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The template (email purpose) to filter by."
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit": {
+          "default": 50,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "title": "ApprovalListQuery",
       "type": "object"
     },
     "ApprovalListResponse": {
@@ -351,6 +501,32 @@
           "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
           "type": "string"
         },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "candidate_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "action_type": {
           "$ref": "#/$defs/ActionType"
         },
@@ -383,6 +559,25 @@
           "description": "Rendered from a candidate template, so it may be batch-approved.",
           "type": "boolean"
         },
+        "batchable": {
+          "default": false,
+          "description": "A templated request to a candidate: it may join a batch approval (R16-4).",
+          "type": "boolean"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the action does, in words."
+        },
         "preview": {
           "anyOf": [
             {
@@ -397,6 +592,18 @@
         "created_at": {
           "format": "date-time",
           "type": "string"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -479,6 +686,83 @@
       "title": "AssignPlacement",
       "type": "object"
     },
+    "AuditSample": {
+      "additionalProperties": false,
+      "description": "An automatic Ready sampled for a reviewer after the fact (REVIEW G37, R16-6).",
+      "properties": {
+        "sample_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "candidate_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sampled_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "correct",
+                "wrong_ready"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "sample_id",
+        "case_id",
+        "client_id",
+        "sampled_at"
+      ],
+      "title": "AuditSample",
+      "type": "object"
+    },
+    "AuditSampleList": {
+      "additionalProperties": false,
+      "description": "`GET /audit-samples`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AuditSample"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "AuditSampleList",
+      "type": "object"
+    },
     "AuthResult": {
       "description": "SPF or DKIM result as reported by the email provider.",
       "enum": [
@@ -492,6 +776,33 @@
       ],
       "title": "AuthResult",
       "type": "string"
+    },
+    "AutomationSwitch": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/clients/{id}/automation`: the client's kill switch (architecture §21).",
+      "properties": {
+        "automation_enabled": {
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "automation_enabled"
+      ],
+      "title": "AutomationSwitch",
+      "type": "object"
     },
     "BackgroundCheckConsentData": {
       "additionalProperties": false,
@@ -601,6 +912,358 @@
         "approval_ids"
       ],
       "title": "BatchApprovalResponse",
+      "type": "object"
+    },
+    "BatchDetail": {
+      "additionalProperties": false,
+      "description": "`GET /batches/{id}`: the batch and every row.",
+      "properties": {
+        "batch_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "row_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/BatchStatus"
+        },
+        "cases_created": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "merged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flagged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invalid": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by_state": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "The batch's cases by their current state.",
+          "propertyNames": {
+            "$ref": "#/$defs/CaseState"
+          },
+          "type": "object"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/BatchRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "batch_id",
+        "client_id",
+        "row_count",
+        "status",
+        "cases_created",
+        "merged",
+        "flagged",
+        "invalid",
+        "created_at",
+        "rows"
+      ],
+      "title": "BatchDetail",
+      "type": "object"
+    },
+    "BatchListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /batches`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/BatchSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "BatchListResponse",
+      "type": "object"
+    },
+    "BatchRow": {
+      "additionalProperties": false,
+      "description": "One roster row: the case it became, or why it did not become one.",
+      "properties": {
+        "row_number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/BatchRowStatus"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The name on the row, as text (never evaluated)."
+        },
+        "errors": {
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "flags": {
+          "items": {
+            "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "case_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "merged_into_row": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "returning": {
+          "default": false,
+          "description": "A contractor placed with us before.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "row_number",
+        "status"
+      ],
+      "title": "BatchRow",
+      "type": "object"
+    },
+    "BatchRowStatus": {
+      "description": "What became of one roster row (SPEC-19 R19-2).",
+      "enum": [
+        "case_created",
+        "merged_duplicate",
+        "flagged",
+        "invalid"
+      ],
+      "title": "BatchRowStatus",
+      "type": "string"
+    },
+    "BatchStatus": {
+      "description": "Where a roster import is.",
+      "enum": [
+        "processing",
+        "completed",
+        "failed"
+      ],
+      "title": "BatchStatus",
+      "type": "string"
+    },
+    "BatchSummary": {
+      "additionalProperties": false,
+      "description": "One roster import and its progress.",
+      "properties": {
+        "batch_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "row_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/BatchStatus"
+        },
+        "cases_created": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "merged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flagged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invalid": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by_state": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "The batch's cases by their current state.",
+          "propertyNames": {
+            "$ref": "#/$defs/CaseState"
+          },
+          "type": "object"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "batch_id",
+        "client_id",
+        "row_count",
+        "status",
+        "cases_created",
+        "merged",
+        "flagged",
+        "invalid",
+        "created_at"
+      ],
+      "title": "BatchSummary",
       "type": "object"
     },
     "BoolField": {
@@ -1120,6 +1783,57 @@
             {
               "maxLength": 2000,
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "runs": {
+          "description": "Each agent run, oldest first; `cost` is the total.",
+          "items": {
+            "$ref": "#/$defs/AgentRunSummary"
+          },
+          "type": "array"
+        },
+        "triage_options": {
+          "description": "Placements that fit a triage case's email.",
+          "items": {
+            "$ref": "#/$defs/TriageOption"
+          },
+          "type": "array"
+        },
+        "final_route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Route"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The route of the latest decision (the gate's or a person's)."
+        },
+        "closed_reason": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rule_set_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -1698,6 +2412,67 @@
       "title": "ClearanceResultField",
       "type": "object"
     },
+    "ClientInfo": {
+      "additionalProperties": false,
+      "description": "A client in the admin list.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "auto_approval": {
+          "type": "boolean"
+        },
+        "automation_enabled": {
+          "type": "boolean"
+        },
+        "settings_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "name",
+        "country",
+        "auto_approval",
+        "automation_enabled",
+        "settings_version",
+        "updated_at"
+      ],
+      "title": "ClientInfo",
+      "type": "object"
+    },
+    "ClientListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ClientInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ClientListResponse",
+      "type": "object"
+    },
     "ClientRulesResponse": {
       "additionalProperties": false,
       "description": "`GET /admin/clients/{id}/rules`: the client's rule sets, newest version first.",
@@ -1719,6 +2494,42 @@
         "rule_sets"
       ],
       "title": "ClientRulesResponse",
+      "type": "object"
+    },
+    "ClientRulesUpdate": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/clients/{id}/rules`: a new version of the client's rule set.",
+      "properties": {
+        "effective_date": {
+          "description": "When the new version starts to apply.",
+          "format": "date",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shown for context; requirements carry their contract types."
+        }
+      },
+      "required": [
+        "effective_date",
+        "requirements"
+      ],
+      "title": "ClientRulesUpdate",
       "type": "object"
     },
     "ClientSettings": {
@@ -3779,6 +4590,28 @@
       "title": "KnowledgeSearchResponse",
       "type": "object"
     },
+    "KnowledgeUploadResponse": {
+      "additionalProperties": false,
+      "description": "`POST /admin/knowledge`: the policy file was taken onto the scan path (R20-3).",
+      "properties": {
+        "upload_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/IntakeFileReceipt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "upload_id",
+        "files"
+      ],
+      "title": "KnowledgeUploadResponse",
+      "type": "object"
+    },
     "Lane": {
       "description": "The queue lane a case runs on (ADR-007: lanes, not message priorities).",
       "enum": [
@@ -3970,6 +4803,93 @@
       "title": "McpConnectionCreate",
       "type": "object"
     },
+    "McpConnectionDetail": {
+      "additionalProperties": false,
+      "description": "`GET /admin/mcp/{id}`: the connection and every discovered tool for review.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "const": "streamable_http",
+          "default": "streamable_http",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/McpConnectionStatus"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "credential_ref": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discovered_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolReview"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "url",
+        "status",
+        "created_at"
+      ],
+      "title": "McpConnectionDetail",
+      "type": "object"
+    },
+    "McpConnectionList": {
+      "additionalProperties": false,
+      "description": "`GET /admin/mcp`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/McpConnection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "McpConnectionList",
+      "type": "object"
+    },
     "McpConnectionStatus": {
       "description": "State of an MCP connection.",
       "enum": [
@@ -4061,6 +4981,108 @@
         "tool"
       ],
       "title": "McpToolGrant",
+      "type": "object"
+    },
+    "McpToolGrantInfo": {
+      "additionalProperties": false,
+      "description": "One client's grant of a tool.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalMode"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "description_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "approval",
+        "enabled",
+        "description_sha256"
+      ],
+      "title": "McpToolGrantInfo",
+      "type": "object"
+    },
+    "McpToolReview": {
+      "additionalProperties": false,
+      "description": "A discovered tool as the admin reviews it: the pinned text beside the current one.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "description": {
+          "description": "The current description: untrusted data, shown, never obeyed.",
+          "maxLength": 10000,
+          "type": "string"
+        },
+        "description_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "read_only": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pinned_description": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The text an admin approved, when it differs from the current."
+        },
+        "pinned_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "changed": {
+          "default": false,
+          "description": "The description changed since it was approved.",
+          "type": "boolean"
+        },
+        "grants": {
+          "items": {
+            "$ref": "#/$defs/McpToolGrantInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "description_sha256"
+      ],
+      "title": "McpToolReview",
       "type": "object"
     },
     "NicData": {
@@ -5328,6 +6350,27 @@
       "title": "RejectCase",
       "type": "object"
     },
+    "ReopenCase": {
+      "additionalProperties": false,
+      "description": "An admin reopens a Closed case: it returns to Checking (SPEC-20 R20-5).",
+      "properties": {
+        "kind": {
+          "const": "reopen",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "title": "ReopenCase",
+      "type": "object"
+    },
     "ReopenRequest": {
       "additionalProperties": false,
       "description": "`POST /cases/{id}/reopen` (admin): the case returns to Checking.",
@@ -5658,6 +6701,7 @@
           "decide_reasons": "#/$defs/DecideReasons",
           "record_rtw_check": "#/$defs/RecordRtwCheck",
           "reject": "#/$defs/RejectCase",
+          "reopen": "#/$defs/ReopenCase",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
         },
@@ -5690,6 +6734,9 @@
         },
         {
           "$ref": "#/$defs/DecideApproval"
+        },
+        {
+          "$ref": "#/$defs/ReopenCase"
         }
       ],
       "title": "ReviewDecision"
@@ -7452,6 +8499,65 @@
       "title": "ToolRisk",
       "type": "string"
     },
+    "TriageOption": {
+      "additionalProperties": false,
+      "description": "A placement that could fit a triage case's email (PRD B6, R16-3).",
+      "properties": {
+        "placement_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "placement_id",
+        "client_id"
+      ],
+      "title": "TriageOption",
+      "type": "object"
+    },
     "University": {
       "additionalProperties": false,
       "description": "A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).\n\n`check_university` (SPEC-14) matches a name on a degree by exact name or alternative name;\n`entities__institutions` is built from the same file for `resolve_institution`.",
@@ -7695,6 +8801,123 @@
       "title": "UploadResponse",
       "type": "object"
     },
+    "UserCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/users`.",
+      "properties": {
+        "email": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "display_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/UserRole"
+        },
+        "password": {
+          "maxLength": 256,
+          "minLength": 12,
+          "type": "string",
+          "x-lanyard-sensitive": true
+        },
+        "client_ids": {
+          "description": "For coordinators: the clients they may see.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "email",
+        "display_name",
+        "role",
+        "password"
+      ],
+      "title": "UserCreate",
+      "type": "object"
+    },
+    "UserInfo": {
+      "additionalProperties": false,
+      "description": "An account in the admin list.",
+      "properties": {
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "email": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "display_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/UserRole"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "client_ids": {
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "last_login_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "user_id",
+        "email",
+        "display_name",
+        "role",
+        "active",
+        "client_ids"
+      ],
+      "title": "UserInfo",
+      "type": "object"
+    },
+    "UserListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/users`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/UserInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "UserListResponse",
+      "type": "object"
+    },
     "UserRole": {
       "description": "Account roles (REVIEW C09). Client HR has no account; it uses signed links.",
       "enum": [
@@ -7704,6 +8927,38 @@
       ],
       "title": "UserRole",
       "type": "string"
+    },
+    "UserUpdate": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/users/{id}`: role, status and, for coordinators, assigned clients.",
+      "properties": {
+        "display_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/UserRole"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "client_ids": {
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "display_name",
+        "role",
+        "active"
+      ],
+      "title": "UserUpdate",
+      "type": "object"
     },
     "VersionsUsed": {
       "additionalProperties": false,

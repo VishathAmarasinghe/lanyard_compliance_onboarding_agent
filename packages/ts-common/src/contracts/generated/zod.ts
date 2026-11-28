@@ -14,6 +14,21 @@ export const AcceptedSchema = z.strictObject({
 /** Outbound actions. The agent only names them; the workflow runs them after the gate. */
 export const ActionTypeSchema = z.enum(["save_record", "send_email", "notify_slack", "append_sheet_row", "update_client_system"]) satisfies z.ZodType<T.ActionType>;
 
+/** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
+export const AgentRunSummarySchema = z.strictObject({
+  run_id: z.uuid(),
+  started_at: z.iso.datetime({ offset: true }),
+  outcome: z.string().min(1).max(200).nullable().default(null),
+  degraded: z.boolean().default(false),
+  budget_hit: z.string().min(1).max(200).nullable().default(null),
+  model_calls: z.number().int().gte(0),
+  tool_calls: z.number().int().gte(0),
+  tokens_in: z.number().int().gte(0),
+  tokens_out: z.number().int().gte(0),
+  cost_usd: z.string().regex(/^[0-9]+(\.[0-9]{1,6})?$/),
+  duration_ms: z.number().int().gte(0),
+}) satisfies z.ZodType<T.AgentRunSummary>;
+
 /** Append one row to the client's spreadsheet; every cell is written as text. */
 export const AppendSheetRowActionSchema = z.strictObject({
   type: z.literal("append_sheet_row"),
@@ -42,8 +57,24 @@ export const AssignPlacementSchema = z.strictObject({
   placement_id: z.uuid(),
 }) satisfies z.ZodType<T.AssignPlacement>;
 
+/** An automatic Ready sampled for a reviewer after the fact (REVIEW G37, R16-6). */
+export const AuditSampleSchema = z.strictObject({
+  sample_id: z.uuid(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  candidate_name: z.string().min(1).max(200).nullable().default(null),
+  sampled_at: z.iso.datetime({ offset: true }),
+  verdict: z.enum(["correct", "wrong_ready"]).nullable().default(null),
+}) satisfies z.ZodType<T.AuditSample>;
+
 /** SPF or DKIM result as reported by the email provider. */
 export const AuthResultSchema = z.enum(["pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"]) satisfies z.ZodType<T.AuthResult>;
+
+/** `PUT /admin/clients/{id}/automation`: the client's kill switch (architecture §21). */
+export const AutomationSwitchSchema = z.strictObject({
+  automation_enabled: z.boolean(),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.AutomationSwitch>;
 
 /** Body of `POST /approvals/batch`: approve many drafted candidate requests at once. */
 export const BatchApprovalRequestSchema = z.strictObject({
@@ -55,6 +86,12 @@ export const BatchApprovalResponseSchema = z.strictObject({
   batch_approval_id: z.uuid(),
   approval_ids: z.array(z.uuid()),
 }) satisfies z.ZodType<T.BatchApprovalResponse>;
+
+/** What became of one roster row (SPEC-19 R19-2). */
+export const BatchRowStatusSchema = z.enum(["case_created", "merged_duplicate", "flagged", "invalid"]) satisfies z.ZodType<T.BatchRowStatus>;
+
+/** Where a roster import is. */
+export const BatchStatusSchema = z.enum(["processing", "completed", "failed"]) satisfies z.ZodType<T.BatchStatus>;
 
 /** The candidate, as shown to staff. */
 export const CandidateSummarySchema = z.strictObject({
@@ -255,6 +292,12 @@ export const RejectCaseSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.RejectCase>;
 
+/** An admin reopens a Closed case: it returns to Checking (SPEC-20 R20-5). */
+export const ReopenCaseSchema = z.strictObject({
+  kind: z.literal("reopen"),
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.ReopenCase>;
+
 /** `POST /cases/{id}/reopen` (admin): the case returns to Checking. */
 export const ReopenRequestSchema = z.strictObject({
   reason: z.string().min(1).max(2000),
@@ -355,6 +398,15 @@ export const ToolEnablementRequestSchema = z.strictObject({
 /** What a tool can do (architecture section 9). */
 export const ToolRiskSchema = z.enum(["read", "code_check", "draft", "signal", "terminal", "write"]) satisfies z.ZodType<T.ToolRisk>;
 
+/** A placement that could fit a triage case's email (PRD B6, R16-3). */
+export const TriageOptionSchema = z.strictObject({
+  placement_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200).nullable().default(null),
+  role: z.string().min(1).max(200).nullable().default(null),
+  start_date: z.iso.date().nullable().default(null),
+}) satisfies z.ZodType<T.TriageOption>;
+
 /** A document Lanyard could not classify; a coordinator names it (PRD edge cases). */
 export const UnknownDocumentDataSchema = z.strictObject({
   document_type: z.literal("unknown"),
@@ -400,6 +452,16 @@ export const ApprovalDecisionSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.ApprovalDecision>;
 
+/** Query parameters of `GET /approvals`. */
+export const ApprovalListQuerySchema = z.strictObject({
+  status: ApprovalStatusSchema.default("pending"),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  email_purpose: EmailPurposeSchema.nullable().default(null),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  cursor: z.string().min(1).max(500).nullable().default(null),
+  limit: z.number().int().gte(1).lte(200).default(50),
+}) satisfies z.ZodType<T.ApprovalListQuery>;
+
 /** The approval rule for one action, optionally for one email purpose only. */
 export const ApprovalRuleSchema = z.strictObject({
   action: ActionTypeSchema,
@@ -411,14 +473,54 @@ export const ApprovalRuleSchema = z.strictObject({
 export const ApprovalSummarySchema = z.strictObject({
   approval_id: z.uuid(),
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  candidate_name: z.string().min(1).max(200).nullable().default(null),
   action_type: ActionTypeSchema,
   email_purpose: EmailPurposeSchema.nullable().default(null),
   recipient: RecipientSchema.nullable().default(null),
   status: ApprovalStatusSchema,
   templated: z.boolean(),
+  batchable: z.boolean().default(false),
+  summary: z.string().min(1).max(2000).nullable().default(null),
   preview: EmailPreviewSchema.nullable().default(null),
   created_at: z.iso.datetime({ offset: true }),
+  decided_at: z.iso.datetime({ offset: true }).nullable().default(null),
 }) satisfies z.ZodType<T.ApprovalSummary>;
+
+/** `GET /audit-samples`. */
+export const AuditSampleListSchema = z.strictObject({
+  items: z.array(AuditSampleSchema),
+}) satisfies z.ZodType<T.AuditSampleList>;
+
+/** One roster row: the case it became, or why it did not become one. */
+export const BatchRowSchema = z.strictObject({
+  row_number: z.number().int().gte(1),
+  status: BatchRowStatusSchema,
+  display_name: z.string().min(1).max(200).nullable().default(null),
+  errors: z.array(z.string().min(1).max(2000)).optional(),
+  flags: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/)).optional(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  case_state: CaseStateSchema.nullable().default(null),
+  merged_into_row: z.number().int().gte(1).nullable().default(null),
+  returning: z.boolean().default(false),
+}) satisfies z.ZodType<T.BatchRow>;
+
+/** One roster import and its progress. */
+export const BatchSummarySchema = z.strictObject({
+  batch_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200).nullable().default(null),
+  filename: z.string().max(255).nullable().default(null),
+  row_count: z.number().int().gte(0),
+  status: BatchStatusSchema,
+  cases_created: z.number().int().gte(0),
+  merged: z.number().int().gte(0),
+  flagged: z.number().int().gte(0),
+  invalid: z.number().int().gte(0),
+  by_state: z.record(z.string(), z.number().int()).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  completed_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.BatchSummary>;
 
 /**
  * A case changed state or version. The workflow sends it with Postgres NOTIFY on
@@ -483,6 +585,17 @@ export const CheckResultSchema = z.strictObject({
   outcome: CheckOutcomeSchema,
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.CheckResult>;
+
+/** A client in the admin list. */
+export const ClientInfoSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  name: z.string().min(1).max(200),
+  country: CountrySchema,
+  auto_approval: z.boolean(),
+  automation_enabled: z.boolean(),
+  settings_version: z.number().int().gte(1),
+  updated_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.ClientInfo>;
 
 /** A field correction, as forwarded to the workflow. */
 export const CorrectFieldSchema = z.strictObject({
@@ -615,6 +728,14 @@ export const McpToolGrantSchema = z.strictObject({
   tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
   approval: ApprovalModeSchema.default("approval_required"),
 }) satisfies z.ZodType<T.McpToolGrant>;
+
+/** One client's grant of a tool. */
+export const McpToolGrantInfoSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  approval: ApprovalModeSchema,
+  enabled: z.boolean(),
+  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}) satisfies z.ZodType<T.McpToolGrantInfo>;
 
 /** A file that passed every check; its clean copy is in the clean bucket. */
 export const PassedVerdictSchema = z.strictObject({
@@ -873,6 +994,34 @@ export const UploadFileSchema = z.strictObject({
   purpose: UploadPurposeSchema,
 }) satisfies z.ZodType<T.UploadFile>;
 
+/** `POST /admin/users`. */
+export const UserCreateSchema = z.strictObject({
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
+  display_name: z.string().min(1).max(200),
+  role: UserRoleSchema,
+  password: z.string().min(12).max(256),
+  client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+}) satisfies z.ZodType<T.UserCreate>;
+
+/** An account in the admin list. */
+export const UserInfoSchema = z.strictObject({
+  user_id: z.uuid(),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
+  display_name: z.string().min(1).max(200),
+  role: UserRoleSchema,
+  active: z.boolean(),
+  client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
+  last_login_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.UserInfo>;
+
+/** `PUT /admin/users/{id}`: role, status and, for coordinators, assigned clients. */
+export const UserUpdateSchema = z.strictObject({
+  display_name: z.string().min(1).max(200),
+  role: UserRoleSchema,
+  active: z.boolean(),
+  client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+}) satisfies z.ZodType<T.UserUpdate>;
+
 /** The parameters of one outbound action, chosen by `type`. */
 export const ActionParamsSchema = z.discriminatedUnion("type", [SaveRecordActionSchema, SendEmailActionSchema, NotifySlackActionSchema, AppendSheetRowActionSchema, UpdateClientSystemActionSchema]) satisfies z.ZodType<T.ActionParams>;
 
@@ -881,6 +1030,30 @@ export const ApprovalListResponseSchema = z.strictObject({
   items: z.array(ApprovalSummarySchema),
   next_cursor: z.string().min(1).max(500).nullable().default(null),
 }) satisfies z.ZodType<T.ApprovalListResponse>;
+
+/** `GET /batches/{id}`: the batch and every row. */
+export const BatchDetailSchema = z.strictObject({
+  batch_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200).nullable().default(null),
+  filename: z.string().max(255).nullable().default(null),
+  row_count: z.number().int().gte(0),
+  status: BatchStatusSchema,
+  cases_created: z.number().int().gte(0),
+  merged: z.number().int().gte(0),
+  flagged: z.number().int().gte(0),
+  invalid: z.number().int().gte(0),
+  by_state: z.record(z.string(), z.number().int()).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  completed_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  rows: z.array(BatchRowSchema),
+}) satisfies z.ZodType<T.BatchDetail>;
+
+/** `GET /batches`. */
+export const BatchListResponseSchema = z.strictObject({
+  items: z.array(BatchSummarySchema),
+  next_cursor: z.string().min(1).max(500).nullable().default(null),
+}) satisfies z.ZodType<T.BatchListResponse>;
 
 /** An extracted yes or no, such as whether a document is signed. */
 export const BoolFieldSchema = z.strictObject({
@@ -907,6 +1080,11 @@ export const ClearanceResultFieldSchema = z.strictObject({
   checks: z.array(CheckResultSchema).optional(),
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.ClearanceResultField>;
+
+/** `GET /admin/clients`. */
+export const ClientListResponseSchema = z.strictObject({
+  items: z.array(ClientInfoSchema),
+}) satisfies z.ZodType<T.ClientListResponse>;
 
 /** One client's settings, validated before anything is written (scope A4). */
 export const ClientSettingsSchema = z.strictObject({
@@ -1021,6 +1199,12 @@ export const KnowledgeDocumentListSchema = z.strictObject({
   next_cursor: z.string().min(1).max(500).nullable().default(null),
 }) satisfies z.ZodType<T.KnowledgeDocumentList>;
 
+/** `POST /admin/knowledge`: the policy file was taken onto the scan path (R20-3). */
+export const KnowledgeUploadResponseSchema = z.strictObject({
+  upload_id: z.uuid(),
+  files: z.array(IntakeFileReceiptSchema),
+}) satisfies z.ZodType<T.KnowledgeUploadResponse>;
+
 /** The session is in an httpOnly cookie; mutations send the CSRF token in a header. */
 export const LoginResponseSchema = z.strictObject({
   user: CurrentUserSchema,
@@ -1032,6 +1216,23 @@ export const McpAllowlistRequestSchema = z.strictObject({
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   tools: z.array(McpToolGrantSchema),
 }) satisfies z.ZodType<T.McpAllowlistRequest>;
+
+/** `GET /admin/mcp`. */
+export const McpConnectionListSchema = z.strictObject({
+  items: z.array(McpConnectionSchema),
+}) satisfies z.ZodType<T.McpConnectionList>;
+
+/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
+export const McpToolReviewSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  description: z.string().max(10000),
+  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  read_only: z.boolean().nullable().default(null),
+  pinned_description: z.string().max(10000).nullable().default(null),
+  pinned_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
+  changed: z.boolean().default(false),
+  grants: z.array(McpToolGrantInfoSchema).optional(),
+}) satisfies z.ZodType<T.McpToolReview>;
 
 /** An extracted pay figure. */
 export const PayFieldSchema = z.strictObject({
@@ -1177,6 +1378,11 @@ export const UploadResponseSchema = z.strictObject({
   files: z.array(IntakeFileReceiptSchema),
 }) satisfies z.ZodType<T.UploadResponse>;
 
+/** `GET /admin/users`. */
+export const UserListResponseSchema = z.strictObject({
+  items: z.array(UserInfoSchema),
+}) satisfies z.ZodType<T.UserListResponse>;
+
 /** Run one outbound action. The envelope's idempotency key makes a retry harmless. */
 export const ActionRequestedSchema = z.strictObject({
   action_id: z.uuid(),
@@ -1229,6 +1435,13 @@ export const CandidateRecordSchema = z.strictObject({
 /** Body of `POST /cases/{id}/review`. */
 export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
 
+/** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
+export const ClientRulesUpdateSchema = z.strictObject({
+  effective_date: z.iso.date(),
+  requirements: z.array(RequirementSchema).min(1),
+  contract_type: ContractTypeSchema.nullable().default(null),
+}) satisfies z.ZodType<T.ClientRulesUpdate>;
+
 /** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
 export const ClientSettingsResponseSchema = z.strictObject({
   version: z.number().int().gte(1),
@@ -1276,6 +1489,19 @@ export const IngestRequestedEnvelopeSchema = z.strictObject({
   type: z.literal("ingest.requested"),
   payload: IngestRequestedSchema,
 }) satisfies z.ZodType<T.IngestRequestedEnvelope>;
+
+/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
+export const McpConnectionDetailSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  transport: z.literal("streamable_http").default("streamable_http"),
+  status: McpConnectionStatusSchema,
+  created_at: z.iso.datetime({ offset: true }),
+  credential_ref: z.string().max(200).nullable().default(null),
+  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  tools: z.array(McpToolReviewSchema).optional(),
+}) satisfies z.ZodType<T.McpConnectionDetail>;
 
 /** A Sri Lankan national identity card (old or new number format). */
 export const NicDataSchema = z.strictObject({
@@ -1338,7 +1564,7 @@ export const ProposedRouteSchema = z.strictObject({
 }) satisfies z.ZodType<T.ProposedRoute>;
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema]) satisfies z.ZodType<T.ReviewDecision>;
+export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema]) satisfies z.ZodType<T.ReviewDecision>;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export const RightToWorkEvidenceDataSchema = z.strictObject({
@@ -1562,6 +1788,11 @@ export const CaseDetailSchema = z.strictObject({
   cost: CostSummarySchema.nullable().default(null),
   pending_approvals: z.number().int().gte(0).default(0),
   trace_url: z.string().max(2000).nullable().default(null),
+  runs: z.array(AgentRunSummarySchema).optional(),
+  triage_options: z.array(TriageOptionSchema).optional(),
+  final_route: RouteSchema.nullable().default(null),
+  closed_reason: z.string().min(1).max(2000).nullable().default(null),
+  rule_set_version: z.number().int().gte(1).nullable().default(null),
 }) satisfies z.ZodType<T.CaseDetail>;
 
 /** Any message on the wire, parsed into its envelope class by `type`. */

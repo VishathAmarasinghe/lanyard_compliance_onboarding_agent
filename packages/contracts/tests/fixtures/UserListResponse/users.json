@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "user_id": "0192f5f8-0000-7000-8000-000000000020",
+      "email": "dilini@talentbridge.example.test",
+      "display_name": "Dilini Jayasekara",
+      "role": "coordinator",
+      "active": true,
+      "client_ids": ["lumio", "orbit"],
+      "last_login_at": "2026-11-28T08:00:00Z"
+    }
+  ]
+}

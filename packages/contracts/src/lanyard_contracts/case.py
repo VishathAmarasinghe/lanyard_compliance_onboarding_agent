@@ -214,6 +214,32 @@ class CaseSummary(ContractModel):
     updated_at: AwareDatetime
 
 
+class AgentRunSummary(ContractModel):
+    """One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2)."""
+
+    run_id: UUID
+    started_at: AwareDatetime
+    outcome: ShortText | None = None
+    degraded: bool = False
+    budget_hit: ShortText | None = None
+    model_calls: int = Field(ge=0)
+    tool_calls: int = Field(ge=0)
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    cost_usd: Money
+    duration_ms: int = Field(ge=0)
+
+
+class TriageOption(ContractModel):
+    """A placement that could fit a triage case's email (PRD B6, R16-3)."""
+
+    placement_id: UUID
+    client_id: ClientId
+    client_name: ShortText | None = None
+    role: ShortText | None = None
+    start_date: date | None = None
+
+
 class CaseDetail(CaseSummary):
     """Everything the case page shows (architecture section 18, SPEC-17 R17-2)."""
 
@@ -230,6 +256,17 @@ class CaseDetail(CaseSummary):
     cost: CostSummary | None = None
     pending_approvals: int = Field(default=0, ge=0)
     trace_url: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    runs: list[AgentRunSummary] = Field(
+        default_factory=list, description="Each agent run, oldest first; `cost` is the total."
+    )
+    triage_options: list[TriageOption] = Field(
+        default_factory=list, description="Placements that fit a triage case's email."
+    )
+    final_route: Route | None = Field(
+        default=None, description="The route of the latest decision (the gate's or a person's)."
+    )
+    closed_reason: Note | None = None
+    rule_set_version: int | None = Field(default=None, ge=1)
 
 
 CASE_CHANGED_CHANNEL = "lanyard_case_changed"
@@ -357,6 +394,7 @@ class CaseRecord(ContractModel):
 
 __all__ = [
     "CASE_CHANGED_CHANNEL",
+    "AgentRunSummary",
     "CandidateRecord",
     "CandidateSummary",
     "CaseChanged",
@@ -382,5 +420,6 @@ __all__ = [
     "RecordValue",
     "Route",
     "RuleCitation",
+    "TriageOption",
     "VersionsUsed",
 ]

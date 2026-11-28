@@ -129,6 +129,13 @@ CaseReviewDecision = Annotated[
 """Body of `POST /cases/{id}/review`."""
 
 
+class ReopenCase(ContractModel):
+    """An admin reopens a Closed case: it returns to Checking (SPEC-20 R20-5)."""
+
+    kind: Literal["reopen"] = "reopen"
+    reason: Note
+
+
 # -------------------------------------------------------------------- corrections and RTW
 
 
@@ -264,7 +271,8 @@ ReviewDecision = Annotated[
     | SetDocumentType
     | CorrectField
     | RecordRtwCheck
-    | DecideApproval,
+    | DecideApproval
+    | ReopenCase,
     Field(discriminator="kind"),
 ]
 """Every decision a person can send to a case, as carried by `case.review_decided`."""
@@ -310,6 +318,7 @@ __all__ = [
     "ReasonVerdict",
     "RecordRtwCheck",
     "RejectCase",
+    "ReopenCase",
     "ReviewDecision",
     "RtwCheckRecord",
     "RtwCheckRequest",
