@@ -1,0 +1,223 @@
+"""Retrieval units: RRF, the case filter, the scope guard and the reranker client."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from lanyard_search_policy import (
+    HttpReranker,
+    PolicySearch,
+    RerankerUnavailable,
+    ScopeError,
+    SearchScope,
+    chunk_citation,
+    policy_filter,
+    rrf,
+)
+from qdrant_client import models
+
+
+def test_rrf_sums_reciprocal_ranks() -> None:
+    fused = rrf({"dense": ["a", "b", "c"], "bm25": ["b", "d"]}, k=60)
+    assert [f.key for f in fused] == ["b", "a", "d", "c"]
+    assert fused[0].score == pytest.approx(1 / 62 + 1 / 61)
+    assert fused[0].ranks == {"dense": 2, "bm25": 1}
+
+
+def test_rrf_limit_and_ties() -> None:
+    fused = rrf({"x": ["a", "b"], "y": ["b", "a"]}, k=1, limit=1)
+    assert len(fused) == 1
+    # a and b tie on score and best rank; the first seen wins.
+    assert fused[0].key == "a"
+
+
+def test_rrf_counts_a_repeated_key_once() -> None:
+    fused = rrf({"x": ["a", "a", "b"]}, k=60)
+    assert fused[0].score == pytest.approx(1 / 61)
+    assert fused[1].ranks == {"x": 3}
+
+
+def test_rrf_rejects_a_bad_constant() -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        rrf({"x": ["a"]}, k=0)
+
+
+def _keys(flt: models.Filter) -> list[str]:
+    keys = []
+    for condition in flt.must or []:
+        key = getattr(condition, "key", None)
+        keys.append(key if key else "nested")
+    return keys
+
+
+def test_filter_has_every_case_condition() -> None:
+    scope = SearchScope(
+        "talentbridge", "northbank", date(2026, 3, 2), country="GB", contract_type="permanent"
+    )
+    flt = policy_filter(scope, collection_scope="northbank")
+    assert _keys(flt) == [
+        "tenant_id",
+        "client",
+        "active",
+        "effective_date",
+        "nested",
+        "country",
+        "contract_type",
+    ]
+    client = flt.must[1]  # type: ignore[index]
+    assert client.match.value == "northbank"  # type: ignore[union-attr]
+    country = flt.must[5]  # type: ignore[index]
+    assert set(country.match.any) == {"GB", "any"}  # type: ignore[union-attr]
+
+
+def test_filter_without_country_or_contract_type() -> None:
+    flt = policy_filter(SearchScope("t", "lumio", date(2026, 1, 1)), collection_scope="shared")
+    assert _keys(flt) == ["tenant_id", "client", "active", "effective_date", "nested"]
+
+
+@pytest.mark.parametrize(
+    "client",
+    ["northbank__v1", "Lumio", "", "lumio__", "../shared", "a" * 70],
+)
+def test_a_forged_scope_is_refused(client: str) -> None:
+    with pytest.raises(ScopeError):
+        SearchScope("talentbridge", client, date(2026, 1, 1))
+
+
+def test_chunk_citation_prefix() -> None:
+    assert chunk_citation("abc") == "chunk:abc"
+
+
+def _reranker(handler: object) -> HttpReranker:
+    reranker = HttpReranker("http://model-server:8080")
+    reranker._client = httpx.AsyncClient(
+        base_url="http://model-server:8080",
+        transport=httpx.MockTransport(handler),  # type: ignore[arg-type]
+    )
+    return reranker
+
+
+async def test_reranker_client_sends_and_parses() -> None:
+    seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"model": "m", "scores": [0.9, 0.1]})
+
+    reranker = _reranker(handler)
+    assert await reranker.rerank("q", ["a", "b"]) == [0.9, 0.1]
+    assert seen == [{"query": "q", "documents": ["a", "b"]}]
+    assert await reranker.rerank("q", []) == []
+    await reranker.aclose()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(503, json={"title": "Busy"}),
+        httpx.Response(200, json={"scores": [0.1]}),
+        httpx.Response(200, json={"scores": ["x", "y"]}),
+        httpx.Response(200, content=b"not json"),
+    ],
+)
+async def test_reranker_client_failures_are_typed(response: httpx.Response) -> None:
+    reranker = _reranker(lambda request: response)
+    with pytest.raises(RerankerUnavailable):
+        await reranker.rerank("q", ["a", "b"])
+    await reranker.aclose()
+
+
+async def test_reranker_client_connection_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    reranker = _reranker(handler)
+    with pytest.raises(RerankerUnavailable):
+        await reranker.rerank("q", ["a"])
+    await reranker.aclose()
+
+
+class _StubQdrant:
+    """Answers every query with one point whose payload claims another client."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+
+    async def get_aliases(self) -> Any:
+        alias = SimpleNamespace(alias_name="policies__lumio", collection_name="policies__lumio__v1")
+        return SimpleNamespace(aliases=[alias])
+
+    async def query_batch_points(self, collection_name: str, **kw: Any) -> Any:
+        point = SimpleNamespace(id="p1", payload=self.payload, score=1.0)
+        return [SimpleNamespace(points=[point]) for _ in kw["requests"]]
+
+
+class _Dense:
+    async def aembed_query(self, text: str) -> list[float]:
+        return [1.0]
+
+
+class _Sparse:
+    async def encode_query(self, text: str) -> models.SparseVector:
+        return models.SparseVector(indices=[1], values=[1.0])
+
+
+class _Rerank:
+    async def rerank(self, query: str, documents: list[str]) -> list[float]:
+        return [1.0] * len(documents)
+
+
+def _payload(client: str, tenant: str = "talentbridge") -> dict[str, Any]:
+    return {
+        "tenant_id": tenant,
+        "client": client,
+        "document_id": "01a21cee-8c54-719c-84ac-baacc0029141",
+        "document_key": f"{client}/policy",
+        "document": "Policy",
+        "version": "1.0",
+        "document_type": "onboarding_policy",
+        "section_path": ["1"],
+        "clause": "1",
+        "page": 1,
+        "effective_date": "2026-01-01",
+        "valid_until": None,
+        "country": ["any"],
+        "contract_type": ["any"],
+        "active": True,
+        "chunk_index": 0,
+        "header": "",
+        "text": "Secret text",
+    }
+
+
+@pytest.mark.parametrize(
+    ("payload", "event"),
+    [
+        (_payload("northbank"), "cross_scope_policy_point"),
+        (_payload("lumio", tenant="otheragency"), "cross_scope_policy_point"),
+        ({"client": "lumio"}, "invalid_policy_payload"),
+    ],
+)
+async def test_a_mismatched_payload_is_dropped_and_logged(
+    payload: dict[str, Any], event: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R13-2: even if the payload filter were bypassed, a point that is not this scope's own
+    is dropped before it can be returned, and logged as a security event."""
+    search = PolicySearch(
+        _StubQdrant(payload),  # type: ignore[arg-type]
+        dense=_Dense(),
+        sparse=_Sparse(),
+        reranker=_Rerank(),
+    )
+    scope = SearchScope("talentbridge", "lumio", date(2026, 3, 2))
+    with caplog.at_level(logging.ERROR):
+        result = await search.search(scope, "secret text")
+    assert result.hits == ()
+    assert result.dropped_for_isolation >= 1
+    assert any(getattr(r, "security_event", None) == event for r in caplog.records)

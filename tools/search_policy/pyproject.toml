@@ -1,0 +1,30 @@
+# Retrieval (SPEC-13): hybrid search over one client's policies and the shared rules, with RRF
+# fusion, a cross-encoder rerank, the "no rule found" threshold and citation payloads
+# (architecture section 12). Reads Qdrant with the read-only key; never writes.
+
+[project]
+name = "lanyard-search-policy"
+version = "0.1.0"
+description = "Lanyard retrieval: hybrid dense + BM25 search, RRF, rerank, threshold and citations"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "fastembed>=0.9.1,<0.10",
+    "httpx>=0.28,<1",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "qdrant-client>=1.20.0,<1.21",
+]
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_search_policy"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

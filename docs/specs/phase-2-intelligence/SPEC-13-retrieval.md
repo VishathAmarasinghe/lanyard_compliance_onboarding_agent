@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 2 · Intelligence | Not started | Full · Must (scope R5, P2; never cut: knowledge lookups, client separation test) | `spec/13-retrieval` |
+| 2 · Intelligence | Done | Full · Must (scope R5, P2; never cut: knowledge lookups, client separation test) | `spec/13-retrieval` |
 
 ## Goal
 
@@ -33,10 +33,10 @@ SPEC-12.
 
 ## Acceptance
 
-- [ ] For Northbank, the BRP question returns the right-to-work clause in the top 5.
-- [ ] A query with no matching rule returns "no rule found".
-- [ ] A forged tool context for another client fails the isolation test.
-- [ ] The ranx report runs and prints recall@5, MRR and nDCG.
+- [x] For Northbank, the BRP question returns the right-to-work clause in the top 5.
+- [x] A query with no matching rule returns "no rule found".
+- [x] A forged tool context for another client fails the isolation test.
+- [x] The ranx report runs and prints recall@5, MRR and nDCG.
 
 ## Commit plan
 
@@ -56,11 +56,11 @@ The tool takes no client argument; the client comes from the server-side tool co
 
 **R13-1 · Embeddings outage means BM25 only, degraded** (REVIEW G32, Arch §13, §21). When the embeddings client raises `EmbeddingsUnavailable`, search runs the BM25 prefetch alone, still reranks, and marks the run degraded so the gate removes automatic Ready. Lands in commit 2.
 
-- [ ] With the embeddings client stubbed to fail, a search returns BM25 results and the run's degraded flag is set.
+- [x] With the embeddings client stubbed to fail, a search returns BM25 results and the run's degraded flag is set.
 
 **R13-2 · Shared knowledge is the only cross-client read** (Arch §12, PRD client separation). A search reads exactly two collections: the case client's `policies__<client>` and `policies__shared`, both chosen from the server-side context. Every result's payload is checked against the context's client (or `shared`) before it is returned; a mismatch is dropped and logged as a security event. Lands in commit 2.
 
-- [ ] A point planted in `policies__lumio` with `client=northbank` in its payload is never returned to a Lumio case.
+- [x] A point planted in `policies__lumio` with `client=northbank` in its payload is never returned to a Lumio case.
 
 **R13-3 · Citation payload and reason code** (Arch §12, PRD D18). Each returned chunk carries chunk ID, document, version, section path, clause, page, effective date and the exact text, so the citation guard (SPEC-14) can check quoted words. "No rule found" returns the reason code `NO_RULE_FOUND` with the query, which the gate turns into an escalation reason. Lands in commit 3.
 
@@ -68,7 +68,15 @@ The tool takes no client argument; the client comes from the server-side tool co
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Where does RRF run, given every search reads two collections? | In code over four ranked lists (dense and BM25 per collection, `k = 60`): Qdrant fuses only inside one collection, and ranks are comparable across collections where fused scores are not (ADR-0036) | Agent |
+| 2026-11-27 | How are rerank scores read, and what is the threshold? | The model server returns the sigmoid of `bge-reranker-v2-m3`'s logit, a relevance in [0, 1]; `SEARCH_RERANK_THRESHOLD=0.25` (below it: `NO_RULE_FOUND`). Baseline in `eval/retrieval/README.md`; SPEC-23 tunes it | Agent |
+| 2026-11-27 | What if the reranker itself is down? | The fused order is kept without a threshold and the run is degraded, so a person reviews (the same rule as BM25-only) | Agent |
+| 2026-11-27 | How do client rules rank above shared ones, and "the stricter rule wins"? | The top 5 by relevance are ordered client chunks first; each chunk is labelled `client` or `shared`. Structured requirements are the union of the layers (a layer only adds); the agent prompt and the search guidance say the stricter clause applies. Semantic conflict detection is not attempted | Agent |
+| 2026-11-27 | How is isolation layer 2 tested, given the payload filter already stops a planted point? | The integration test proves a planted `client=northbank` point in `policies__lumio` is never returned (the filter stops it); a unit test with a stub Qdrant proves the post-check behind the filter drops and logs it (`security_event`). A scope with `__` or a bad slug is refused before any query | Agent |
+| 2026-11-27 | The admin search's two scores: the contract's `RetrievedChunk` has one `score` | `admin_search` returns `AdminHit` (fused and rerank scores) and `to_response()` gives the contract `KnowledgeSearchResponse` (rerank score as `score`). Adding both scores to the API contract is left to SPEC-20 | Agent |
+| 2026-11-27 | The model server's request and response shapes | An internal HTTP shape owned by the model server (`RerankRequest`), validated on both sides; it never crosses to the API or the web app, so it is not in `packages/contracts` | Agent |
+| 2026-11-27 | Reranker on CPU: which model files? | FastEmbed `TextCrossEncoder('BAAI/bge-reranker-v2-m3')` (ONNX, 2.27 GB), downloaded at image build and run offline on the internal `core` network; concurrent requests share micro-batches (32 pairs, 8 ms wait) | Agent |
+| 2026-11-27 | Where does the recognised-university list load from for the agent? | `lanyard_resolvers.reference` (the same normalisation and exact-name rule as SPEC-12's `reference.py`, which stays in the ingestion worker); `REFERENCE_DIR` points at `data/reference` in images | Agent |
+| 2026-11-27 | Out-of-path changes | `pyproject.toml` (workspace members, `ranx`, mypy overrides), every Dockerfile's workspace `pyproject.toml` list (a new member must be listed for `uv sync --frozen`), `deploy/compose/app.yml` (model server), `.env.example`, `Makefile` (`eval-retrieval`) | Agent |

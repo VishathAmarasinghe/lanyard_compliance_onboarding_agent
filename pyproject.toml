@@ -9,13 +9,20 @@ description = "Lanyard monorepo workspace root (not a package)"
 requires-python = ">=3.12,<3.13"
 # Workspace members installed into the shared virtual environment by `uv sync`.
 dependencies = [
+    "lanyard-agent-tools",
     "lanyard-checks",
     "lanyard-contracts",
     "lanyard-db",
+    "lanyard-fake-orbit-mcp",
     "lanyard-ingestion",
+    "lanyard-mcp-server",
+    "lanyard-model-server",
     "lanyard-py-common",
     "lanyard-read-document",
+    "lanyard-resolvers",
     "lanyard-scan",
+    "lanyard-search-policy",
+    "lanyard-tool-registry",
     "lanyard-workflow",
 ]
 
@@ -28,21 +35,35 @@ members = [
     "packages/contracts",
     "packages/db",
     "packages/py-common",
+    "services/fake-orbit-mcp",
     "services/ingestion",
+    "services/mcp-server",
+    "services/model-server",
     "services/scan",
     "services/workflow",
+    "tools/agent_tools",
     "tools/checks",
     "tools/read_document",
+    "tools/registry",
+    "tools/resolvers",
+    "tools/search_policy",
 ]
 
 [tool.uv.sources]
+lanyard-agent-tools = { workspace = true }
 lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
+lanyard-fake-orbit-mcp = { workspace = true }
 lanyard-ingestion = { workspace = true }
+lanyard-mcp-server = { workspace = true }
+lanyard-model-server = { workspace = true }
 lanyard-py-common = { workspace = true }
 lanyard-read-document = { workspace = true }
+lanyard-resolvers = { workspace = true }
 lanyard-scan = { workspace = true }
+lanyard-search-policy = { workspace = true }
+lanyard-tool-registry = { workspace = true }
 lanyard-workflow = { workspace = true }
 
 # PyTorch's CPU-only wheels, used by services/ingestion on Linux (Docling needs PyTorch; the
@@ -59,6 +80,8 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.3.0",
+    "pytest-cov>=7.0.0",
+    "ranx>=0.3.20",
     "ruff>=0.17.6",
     "testcontainers>=4.15.0,<5",
     "types-pyyaml>=6.0.12.20261111",
@@ -84,7 +107,7 @@ warn_unreachable = true
 
 # Third-party libraries without type information, used behind small typed wrappers.
 [[tool.mypy.overrides]]
-module = ["oletools.*"]
+module = ["oletools.*", "ranx.*", "openpyxl.*"]
 ignore_missing_imports = true
 
 # Docling's document classes are imported by the module that defines them, but the package marks
@@ -97,6 +120,9 @@ implicit_reexport = true
 module = [
     "lanyard_scan.pdf",
     "lanyard_read_document.pages",
+    # google-auth's credential and session classes are only partly typed.
+    "lanyard_workflow.actions.adapters.email",
+    "lanyard_workflow.actions.adapters.sheet",
     "data.samples.generator.*",
     "test_read_pdf",
     "test_read_samples",

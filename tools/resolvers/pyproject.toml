@@ -1,0 +1,30 @@
+# `resolve_client` and `resolve_institution` (SPEC-13): names in emails and documents matched to
+# known clients and recognised institutions, by exact name first and hybrid search second.
+
+[project]
+name = "lanyard-resolvers"
+version = "0.1.0"
+description = "Lanyard resolvers: client and institution names to known entities"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "lanyard-search-policy",
+    "pydantic>=2.14.3,<3",
+    "pyyaml>=6.0.2,<7",
+    "qdrant-client>=1.20.0,<1.21",
+    "rapidfuzz>=3.14.6,<4",
+]
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+lanyard-search-policy = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_resolvers"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

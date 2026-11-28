@@ -1,0 +1,87 @@
+# The first retrieval benchmark (SPEC-13 commit 5; architecture section 24). About 40 questions
+# arrive with the full evaluation in SPEC-23. Each question is asked the way the agent asks it:
+# for one client, with the placement's country and contract type, as of a start date. Relevant
+# chunks are named by document key and clause, which stay stable when a collection is rebuilt.
+# Grades: 2 = the clause that answers the question, 1 = a clause that helps.
+# `no_rule` probes are not scored by ranx (they have no relevant chunk); the report checks that
+# hybrid search with reranking answers "no rule found" for them.
+# SPECIMEN – SYNTHETIC: every policy in data/policies is synthetic.
+
+version: 1
+as_of: 2026-03-02
+questions:
+  - id: q01-northbank-brp
+    client: northbank
+    country: GB
+    query: Is a biometric residence permit (BRP) accepted as right-to-work evidence?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#2.2: 2
+      shared/uk-right-to-work-guidance-summary#2.3: 1
+  - id: q02-northbank-consent
+    client: northbank
+    country: GB
+    query: Must the candidate sign a background-check consent form before screening starts?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#2.1: 2
+  - id: q03-northbank-degree
+    client: northbank
+    country: GB
+    query: How is a degree verified for this placement and who records it?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#2.2: 2
+      northbank/northbank-financial-onboarding-policy#2.3: 1
+  - id: q04-northbank-provisional-degree
+    client: northbank
+    country: GB
+    query: Is a provisional degree certificate accepted while the final one is issued?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#2.3: 2
+  - id: q05-northbank-rtw-who
+    client: northbank
+    country: GB
+    query: Who performs the right-to-work check and what must be recorded?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#3: 2
+      northbank/northbank-financial-onboarding-policy#2.4: 1
+  - id: q06-lumio-extra-requirements
+    client: lumio
+    country: LK
+    query: Does the client add any requirements beyond the agency standard?
+    relevant:
+      lumio/lumio-onboarding-policy#1: 2
+  - id: q07-lumio-nic-formats
+    client: lumio
+    country: LK
+    query: Which national identity card number formats are accepted?
+    relevant:
+      shared/sri-lanka-onboarding-requirements-summary#1.1: 2
+      shared/sri-lanka-onboarding-requirements-summary#1: 1
+  - id: q08-lumio-expired-passport
+    client: lumio
+    country: LK
+    query: Is an expired passport accepted as photo identification?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: q09-orbit-police-clearance
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: How recent must the police clearance certificate be?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#1.1: 2
+  - id: q10-orbit-pending
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Can the contractor start while some documents are still pending?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#2: 2
+no_rule:
+  - id: n01-lumio-parking
+    client: lumio
+    country: LK
+    query: Is a company car parking allowance part of the onboarding requirements?
+  - id: n02-northbank-gym
+    client: northbank
+    country: GB
+    query: Does the candidate get gym membership reimbursed from the first month?

@@ -1,0 +1,32 @@
+# The model server (SPEC-13): serves the `bge-reranker-v2-m3` cross-encoder on CPU through ONNX
+# Runtime (FastEmbed), with request batching, on the internal `core` network only
+# (architecture sections 7 and 12). Workers call it over HTTP; it never reaches the internet.
+
+[project]
+name = "lanyard-model-server"
+version = "0.1.0"
+description = "Lanyard model server: the bge-reranker-v2-m3 cross-encoder on CPU, batched"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-py-common",
+    "fastembed>=0.9.1,<0.10",
+    "numpy>=2.2,<3",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "starlette>=0.47,<2",
+    "uvicorn>=0.35,<1",
+]
+
+[project.scripts]
+lanyard-model-server = "lanyard_model_server.__main__:main"
+
+[tool.uv.sources]
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_model_server"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"
