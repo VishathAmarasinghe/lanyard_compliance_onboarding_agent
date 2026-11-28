@@ -36,7 +36,7 @@ if [[ -z "$missing" ]]; then
 else
   bad "missing queues: $(echo "$missing" | tr '\n' ' ')"
 fi
-for user in lanyard_relay lanyard_scan lanyard_workflow lanyard_ingestion; do
+for user in lanyard_relay lanyard_scan lanyard_workflow lanyard_ingestion lanyard_api lanyard_mcp; do
   curl -fsS -o /dev/null -u "${RABBITMQ_ADMIN_USER}:${RABBITMQ_ADMIN_PASSWORD}" \
     "http://127.0.0.1:${RABBITMQ_UI_HOST_PORT:-15672}/api/permissions/${RABBITMQ_VHOST}/${user}" \
     && ok "user $user has permissions" || bad "user $user missing"
@@ -52,6 +52,10 @@ done
 status=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 "aws:amz:${S3_REGION}:s3" \
   --user "${S3_API_ACCESS_KEY}:${S3_API_SECRET_KEY}" "http://127.0.0.1:${S3_HOST_PORT:-8333}/${S3_BUCKET_QUARANTINE}?list-type=2")
 [[ "$status" == "403" ]] && ok "api identity cannot list quarantine (403)" || bad "api identity listing quarantine: HTTP $status (want 403)"
+# The retention identity may list clean files (to delete them) but never touch quarantine.
+status=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 "aws:amz:${S3_REGION}:s3" \
+  --user "${S3_RETENTION_ACCESS_KEY}:${S3_RETENTION_SECRET_KEY}" "http://127.0.0.1:${S3_HOST_PORT:-8333}/${S3_BUCKET_QUARANTINE}?list-type=2")
+[[ "$status" == "403" ]] && ok "retention identity cannot list quarantine (403)" || bad "retention identity listing quarantine: HTTP $status (want 403)"
 
 echo "ClamAV"
 if "${COMPOSE[@]}" exec -T clamav clamdscan --ping 3 >/dev/null 2>&1; then

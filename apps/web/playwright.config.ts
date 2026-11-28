@@ -1,6 +1,9 @@
-// The Playwright smoke test (SPEC-08 commit 5). It runs against the local stack: `make up`
-// (API, scan worker, workflow) and the web app, which this config starts (`next start` after a
-// build) unless WEB_URL points at one already running.
+// The Playwright flows: the smoke test (SPEC-08 commit 5) and the review and approval flows
+// (SPEC-17 commit 5, e2e/review.spec.ts). They run against the local stack: `make up` (API, scan
+// worker, workflow) and the web app, which this config starts (`next start` after a build) unless
+// WEB_URL points at one already running (`WEB_URL=http://localhost:3000` for the stack's web
+// container). The Northbank review flow needs the stub checker so no model is called:
+// `WORKFLOW_AGENT=false make up`, then `E2E_STUB_AGENT=1 pnpm --filter @lanyard/web test:e2e`.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

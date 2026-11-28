@@ -55,5 +55,10 @@ services:
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
 
+  # The read-only Lanyard MCP server, for an assistant on the laptop (SPEC-19 R19-5).
+  mcp-server:
+    ports:
+      - "127.0.0.1:${MCP_SERVER_HOST_PORT:-8095}:8095"
+
 networks:
   devhost: {}

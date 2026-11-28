@@ -162,6 +162,22 @@
     },
     {
       "arguments": {},
+      "destination": "rpc.knowledge",
+      "destination_type": "queue",
+      "routing_key": "rpc.knowledge",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
+      "destination": "rpc.mcp.discover",
+      "destination_type": "queue",
+      "routing_key": "rpc.mcp.discover",
+      "source": "lanyard",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {},
       "destination": "unrouted",
       "destination_type": "queue",
       "routing_key": "",
@@ -849,6 +865,30 @@
       "auto_delete": false,
       "durable": true,
       "name": "ingest.requested.dlq",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-max-length": 1000,
+        "x-message-ttl": 15000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "rpc.knowledge",
+      "vhost": "lanyard"
+    },
+    {
+      "arguments": {
+        "x-max-length": 1000,
+        "x-message-ttl": 15000,
+        "x-overflow": "reject-publish",
+        "x-queue-type": "quorum"
+      },
+      "auto_delete": false,
+      "durable": true,
+      "name": "rpc.mcp.discover",
       "vhost": "lanyard"
     },
     {

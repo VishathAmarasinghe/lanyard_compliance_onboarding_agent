@@ -16,11 +16,18 @@ COPY pyproject.toml uv.lock ./
 COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
 COPY packages/db/pyproject.toml packages/db/pyproject.toml
 COPY packages/py-common/pyproject.toml packages/py-common/pyproject.toml
+COPY services/fake-orbit-mcp/pyproject.toml services/fake-orbit-mcp/pyproject.toml
 COPY services/ingestion/pyproject.toml services/ingestion/pyproject.toml
+COPY services/mcp-server/pyproject.toml services/mcp-server/pyproject.toml
+COPY services/model-server/pyproject.toml services/model-server/pyproject.toml
 COPY services/scan/pyproject.toml services/scan/pyproject.toml
 COPY services/workflow/pyproject.toml services/workflow/pyproject.toml
+COPY tools/agent_tools/pyproject.toml tools/agent_tools/pyproject.toml
 COPY tools/checks/pyproject.toml tools/checks/pyproject.toml
 COPY tools/read_document/pyproject.toml tools/read_document/pyproject.toml
+COPY tools/registry/pyproject.toml tools/registry/pyproject.toml
+COPY tools/resolvers/pyproject.toml tools/resolvers/pyproject.toml
+COPY tools/search_policy/pyproject.toml tools/search_policy/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-ingestion --no-install-workspace
 
 # Models next: they change only when the dependency lock does.
@@ -32,6 +39,7 @@ SparseTextEmbedding('Qdrant/bm25', cache_dir='/models/fastembed')" \
 
 COPY packages/contracts packages/contracts
 COPY packages/py-common packages/py-common
+COPY tools/search_policy tools/search_policy
 COPY services/ingestion/src services/ingestion/src
 COPY services/ingestion/pyproject.toml services/ingestion/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-ingestion --no-editable
@@ -48,7 +56,7 @@ ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     OMP_NUM_THREADS=2 \
     LANYARD_MODELS_CONFIG=/app/config/models.yaml PROMPTS_DIR=/app/prompts \
     INGESTION_DOCLING_ARTIFACTS_PATH=/models/docling \
-    INGESTION_FASTEMBED_CACHE_DIR=/models/fastembed
+    INGESTION_FASTEMBED_CACHE_DIR=/models/fastembed SEARCH_FASTEMBED_CACHE_DIR=/models/fastembed
 USER 10001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=4 \
   CMD ["python", "-m", "lanyard_ingestion.healthcheck"]

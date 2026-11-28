@@ -5,7 +5,10 @@
 #   scan       reads, lists and writes quarantine (verdict files, SPEC-07); writes clean
 #   workflow   reads and lists clean
 #   ingestion  reads clean
+#   retention  reads, lists and deletes clean files when a client's retention ends (SPEC-18 R18-1)
 #   admin      bucket set-up and tests only
+# Browsers load documents through short-lived signed URLs (SPEC-17 R17-1); CORS allows only the
+# web app's origins (S3_ALLOWED_ORIGINS).
 set -eu
 
 Q="${S3_BUCKET_QUARANTINE:-quarantine}"
@@ -28,7 +31,10 @@ cat > /tmp/s3.json <<EOF
      "actions": ["Read:${C}", "List:${C}"]},
     {"name": "ingestion",
      "credentials": [{"accessKey": "${S3_INGESTION_ACCESS_KEY}", "secretKey": "${S3_INGESTION_SECRET_KEY}"}],
-     "actions": ["Read:${C}"]}
+     "actions": ["Read:${C}"]},
+    {"name": "retention",
+     "credentials": [{"accessKey": "${S3_RETENTION_ACCESS_KEY}", "secretKey": "${S3_RETENTION_SECRET_KEY}"}],
+     "actions": ["Read:${C}", "List:${C}", "Write:${C}"]}
   ]
 }
 EOF
@@ -40,4 +46,5 @@ exec /entrypoint.sh server \
   -ip.bind=0.0.0.0 \
   -s3 \
   -s3.port=8333 \
+  -s3.allowedOrigins="${S3_ALLOWED_ORIGINS:-http://localhost:3000}" \
   -s3.config=/tmp/s3.json

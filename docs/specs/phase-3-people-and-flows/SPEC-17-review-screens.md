@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 3 · People and flows | Not started | Simple (plain screen, full behaviour) · Must (scope R10) | `spec/17-review-screens` |
+| 3 · People and flows | In progress | Simple (plain screen, full behaviour) · Must (scope R10) | `spec/17-review-screens` |
 
 ## Goal
 
@@ -34,9 +34,9 @@ Added in review: `apps/api/src/cases/` (signed document URL endpoint, R17-1).
 
 ## Acceptance
 
-- [ ] The submit button stays disabled until every reason has a decision.
-- [ ] Clicking a field highlights its evidence box on the page.
-- [ ] The Playwright flow approves Northbank's reasons one by one and edits an email.
+- [x] The submit button stays disabled until every reason has a decision.
+- [x] Clicking a field highlights its evidence box on the page.
+- [x] The Playwright flow approves Northbank's reasons one by one and edits an email.
 
 ## Commit plan
 
@@ -56,7 +56,7 @@ The review screen is a security control (architecture section 15, ASI09); do not
 
 **R17-1 · Signed document URLs** (Arch §18). `GET /cases/{id}/documents/{docId}/url` returns a short-lived signed URL to the clean copy (minutes), for users who can see the case. The viewer loads documents only through it. Lands in commit 1, as an API change staged with the case page.
 
-- [ ] A coordinator not assigned to the client gets 404; a URL older than its expiry is refused by storage.
+- [x] A coordinator not assigned to the client gets 404; a URL older than its expiry is refused by storage.
 
 **R17-2 · What the case page must show** (REVIEW G24, scope DoD, P4). Besides the source list: route and priority with time left to start; every version used (model snapshots, prompt versions, index, rule set, settings); cost and tokens per run and in total; a "download case record" button for the `CaseRecord` JSON; failed files with their reasons; security and degraded banners; `bbox`-less fields open the page without a box. Lands in commits 1 and 2.
 
@@ -70,15 +70,21 @@ The review screen is a security control (architecture section 15, ASI09); do not
 
 Lands in commit 3.
 
-- [ ] The Playwright flow records Priya's right-to-work check and corrects one field.
+- [x] The Playwright flow records Priya's right-to-work check and corrects one field.
 
 **R17-4 · Batch approval on `/approvals`** (REVIEW G23, C03, Act 3). Filter by client and template; select many drafted candidate requests; each selected item shows its preview in a list before the batch button enables; sign-off requests and client-system writes cannot be selected. This is an action queue; the review screen still has no approve-all. Lands in commit 4.
 
-- [ ] The Playwright flow batch-approves the Orbit roster requests after previewing them.
+- [x] The Playwright flow batch-approves the Orbit roster requests after previewing them.
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Spec paths say `apps/web/app/...` | The web app keeps routes under `apps/web/src/app/(app)/` (SPEC-08's layout); the public sign-off page is `apps/web/src/app/signoff/[token]` outside the signed-in group | Agent |
+| 2026-11-27 | Signed document URLs | `GET /cases/{id}/documents/{docId}/url` signs a GET on the clean copy for `S3_PUBLIC_ENDPOINT` (the address browsers use) for `DOCUMENT_URL_TTL_SECONDS` (300 s); only users who can see the case get one (404 otherwise). The viewer refreshes links before expiry. SeaweedFS CORS allows only the web origins (`S3_ALLOWED_ORIGINS`) | Agent |
+| 2026-11-27 | pdf.js | `pdfjs-dist` 6.5.438 with the worker bundled; evaluation of PDF scripts off; a field without `bbox` opens its page without a box | Agent |
+| 2026-11-28 | How does the batch button know each preview was seen? | Each selected item's preview is rendered in a batch panel; an `IntersectionObserver` marks it read once a sentinel after it scrolls into view (the reader reached its end, however long it is), and the button enables only when every selected item is read and still selectable. Selections that leave the queue on a refresh are dropped. Single approvals of an email also need the preview opened first | Agent |
+| 2026-11-28 | Approval reject codes | `WRONG_RECIPIENT`, `WRONG_CONTENT`, `NOT_NEEDED`, `DUPLICATE_ACTION`, `OTHER` (with a note) | Agent |
+| 2026-11-28 | Playwright and the model | The Northbank review flow runs against the stack on the stub checker (`WORKFLOW_AGENT=false make up`, `E2E_STUB_AGENT=1`) so no model is called (rule 5); a fixture script (`scripts/dev/e2e_fixture.py`) adds one specimen passport reading so a value can be corrected. The Orbit batch flow needs no model and runs on the normal stack | Agent |
+| 2026-11-28 | Local `next build` fails on Node 22.13.1 | Tailwind's loader `require`s an ESM-only `magic-string`; Node 22.13 cannot. The image (Node 22.23.5) builds every route; locally use Node 22.12+ with `require(esm)` working (22.23 recommended) | Agent |
+| 2026-11-28 | R17-2 box: Kasun's Ready case | The case page renders versions (rule set, settings, models, prompts, indexes, policies, tools) and cost per run and in total from `CaseDetail`; a Ready case for Kasun needs a real agent run, which tests may not make (rule 5). Left open until the Act 1 demo run (Gate D) shows it | Agent |

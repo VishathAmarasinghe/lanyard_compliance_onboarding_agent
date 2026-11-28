@@ -35,9 +35,21 @@ PUBLISH='^(lanyard|amq\\.default)$'
 user lanyard_relay "$RABBITMQ_RELAY_PASSWORD" '^lanyard$' '^$'
 # The scan worker consumes scan requests and publishes verdicts and files-ready (SPEC-07).
 user lanyard_scan "$RABBITMQ_SCAN_PASSWORD" "$PUBLISH" '^scan\\.requested(\\.retry\\.[0-9]+)?$'
-# The workflow worker, action runner and scheduler consume case and action queues.
-user lanyard_workflow "$RABBITMQ_WORKFLOW_PASSWORD" "$PUBLISH" '^(case|action)\\.[a-z_.0-9]+$'
-# The ingestion worker consumes ingestion requests (SPEC-12).
-user lanyard_ingestion "$RABBITMQ_INGESTION_PASSWORD" "$PUBLISH" '^ingest\\.requested(\\.retry\\.[0-9]+)?$'
+# The workflow worker, action runner and scheduler consume case and action queues; the action
+# runner also answers MCP tool discovery (ADR-0040).
+user lanyard_workflow "$RABBITMQ_WORKFLOW_PASSWORD" "$PUBLISH" '^((case|action)\\.[a-z_.0-9]+|rpc\\.mcp\\.discover)$'
+# The ingestion worker consumes ingestion requests (SPEC-12) and answers admin knowledge requests.
+user lanyard_ingestion "$RABBITMQ_INGESTION_PASSWORD" "$PUBLISH" '^(ingest\\.requested(\\.retry\\.[0-9]+)?|rpc\\.knowledge)$'
+# The API publishes request messages to the rpc.* queues and reads the answers on direct
+# reply-to (ADR-0040). Every other message from the API goes through its outbox and the relay.
+user lanyard_api "$RABBITMQ_API_PASSWORD" '^lanyard$' '^amq\\.rabbitmq\\.reply-to.*$'
+# The read-only Lanyard MCP server (SPEC-19 R19-5) asks knowledge searches only: a topic
+# permission limits what it publishes on the lanyard exchange to the rpc.knowledge routing key,
+# and the ingestion worker answers `activate` only for the API's user. Skipped without a password.
+if [ -n "${RABBITMQ_MCP_PASSWORD:-}" ]; then
+  user lanyard_mcp "$RABBITMQ_MCP_PASSWORD" '^lanyard$' '^amq\\.rabbitmq\\.reply-to.*$'
+  call PUT "/topic-permissions/$VHOST/lanyard_mcp" \
+    '{"exchange":"lanyard","write":"^rpc\\.knowledge$","read":"^$"}'
+fi
 
 echo "rabbitmq-init: done"

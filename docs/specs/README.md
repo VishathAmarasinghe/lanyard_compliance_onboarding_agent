@@ -33,15 +33,15 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-10](phase-2-intelligence/SPEC-10-model-layer.md) | Model layer | 2 | 04 | Python | Done |
 | [SPEC-11](phase-2-intelligence/SPEC-11-extraction.md) | Extraction | 2 | 01, 10 | Python | Done |
 | [SPEC-12](phase-2-intelligence/SPEC-12-knowledge-ingestion.md) | Knowledge ingestion | 2 | 07, 10 | Python | Done |
-| [SPEC-13](phase-2-intelligence/SPEC-13-retrieval.md) | Retrieval | 2 | 12 | Python | Not started |
-| [SPEC-14](phase-2-intelligence/SPEC-14-agent-harness.md) | Agent harness and tools | 2 | 09, 11, 13 | Python | Not started |
-| [SPEC-15](phase-2-intelligence/SPEC-15-policy-gate-and-actions.md) | Policy gate and actions | 2 | 14 | Python | Not started |
+| [SPEC-13](phase-2-intelligence/SPEC-13-retrieval.md) | Retrieval | 2 | 12 | Python | Done |
+| [SPEC-14](phase-2-intelligence/SPEC-14-agent-harness.md) | Agent harness and tools | 2 | 09, 11, 13 | Python | Done |
+| [SPEC-15](phase-2-intelligence/SPEC-15-policy-gate-and-actions.md) | Policy gate and actions | 2 | 14 | Python | Done |
 | **Gate C** | Act 1: Ready for Lumio, Needs review for Northbank, cited | | | | `v0.3.0` |
-| [SPEC-16](phase-3-people-and-flows/SPEC-16-review-and-approvals.md) | Review and approvals | 3 | 15 | Python + TypeScript | Not started |
-| [SPEC-17](phase-3-people-and-flows/SPEC-17-review-screens.md) | Case, review and approval screens | 3 | 08, 16 | TypeScript | Not started |
-| [SPEC-18](phase-3-people-and-flows/SPEC-18-timers-and-signoff.md) | Timers and client sign-off | 3 | 16 | Python + TypeScript | Not started |
-| [SPEC-19](phase-3-people-and-flows/SPEC-19-roster-and-mcp.md) | Bulk roster and MCP | 3 | 15 | Python | Not started |
-| [SPEC-20](phase-3-people-and-flows/SPEC-20-admin-screens.md) | Admin screens | 3 | 12, 17, 19 | TypeScript | Not started |
+| [SPEC-16](phase-3-people-and-flows/SPEC-16-review-and-approvals.md) | Review and approvals | 3 | 15 | Python + TypeScript | Done |
+| [SPEC-17](phase-3-people-and-flows/SPEC-17-review-screens.md) | Case, review and approval screens | 3 | 08, 16 | TypeScript | In progress |
+| [SPEC-18](phase-3-people-and-flows/SPEC-18-timers-and-signoff.md) | Timers and client sign-off | 3 | 16 | Python + TypeScript | Done |
+| [SPEC-19](phase-3-people-and-flows/SPEC-19-roster-and-mcp.md) | Bulk roster and MCP | 3 | 15 | Python | Done |
+| [SPEC-20](phase-3-people-and-flows/SPEC-20-admin-screens.md) | Admin screens | 3 | 12, 17, 19 | TypeScript | In progress |
 | **Gate D** | Acts 1 to 3 end to end on a laptop | | | | `v0.4.0` |
 | [SPEC-21](phase-4-quality/SPEC-21-observability.md) | Observability | 4 | 14 | Platform | Not started |
 | [SPEC-22](phase-4-quality/SPEC-22-prompt-releases.md) | Prompt releases | 4 | 14, 21 | Python | Not started |

@@ -145,7 +145,7 @@ gen-check: ## Fail if generated contracts are out of date
 	$(UV) run python -m lanyard_contracts.codegen --check
 
 .PHONY: export-graphs
-export-graphs: ## Write the case graph (Mermaid and JSON) to exports/ (the agent graph: SPEC-14)
+export-graphs: ## Write the case graph, the agent graph and the tool manifest to exports/
 	$(UV) run python -m lanyard_workflow.export
 
 ##@ Intake, knowledge and operations
@@ -164,10 +164,21 @@ policies: ## Regenerate the synthetic policies in data/policies (CHECK=1 only ch
 	$(UV) run python -m data.policies.generate $(if $(CHECK),--check)
 
 .PHONY: retention-run
-retention-run: ## Delete documents past retention (CLIENT=..., DRY_RUN=1)
-	$(call not_yet,SPEC-18)
+retention-run: .env ## Delete documents past retention (CLIENT=..., DRY_RUN=1, NOW=ISO time to judge by)
+	$(UV_ENV) python -m lanyard_workflow.retention $(if $(CLIENT),--client "$(CLIENT)") $(if $(DRY_RUN),--dry-run) $(if $(NOW),--now "$(NOW)")
 
 ##@ Evaluation
+
+.PHONY: eval-retrieval
+eval-retrieval: .env ## Retrieval benchmark: recall@5, MRR, nDCG for dense, hybrid, hybrid+rerank (LOCAL_RERANKER=1)
+	$(UV_ENV) python eval/retrieval/run.py $(if $(LOCAL_RERANKER),--local-reranker)
+
+.PHONY: gate-coverage
+gate-coverage: ## Branch coverage of the policy gate's rules (must be 100%, SPEC-15)
+	$(UV) run coverage erase
+	$(UV) run coverage run --branch --include='services/workflow/src/lanyard_workflow/gate/rules.py' \
+	  -m pytest services/workflow/tests/test_gate_rules.py -q
+	$(UV) run coverage report -m --fail-under=100
 
 .PHONY: eval
 eval: ## Full evaluation run with real models

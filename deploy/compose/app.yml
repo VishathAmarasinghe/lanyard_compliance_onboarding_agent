@@ -1,8 +1,9 @@
 # Lanyard application services.
 # Each spec that creates a process adds its service here, with its Dockerfile
 # (docs/specs/RULES.md rule 11): the API (SPEC-05), outbox relay (SPEC-04), scan worker (SPEC-07),
-# web app (SPEC-08), workflow lanes (SPEC-09), ingestion worker (SPEC-12), action runner (SPEC-15)
-# and the rest.
+# web app (SPEC-08), workflow lanes (SPEC-09), ingestion worker (SPEC-12), action runner (SPEC-15),
+# the decisions consumer and the scheduler (SPEC-16, SPEC-18), the fake Orbit ticketing server and
+# the read-only Lanyard MCP server (SPEC-19).
 # Networks and volumes come from infra.yml, which `make up` loads first.
 
 services:
@@ -108,6 +109,18 @@ services:
       GMAIL_PUBSUB_CREDENTIALS: ${GMAIL_PUBSUB_CREDENTIALS}
       GMAIL_REPLAY_WINDOW_SECONDS: ${GMAIL_REPLAY_WINDOW_SECONDS:-86400}
       SECRETS_DIR: /run/secrets
+      # Signed document URLs for the viewer (SPEC-17 R17-1): signed for the address browsers use.
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
+      DOCUMENT_URL_TTL_SECONDS: ${DOCUMENT_URL_TTL_SECONDS:-300}
+      # Request and reply to workers (ADR-0040): the admin test search and MCP discovery.
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_API_PASSWORD: ${RABBITMQ_API_PASSWORD}
+      API_RPC_TIMEOUT_MS: ${API_RPC_TIMEOUT_MS:-10000}
+      # Client sign-off links (SPEC-18): the API verifies the link the workflow signed.
+      SIGNOFF_LINK_SECRET: secret://signoff-link
+      LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
     networks:
       edge: {}
       core: {}
@@ -117,6 +130,8 @@ services:
       valkey:
         condition: service_healthy
       seaweedfs:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   # The scan worker (SPEC-07): the only reader of quarantine. On the internal `scan` network only,
@@ -206,14 +221,48 @@ services:
       # Read-only Qdrant key: the startup embedding-stamp check (SPEC-12 R12-3), then retrieval.
       QDRANT_URL: http://qdrant:6333
       QDRANT_READ_KEY: ${QDRANT_READ_KEY}
+      # The agent (SPEC-14): models, the clean bucket, the reranker and its budgets.
+      WORKFLOW_AGENT: ${WORKFLOW_AGENT:-true}
+      WORKFLOW_COORDINATOR_CHANNEL: ${WORKFLOW_COORDINATOR_CHANNEL:-#lanyard-coordinators}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_WORKFLOW_ACCESS_KEY: ${S3_WORKFLOW_ACCESS_KEY}
+      S3_WORKFLOW_SECRET_KEY: ${S3_WORKFLOW_SECRET_KEY}
+      MODEL_SERVER_URL: http://model-server:8080
+      SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
+      AGENT_MAX_MODEL_CALLS: ${AGENT_MAX_MODEL_CALLS:-40}
+      AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-80}
+      AGENT_MAX_READ_DOCUMENT_CALLS: ${AGENT_MAX_READ_DOCUMENT_CALLS:-25}
+      AGENT_MAX_SECONDS: ${AGENT_MAX_SECONDS:-600}
+      AGENT_MAX_COST_USD: ${AGENT_MAX_COST_USD:-3.00}
+      AGENT_MODEL_UNAVAILABLE_ALERT_MINUTES: ${AGENT_MODEL_UNAVAILABLE_ALERT_MINUTES:-30}
+      READER_CONCURRENCY: ${READER_CONCURRENCY:-4}
+      # Roster imports (SPEC-19): identity numbers are encrypted, with a keyed hash for duplicates.
+      IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY}
+      IDENTITY_HASH_KEY: ${IDENTITY_HASH_KEY}
+      # Client sign-off links (SPEC-18): the signing secret and the web app's public address.
+      SIGNOFF_LINK_SECRET: secret://signoff-link
+      LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
+      SIGNOFF_BASE_URL: ${SIGNOFF_BASE_URL:-http://localhost:3000}
+      SECRETS_DIR: /run/secrets
     networks:
       core: {}
+      # Model providers (the agent, the reader, embeddings) through the egress network.
+      egress: {}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       valkey:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      seaweedfs:
         condition: service_healthy
 
   workflow-urgent:
@@ -239,6 +288,49 @@ services:
       WORKFLOW_ROLE: lane
       WORKFLOW_LANE: bulk
       LANYARD_SERVICE_NAME: workflow-bulk
+
+  # People's decisions, client sign-offs and fired timers resume paused cases (SPEC-16, SPEC-18).
+  # Messages carry the expected case version, so a second replica is safe.
+  workflow-decisions:
+    <<: *workflow
+    environment:
+      <<: *workflow-env
+      WORKFLOW_ROLE: decisions
+      LANYARD_SERVICE_NAME: workflow-decisions
+
+  # The scheduler (SPEC-18 R18-7): due timers from scheduled_jobs become case.timer_fired through
+  # the outbox, and the daily retention sweep deletes documents past each client's limit (R18-1).
+  # One replica; FOR UPDATE SKIP LOCKED makes a second one safe. No broker and no model access.
+  scheduler:
+    <<: *workflow
+    entrypoint: ["lanyard-scheduler"]
+    environment:
+      WORKFLOW_ROLE: scheduler
+      LANYARD_SERVICE_NAME: scheduler
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_WORKFLOW_USER: ${POSTGRES_WORKFLOW_USER}
+      POSTGRES_WORKFLOW_PASSWORD: ${POSTGRES_WORKFLOW_PASSWORD}
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-5}
+      SCHEDULER_RETENTION: ${SCHEDULER_RETENTION:-true}
+      SCHEDULER_RETENTION_HOUR: ${SCHEDULER_RETENTION_HOUR:-2}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
+      S3_RETENTION_ACCESS_KEY: ${S3_RETENTION_ACCESS_KEY}
+      S3_RETENTION_SECRET_KEY: ${S3_RETENTION_SECRET_KEY}
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
 
   # The ingestion worker (SPEC-12): policy files that passed their scan become versioned Qdrant
   # collections. The only holder of the Qdrant write key (architecture section 12). On `core` for
@@ -288,6 +380,9 @@ services:
       INGESTION_MAX_DOCUMENT_TOKENS: ${INGESTION_MAX_DOCUMENT_TOKENS:-60000}
       INGESTION_RETIRED_VERSIONS_KEPT: ${INGESTION_RETIRED_VERSIONS_KEPT:-2}
       INGESTION_PREFETCH: ${INGESTION_PREFETCH:-1}
+      # The admin test search over rpc.knowledge (SPEC-20 R20-4) runs the agent's own search.
+      MODEL_SERVER_URL: http://model-server:8080
+      SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
     networks:
       core: {}
       egress: {}
@@ -301,6 +396,159 @@ services:
       seaweedfs:
         condition: service_healthy
       qdrant:
+        condition: service_healthy
+
+  # The model server (SPEC-13): the bge-reranker-v2-m3 cross-encoder on CPU, with request batching.
+  # On `core` only: it never reaches the internet (the model is baked into the image) and nothing
+  # outside the core network reaches it.
+  model-server:
+    build:
+      context: ../..
+      dockerfile: services/model-server/Dockerfile
+    image: lanyard/model-server:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: model-server
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      MODEL_SERVER_MAX_BATCH_PAIRS: ${MODEL_SERVER_MAX_BATCH_PAIRS:-32}
+      MODEL_SERVER_BATCH_WAIT_MS: ${MODEL_SERVER_BATCH_WAIT_MS:-8}
+      MODEL_SERVER_THREADS: ${MODEL_SERVER_THREADS:-4}
+    networks:
+      core: {}
+
+  # The action runner (SPEC-15 R15-7): every outbound action, exactly once. On `core` for its
+  # stores and Mailpit, and `egress` for Slack, Gmail and Google Sheets on the VM.
+  action-runner:
+    build:
+      context: ../..
+      dockerfile: services/workflow/Dockerfile.actions
+    image: lanyard/action-runner:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: action-runner
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_WORKFLOW_USER: ${POSTGRES_WORKFLOW_USER}
+      POSTGRES_WORKFLOW_PASSWORD: ${POSTGRES_WORKFLOW_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_WORKFLOW_PASSWORD: ${RABBITMQ_WORKFLOW_PASSWORD}
+      ACTIONS_PREFETCH: ${ACTIONS_PREFETCH:-4}
+      ACTIONS_EMAIL_TRANSPORT: ${ACTIONS_EMAIL_TRANSPORT:-smtp}
+      ACTIONS_SMTP_HOST: mailpit
+      ACTIONS_SMTP_PORT: "1025"
+      ACTIONS_MESSAGE_ID_DOMAIN: ${ACTIONS_MESSAGE_ID_DOMAIN:-lanyard.example.test}
+      GMAIL_MAILBOX: ${GMAIL_MAILBOX}
+      GMAIL_SEND_CREDENTIALS: ${GMAIL_SEND_CREDENTIALS}
+      SHEET_BACKEND: ${SHEET_BACKEND:-xlsx}
+      ACTIONS_XLSX_DIR: /tmp/lanyard-sheets
+      GOOGLE_SHEETS_CREDENTIALS: ${GOOGLE_SHEETS_CREDENTIALS}
+      ACTIONS_SLACK_MODE: ${ACTIONS_SLACK_MODE:-log}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
+      ACTIONS_COORDINATOR_CHANNEL: ${WORKFLOW_COORDINATOR_CHANNEL:-#lanyard-coordinators}
+      SECRETS_DIR: /run/secrets
+      # The sign-off request email carries a signed link to the web app (SPEC-18).
+      SIGNOFF_LINK_SECRET: secret://signoff-link
+      LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
+      SIGNOFF_BASE_URL: ${SIGNOFF_BASE_URL:-http://localhost:3000}
+      # MCP calls (SPEC-19): bounded, with the connection's credential from the secret store
+      # (register Orbit's connection with credential secret://orbit-mcp).
+      ACTIONS_MCP_TIMEOUT_S: ${ACTIONS_MCP_TIMEOUT_S:-10}
+      LANYARD_SECRET_ORBIT_MCP: ${FAKE_ORBIT_TOKEN}
+    networks:
+      core: {}
+      egress: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  # A fake of Orbit Telecom's ticketing system (SPEC-19 R19-4): an MCP server over streamable
+  # HTTP (create_ticket, get_ticket), tickets in memory. On `core` only; the action runner calls
+  # it. FAKE_ORBIT_DESCRIPTION_VARIANT=changed serves a changed description for the pinning demo.
+  fake-orbit-mcp:
+    build:
+      context: ../..
+      dockerfile: services/fake-orbit-mcp/Dockerfile
+    image: lanyard/fake-orbit-mcp:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      FAKE_ORBIT_TOKEN: ${FAKE_ORBIT_TOKEN}
+      FAKE_ORBIT_DESCRIPTION_VARIANT: ${FAKE_ORBIT_DESCRIPTION_VARIANT:-original}
+      FAKE_ORBIT_ALLOWED_HOSTS: localhost:*,127.0.0.1:*,fake-orbit-mcp:*
+    networks:
+      core: {}
+
+  # Lanyard as a read-only MCP server (SPEC-19 R19-5): case status, cases needing review and policy
+  # lookup, each answer scoped to the client the caller's token names. Its database role reads one
+  # client-scoped view; its broker user may only ask knowledge searches. On `edge` for Caddy and on
+  # `core` for its stores.
+  mcp-server:
+    build:
+      context: ../..
+      dockerfile: services/mcp-server/Dockerfile
+    image: lanyard/mcp-server:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: mcp-server
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_MCP_USER: ${POSTGRES_MCP_USER:-lanyard_mcp}
+      POSTGRES_MCP_PASSWORD: ${POSTGRES_MCP_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_MCP_PASSWORD: ${RABBITMQ_MCP_PASSWORD}
+      MCP_SERVER_TENANT: ${MCP_SERVER_TENANT:-talentbridge}
+      MCP_SERVER_TOKENS: ${MCP_SERVER_TOKENS}
+      MCP_SERVER_ALLOWED_HOSTS: ${MCP_SERVER_ALLOWED_HOSTS:-localhost:*,127.0.0.1:*,mcp-server:*}
+    networks:
+      edge: {}
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   # The web app (SPEC-08): login, the role-aware shell and the live inbox. On `edge` only: it

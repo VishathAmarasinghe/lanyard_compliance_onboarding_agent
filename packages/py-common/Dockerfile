@@ -14,11 +14,18 @@ COPY pyproject.toml uv.lock ./
 COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
 COPY packages/db/pyproject.toml packages/db/pyproject.toml
 COPY packages/py-common/pyproject.toml packages/py-common/pyproject.toml
+COPY services/fake-orbit-mcp/pyproject.toml services/fake-orbit-mcp/pyproject.toml
 COPY services/ingestion/pyproject.toml services/ingestion/pyproject.toml
+COPY services/mcp-server/pyproject.toml services/mcp-server/pyproject.toml
+COPY services/model-server/pyproject.toml services/model-server/pyproject.toml
 COPY services/scan/pyproject.toml services/scan/pyproject.toml
 COPY services/workflow/pyproject.toml services/workflow/pyproject.toml
+COPY tools/agent_tools/pyproject.toml tools/agent_tools/pyproject.toml
 COPY tools/checks/pyproject.toml tools/checks/pyproject.toml
 COPY tools/read_document/pyproject.toml tools/read_document/pyproject.toml
+COPY tools/registry/pyproject.toml tools/registry/pyproject.toml
+COPY tools/resolvers/pyproject.toml tools/resolvers/pyproject.toml
+COPY tools/search_policy/pyproject.toml tools/search_policy/pyproject.toml
 RUN uv sync --frozen --no-dev --package lanyard-py-common --no-install-workspace
 
 COPY packages/contracts packages/contracts

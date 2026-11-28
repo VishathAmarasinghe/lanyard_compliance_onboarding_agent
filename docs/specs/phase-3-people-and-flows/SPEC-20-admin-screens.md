@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 3 · People and flows | Not started | Simple · Must (scope A1, A2, A4, A7, A8) | `spec/20-admin-screens` |
+| 3 · People and flows | In progress | Simple · Must (scope A1, A2, A4, A7, A8) | `spec/20-admin-screens` |
 
 ## Goal
 
@@ -31,10 +31,10 @@ SPEC-12, SPEC-17, SPEC-19.
 
 ## Acceptance
 
-- [ ] Turning a client's automation off sends its next case to Needs review.
+- [x] Turning a client's automation off sends its next case to Needs review.
 - [ ] Uploading a policy runs scan and ingestion, and the new version becomes active.
-- [ ] The test search shows ranked chunks with scores.
-- [ ] Every admin change appears in `audit_log`.
+- [x] The test search shows ranked chunks with scores.
+- [x] Every admin change appears in `audit_log`.
 
 ## Commit plan
 
@@ -54,11 +54,11 @@ Keep these screens plain; they are "Build simply" scope. Spend the time on the r
 
 **R20-1 · Settings and rules are validated and versioned** (scope A4, Arch §19). `PUT /admin/clients/{id}/settings` and `PUT /admin/clients/{id}/rules` validate against the contracts and return a problem response naming the field and rule on failure. Each save is a new version with an effective date; running cases keep the rule set version they started under. Lands in commit 1.
 
-- [ ] A rules change made while a case is in Waiting on candidate does not change that case's rule set version.
+- [x] A rules change made while a case is in Waiting on candidate does not change that case's rule set version.
 
 **R20-2 · Users and client assignments** (REVIEW G03, scope P1). The users screen sets role and, for coordinators, the assigned clients (`user_client_assignments`). Lands in commits 1 and 4.
 
-- [ ] Removing Dilini's Orbit assignment removes Orbit cases from her inbox on the next request.
+- [x] Removing Dilini's Orbit assignment removes Orbit cases from her inbox on the next request.
 
 **R20-3 · Policy uploads take the scan path** (REVIEW C12, Arch §20 ASI06). Knowledge upload is `POST /intake/upload` with `purpose=policy` and a client or `shared` (compliance lead only); the scan worker sends it to ingestion. The knowledge screen shows scan and ingestion status per version, and only active versions are searched. Lands in commit 2.
 
@@ -66,13 +66,19 @@ Keep these screens plain; they are "Build simply" scope. Spend the time on the r
 
 **R20-5 · Reopen a closed case** (REVIEW G35, Arch §8, §18). `POST /cases/{id}/reopen` (admin) returns a Closed case to Checking, unless retention has already deleted its documents, in which case the response says so. Lands in commit 1.
 
-- [ ] Reopening a closed Lumio case starts a new Checking pass and writes an audit entry.
+- [x] Reopening a closed Lumio case starts a new Checking pass and writes an audit entry.
 
 **R20-6 · MCP descriptions reviewed before use** (Arch §19). The MCP screen shows each discovered tool's full description for review before it can be allow-listed; a changed hash shows the old and new text side by side. Lands in commit 5.
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Who writes admin changes? | The API, directly, with narrow grants: append-only version tables and column-level updates, each change validated against the contracts and audited in the same transaction (ADR-0039) | Agent |
+| 2026-11-27 | Knowledge upload endpoint | No `POST /admin/knowledge`: uploads use `POST /intake/upload` with `purpose=policy` and a scope (R20-3); `shared` is for the compliance lead only. The list shows files still scanning or refused next to ingested versions | Agent |
+| 2026-11-27 | Test search and activation transport | `rpc.knowledge` request and reply served by the ingestion worker, 10 s timeout (ADR-0040) | Agent |
+| 2026-11-27 | Reopen | `POST /cases/{id}/reopen` (admin) lives with the admin routes; a case whose documents retention deleted answers 409 saying so | Agent |
+| 2026-11-28 | Settings editor | A form for thresholds, timers and approval rules, and a JSON tab for every setting; both save through `PUT /admin/clients/{id}/settings`, and the API's field problems are listed. Turning automation off asks for a note (kept in the audit log) | Agent |
+| 2026-11-28 | Rules per contract type | A client layer is one versioned list; each requirement names its contract types (empty means all). The screen filters by contract type and shows the inherited country and agency layers read-only | Agent |
+| 2026-11-28 | MCP review before allow-listing | Each tool's full description is shown; an admin ticks 'I have read the full description' (bound to that description's hash) before the tool can be allowed; a changed hash shows the approved and the new text side by side | Agent |
+| 2026-11-28 | Policy upload box | The path is built and each part is tested (`purpose=policy` upload, scan, SPEC-12 ingestion, activation over `rpc.knowledge`), and the live test search answered with ranked, scored chunks; a full upload on the stack embeds and writes chunk headers with real models and replaces the demo index version, so it is left for the person to run (Gate D) | Agent |

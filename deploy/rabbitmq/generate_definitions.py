@@ -13,6 +13,7 @@ Topology (architecture section 17):
 - After the last retry the consumer rejects the message; `<queue>` dead-letters it to
   `lanyard.dlx`, which routes it to `<queue>.dlq`. Any message there raises an alert (SPEC-21).
 - Every queue is a durable quorum queue; dead-lettering is at-least-once.
+- `rpc.*` request queues have a short TTL and no retries or dead letters (ADR-0040).
 - Users and passwords are not in this file. The init job creates them from the environment.
 """
 
@@ -43,6 +44,15 @@ WORK_QUEUES: tuple[str, ...] = (
     "action.requested",
     "ingest.requested",
 )
+
+# Request and reply queues (ADR-0040): the API asks a worker a question and waits a few seconds
+# for the answer on RabbitMQ's direct reply-to. A request is never retried or dead-lettered; one
+# nobody took within the TTL is dropped (the API has already answered with a timeout).
+RPC_QUEUES: tuple[str, ...] = (
+    "rpc.knowledge",
+    "rpc.mcp.discover",
+)
+RPC_TTL_MS = 15_000
 
 # Growing retry delays, in milliseconds: 5 seconds, 30 seconds, 2 minutes.
 RETRY_DELAYS_MS: tuple[int, ...] = (5_000, 30_000, 120_000)
@@ -113,6 +123,19 @@ def build() -> dict[str, Any]:
 
         queues.append(_queue(f"{name}.dlq", {}))
         bindings.append(_binding(DLX, f"{name}.dlq", name))
+
+    for name in RPC_QUEUES:
+        queues.append(
+            _queue(
+                name,
+                {
+                    "x-message-ttl": RPC_TTL_MS,
+                    "x-overflow": "reject-publish",
+                    "x-max-length": 1_000,
+                },
+            )
+        )
+        bindings.append(_binding(EXCHANGE, name, name))
 
     queues.append(_queue(UNROUTED_QUEUE, {"x-max-length": 10_000, "x-overflow": "drop-head"}))
     bindings.append(_binding(UNROUTED_EXCHANGE, UNROUTED_QUEUE, ""))

@@ -85,10 +85,32 @@ test("a new case appears in the inbox without a reload", async ({ page }) => {
   await signIn(page, DILINI.email, DILINI.password);
   await expect(page.getByTestId("live-status")).toHaveText("Live");
   const before = await page.getByTestId("case-row").count();
+  // The live update refetches the list; no reload happens in this test.
+  const refetched = page.waitForResponse(
+    (r) => r.url().includes("/v1/cases") && r.request().method() === "GET" && r.ok(),
+    { timeout: 45_000 },
+  );
   // An unknown sender becomes a triage case, which every coordinator sees and must act on.
   await sendEmail(`walk-in.${randomUUID().slice(0, 8)}@example.test`, "Documents for my placement");
-  await expect(page.getByTestId("case-row")).toHaveCount(before + 1, { timeout: 45_000 });
-  await expect(page.getByTestId("case-row").filter({ hasText: "Triage" }).first()).toBeVisible();
+  await refetched;
+  if (before < 50) {
+    await expect(page.getByTestId("case-row")).toHaveCount(before + 1, { timeout: 45_000 });
+    await expect(page.getByTestId("case-row").filter({ hasText: "Triage" }).first()).toBeVisible();
+  } else {
+    // A full first page (50 rows, say after the roster flow): triage cases have no start date and
+    // sort after it, so check the case reached the list the page reads.
+    await expect
+      .poll(
+        async () => {
+          const list = (await (await page.request.get("/v1/cases?limit=100")).json()) as {
+            items: { triage?: boolean }[];
+          };
+          return list.items.filter((c) => c.triage).length;
+        },
+        { timeout: 45_000 },
+      )
+      .toBeGreaterThan(0);
+  }
 });
 
 test("the Northbank coordinator sees no Lumio or Orbit case, nor those clients", async ({
