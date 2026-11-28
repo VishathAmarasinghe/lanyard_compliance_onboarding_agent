@@ -91,7 +91,15 @@ COMPOSE := docker compose --env-file .env.example --env-file .env \
 # which need both to start cleanly.
 INFRA := postgres valkey qdrant rabbitmq seaweedfs clamav mailpit
 
+# The network shared with the ops stack (SPEC-21): internal, so nothing on it reaches the internet.
+OPS_NETWORK := lanyard-ops
+define ops_network
+	@docker network inspect $(OPS_NETWORK) >/dev/null 2>&1 || \
+		docker network create --internal $(OPS_NETWORK) >/dev/null
+endef
+
 up: .env ## Start infrastructure and app services, and wait until healthy (first ClamAV start takes minutes)
+	$(call ops_network)
 	$(COMPOSE) up -d --wait --wait-timeout 1200 $(INFRA)
 	$(COMPOSE) --profile init run --rm rabbitmq-init
 	$(COMPOSE) --profile init run --rm create-buckets
@@ -104,6 +112,26 @@ down: ## Stop the stack and keep its data
 .PHONY: down-v
 down-v: ## Stop the stack and delete every volume (all local data)
 	$(COMPOSE) --profile init down --volumes --remove-orphans
+
+##@ Ops stack (SPEC-21)
+
+OPS_COMPOSE := docker compose -p lanyard-ops --env-file .env.example --env-file .env \
+	-f deploy/compose/ops.yml
+
+.PHONY: ops-up
+ops-up: .env ## Start Langfuse, Grafana, Prometheus, Tempo and Loki (Langfuse :3300, Grafana :3301)
+	$(call ops_network)
+	$(OPS_COMPOSE) up -d --wait --wait-timeout 300 langfuse-storage
+	$(OPS_COMPOSE) --profile init run --rm langfuse-bucket
+	$(OPS_COMPOSE) up -d --wait --wait-timeout 900
+
+.PHONY: ops-down
+ops-down: ## Stop the ops stack and keep its data
+	$(OPS_COMPOSE) --profile init down --remove-orphans
+
+.PHONY: ops-ps
+ops-ps: ## Show ops stack services and their health
+	$(OPS_COMPOSE) ps -a
 
 .PHONY: ps
 ps: ## Show stack services and their health
@@ -168,6 +196,30 @@ retention-run: .env ## Delete documents past retention (CLIENT=..., DRY_RUN=1, N
 	$(UV_ENV) python -m lanyard_workflow.retention $(if $(CLIENT),--client "$(CLIENT)") $(if $(DRY_RUN),--dry-run) $(if $(NOW),--now "$(NOW)")
 
 ##@ Evaluation
+
+##@ Prompts (SPEC-22)
+
+PROMPTS_CLI = $(UV_ENV) python scripts/prompts
+
+.PHONY: prompts-list
+prompts-list: ## List the prompt sources with their hashes and variants
+	$(UV) run python scripts/prompts list
+
+.PHONY: prompts-publish
+prompts-publish: .env ## Publish changed prompt sources to Langfuse as staging versions (after make ops-up)
+	$(PROMPTS_CLI) publish
+
+.PHONY: prompts-promote
+prompts-promote: .env ## Promote prompts to production (CI only; EVAL_RUN=..., REFS="name@version ..." or STAGING=1)
+	$(PROMPTS_CLI) promote --eval-run-id "$(EVAL_RUN)" $(if $(STAGING),--staging) $(REFS)
+
+.PHONY: prompts-bundle
+prompts-bundle: .env ## Write prompts/bundle.json from Langfuse's production label (FROM=local for the sources)
+	$(PROMPTS_CLI) bundle --from $(or $(FROM),langfuse)
+
+.PHONY: prompts-check
+prompts-check: .env ## One watchdog pass: compare production labels with prompt_releases (FIX=1 moves them back)
+	$(PROMPTS_CLI) check $(if $(FIX),--fix)
 
 .PHONY: eval-retrieval
 eval-retrieval: .env ## Retrieval benchmark: recall@5, MRR, nDCG for dense, hybrid, hybrid+rerank (LOCAL_RERANKER=1)

@@ -250,6 +250,38 @@ services:
       test: ["CMD", "/mailpit", "readyz"]
       start_period: 10s
 
+  # The OpenTelemetry collector (SPEC-21): every process sends spans, metrics and logs here; it
+  # masks personal data a second time and exports to the ops stack (deploy/compose/ops.yml) over
+  # the `ops` network. On `scan` too, so the isolated scan worker can reach it. Without the ops
+  # stack it keeps a small queue and drops the rest: the app never waits on telemetry.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.165.0
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-http://langfuse-web:3000/api/public/otel}
+      TEMPO_OTLP_ENDPOINT: ${TEMPO_OTLP_ENDPOINT:-http://tempo:4318}
+      PROMETHEUS_OTLP_ENDPOINT: ${PROMETHEUS_OTLP_ENDPOINT:-http://prometheus:9090/api/v1/otlp}
+      LOKI_OTLP_ENDPOINT: ${LOKI_OTLP_ENDPOINT:-http://loki:3100/otlp}
+    volumes:
+      - ../otel/collector.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      core: {}
+      scan: {}
+      ops: {}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/otelcol-contrib", "components"]
+      start_period: 10s
+
 networks:
   edge: {}
   core:
@@ -257,6 +289,11 @@ networks:
   scan:
     internal: true
   egress: {}
+  # Shared with the ops stack (`make up` creates it): telemetry out, and Langfuse's API for the
+  # workers' prompts and scores (SPEC-21, SPEC-22).
+  ops:
+    external: true
+    name: lanyard-ops
 
 volumes:
   postgres-data:

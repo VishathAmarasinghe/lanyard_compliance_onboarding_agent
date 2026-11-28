@@ -1,0 +1,172 @@
+# The OpenTelemetry collector on the app VM (architecture sections 20, 23 and 25; SPEC-21).
+#
+# Every Lanyard process sends spans, metrics and log lines here over OTLP/HTTP (4318). Before
+# anything leaves, personal data is masked a second time (the first is `mask()` in each process):
+#
+#   redaction       masks attribute values of spans, logs and metric points that match the same
+#                   set as py_common.masking.mask() (R21-3): NIC (old and new), passport numbers,
+#                   bank account numbers, dates of birth, email addresses and phone numbers, and
+#                   whole values whose key names a secret or personal field.
+#   transform/mask  the same patterns on what redaction does not read: log bodies (the JSON line),
+#                   span event attributes (exception messages) and span status messages.
+#
+# The patterns are RE2 (no look-arounds), so number patterns take one boundary character with
+# them; ID-shaped keys (`*_id`, `*.id`, idempotency keys) are left alone so UUID segments and case
+# IDs stay searchable (they were already checked by the first layer). deploy/otel tests in
+# packages/py-common/tests/test_collector_config.py check the patterns against synthetic samples.
+#
+# Then: GenAI spans (the case workflow, the agent, model calls, tools, retrieval, the gate) to
+# Langfuse over OTLP/HTTP (its endpoint accepts no gRPC), every span to Tempo, metrics to
+# Prometheus (OTLP receiver) and log lines to Loki (OTLP). The collector also scrapes RabbitMQ's
+# queue metrics, since it is the only telemetry component on the internal `core` network.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  # Langfuse's OTLP endpoint takes HTTP Basic auth with the project's key pair.
+  basicauth/langfuse:
+    client_auth:
+      username: ${env:LANGFUSE_PUBLIC_KEY}
+      password: ${env:LANGFUSE_SECRET_KEY}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  prometheus/rabbitmq:
+    config:
+      scrape_configs:
+        - job_name: rabbitmq
+          scrape_interval: 15s
+          metrics_path: /metrics/detailed
+          params:
+            vhost: ["${env:RABBITMQ_VHOST}"]
+            family: ["queue_coarse_metrics", "queue_consumer_count"]
+          static_configs:
+            - targets: ["rabbitmq:15692"]
+
+processors:
+  memory_limiter:
+    check_interval: 2s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+  batch:
+    send_batch_size: 512
+    timeout: 2s
+
+  redaction:
+    allow_all_keys: true
+    # Values of these keys are never checked: identifiers the system made, not personal data.
+    ignored_key_patterns:
+      - "^(trace|span|parent)_?id$"
+      - "(^|[._])(id|ids)$"
+      - "_(id|ids)$"
+      - "idempotency_key$"
+      - '^service\.'
+      - '^http\.route$'
+    # A key naming a secret or a personal field hides its whole value.
+    blocked_key_patterns:
+      - "(?i)(^|[._])(password|secret|token|authorization|cookie|api_?key|csrf_?token)$"
+      - "(?i)(^|[._])(nic|nic_number|passport|passport_number|identity_number|account_number|date_of_birth|dob|phone|email|salary|pay|mrz_line_[12])$"
+    blocked_values:
+      # Email addresses.
+      - '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+'
+      # International phone numbers (+94 77 123 4567).
+      - '\+\d{1,3}(?:[\s-]?\d){7,14}'
+      # Sri Lankan NIC, old format (9 digits and V or X).
+      - '\b\d{9}[VvXx]\b'
+      # Dates of birth: 1991-04-17, 17/04/1991, 17 APR 1991 (birth years 1900 to 2012 only).
+      - '\b(?:19\d{2}|200\d|201[0-2])[-/.]\d{1,2}[-/.]\d{1,2}\b'
+      - '\b\d{1,2}[-/.]\d{1,2}[-/.](?:19\d{2}|200\d|201[0-2])\b'
+      - '(?i)\b\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*\s+(?:19\d{2}|200\d|201[0-2])\b'
+      # Passport numbers (Z1234567, N12345678), not inside a longer token.
+      - '(?:^|[^\w-])[A-Z]{1,2}\d{6,8}(?:$|[^\w-])'
+      # New NIC and bank account numbers: 8 to 18 digits, alone or grouped (0012 3456 7890).
+      - '(?:^|[^\w-])\d{8,18}(?:$|[^\w-])'
+      - '(?:^|[^\w-])\d{4,6}(?:[ -]\d{3,6}){1,4}(?:$|[^\w-])'
+      - '(?:^|[^\w-])\d{3}(?:[ -]\d{3,6}){2,4}(?:$|[^\w-])'
+      # Local phone numbers (077 123 4567).
+      - '\b0\d{2}[\s-]?\d{3}[\s-]?\d{4}\b'
+    masking_string: "[MASKED]"
+    summary: silent
+
+  transform/mask:
+    error_mode: ignore
+    log_statements:
+      - 'replace_pattern(log.body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", "[MASKED]")'
+      - 'replace_pattern(log.body, "\\+\\d{1,3}(?:[\\s-]?\\d){7,14}", "[MASKED]")'
+      - 'replace_pattern(log.body, "\\b\\d{9}[VvXx]\\b", "[MASKED]")'
+      - 'replace_pattern(log.body, "\\b(?:19\\d{2}|200\\d|201[0-2])[-/.]\\d{1,2}[-/.]\\d{1,2}\\b", "[MASKED]")'
+      - 'replace_pattern(log.body, "\\b\\d{1,2}[-/.]\\d{1,2}[-/.](?:19\\d{2}|200\\d|201[0-2])\\b", "[MASKED]")'
+      - 'replace_pattern(log.body, "(?:^|[^\\w-])[A-Z]{1,2}\\d{6,8}(?:$|[^\\w-])", "[MASKED]")'
+      - 'replace_pattern(log.body, "(?:^|[^\\w-])\\d{8,18}(?:$|[^\\w-])", "[MASKED]")'
+    trace_statements:
+      - 'replace_all_patterns(spanevent.attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", "[MASKED]")'
+      - 'replace_all_patterns(spanevent.attributes, "value", "\\+\\d{1,3}(?:[\\s-]?\\d){7,14}", "[MASKED]")'
+      - 'replace_all_patterns(spanevent.attributes, "value", "\\b\\d{9}[VvXx]\\b", "[MASKED]")'
+      - 'replace_all_patterns(spanevent.attributes, "value", "(?:^|[^\\w-])[A-Z]{1,2}\\d{6,8}(?:$|[^\\w-])", "[MASKED]")'
+      - 'replace_all_patterns(spanevent.attributes, "value", "(?:^|[^\\w-])\\d{8,18}(?:$|[^\\w-])", "[MASKED]")'
+      - 'replace_pattern(span.status.message, "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", "[MASKED]")'
+      - 'replace_pattern(span.status.message, "\\b\\d{9}[VvXx]\\b", "[MASKED]")'
+      - 'replace_pattern(span.status.message, "(?:^|[^\\w-])\\d{8,18}(?:$|[^\\w-])", "[MASKED]")'
+
+  # Langfuse gets the GenAI spans only (section 23): those with a GenAI operation or a Langfuse
+  # observation type. The Langfuse callback handler's spans go to Tempo only: they repeat our
+  # model and tool spans without the prompt link or the ledger's cost (decisions log).
+  filter/langfuse:
+    error_mode: ignore
+    trace_conditions:
+      - 'scope.name == "langfuse-sdk"'
+      - 'span.attributes["gen_ai.operation.name"] == nil and span.attributes["langfuse.observation.type"] == nil'
+
+exporters:
+  otlphttp/langfuse:
+    endpoint: ${env:LANGFUSE_OTLP_ENDPOINT}
+    auth:
+      authenticator: basicauth/langfuse
+    headers:
+      # Without it, spans ingested over OTLP take up to ten minutes to show (Langfuse v4).
+      x-langfuse-ingestion-version: "4"
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 120s
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+  otlphttp/tempo:
+    endpoint: ${env:TEMPO_OTLP_ENDPOINT}
+    sending_queue:
+      queue_size: 2000
+  otlphttp/prometheus:
+    metrics_endpoint: ${env:PROMETHEUS_OTLP_ENDPOINT}/v1/metrics
+    sending_queue:
+      queue_size: 500
+  otlphttp/loki:
+    endpoint: ${env:LOKI_OTLP_ENDPOINT}
+    sending_queue:
+      queue_size: 2000
+
+service:
+  extensions: [health_check, basicauth/langfuse]
+  telemetry:
+    logs:
+      level: warn
+  pipelines:
+    traces/tempo:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, transform/mask, batch]
+      exporters: [otlphttp/tempo]
+    traces/langfuse:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/langfuse, redaction, transform/mask, batch]
+      exporters: [otlphttp/langfuse]
+    metrics:
+      receivers: [otlp, prometheus/rabbitmq]
+      processors: [memory_limiter, redaction, batch]
+      exporters: [otlphttp/prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, transform/mask, batch]
+      exporters: [otlphttp/loki]

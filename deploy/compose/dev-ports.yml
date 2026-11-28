@@ -45,6 +45,13 @@ services:
       - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
 
+  # OTLP/HTTP for processes run on the host (`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`).
+  otel-collector:
+    networks:
+      devhost: {}
+    ports:
+      - "127.0.0.1:${OTEL_HTTP_HOST_PORT:-4318}:4318"
+
   # The API for `make send-email` and local tools; the web app is the browser's way in.
   api:
     ports:
