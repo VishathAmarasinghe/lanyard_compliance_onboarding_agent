@@ -301,3 +301,20 @@ def test_a_malformed_prompt_source_is_rejected() -> None:
         parse_source({"name": "x", "variants": {"primary": "body"}}, path="x")
     with pytest.raises(PromptError):
         parse_source({"name": "lanyard/read/x", "variants": {}}, path="x")
+
+
+def test_an_emergency_contact_written_in_plain_words_is_found_in_the_body() -> None:
+    """SPEC-23 finding: "In an emergency please call my wife, ..." was never read."""
+    from lanyard_contracts.common import DocumentType
+    from lanyard_read_document.classify import classify_body
+
+    def kinds(text: str) -> list[DocumentType]:
+        return [kind for kind, _ in classify_body(text)]
+
+    assert kinds("In an emergency please call my wife, Ruwani, +94 77 000 3105.") == [
+        DocumentType.EMERGENCY_CONTACT
+    ]
+    assert kinds("Next of kin: Sunil Perera, father, +94 71 555 0101") == [
+        DocumentType.EMERGENCY_CONTACT
+    ]
+    assert kinds("The employer may end this contract in an emergency without notice.") == []

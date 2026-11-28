@@ -143,6 +143,14 @@ SIGNALS: dict[DocumentType, tuple[Signal, ...]] = {
     T.EMERGENCY_CONTACT: (
         _s("title", r"emergency contact", 3.5, title=True),
         _s("relationship", r"\brelationship\b", 1.0),
+        # How people write it in an email: "In an emergency please call my wife, ..., +94 ...".
+        # Only with a phone number on the same line, so a contract clause does not match.
+        _s(
+            "phrase",
+            r"\b(?:in (?:an |case of (?:an )?)?emergency|next of kin)\b"
+            r"[^\n]{0,80}?\+?\d[\d ()-]{6,}",
+            3.0,
+        ),
     ),
 }
 
