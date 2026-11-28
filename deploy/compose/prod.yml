@@ -1,0 +1,384 @@
+# Production overlay for the VM (SPEC-25 commits 1 and 2; architecture sections 20 and 25).
+#
+# The VM runs one Compose project, `lanyard`, from four files, in this order:
+#
+#   docker compose -p lanyard --env-file .env.example --env-file <decrypted production env> \
+#     -f deploy/compose/infra.yml -f deploy/compose/app.yml -f deploy/compose/ops.yml \
+#     -f deploy/compose/prod.yml ...
+#
+# deploy/scripts/compose.sh wraps that line (it decrypts deploy/env/production.sops.env for one
+# command at a time). The architecture puts the app and the ops stack on two VMs; this build has
+# one VPS, so both run here, joined by the same internal `lanyard-ops` network they share on a
+# laptop (SPEC-25 decisions log). dev-ports.yml is never used here: no store publishes a port.
+#
+# What this file changes:
+#   - every Lanyard image is the release's (`LANYARD_IMAGE_PREFIX` + name : `LANYARD_IMAGE_TAG`):
+#     built on the VM from the release's sources, or pulled from GHCR by commit SHA (release.yml);
+#   - Caddy is the only process with public ports (80, 443): TLS, security headers, routing;
+#   - a second API replica (`api-2`); Caddy balances both and deploy.sh restarts them in turn;
+#   - `egress` becomes internal: workers reach the internet only through the allow-listing proxy
+#     (`egress-proxy`, Squid, deploy/egress/squid.conf), R25-2;
+#   - an internal `admin` network joins Caddy to the UIs it serves (Langfuse, Grafana, pgAdmin,
+#     RabbitMQ, Qdrant, Mailpit) and to SeaweedFS for signed document links, so Caddy itself never
+#     joins `core`;
+#   - pgAdmin (R25-5), and WAL archiving for Postgres (the backups, commit 7).
+
+name: lanyard
+
+x-egress-proxy-env: &egress-proxy-env
+  # Python's httpx (OpenAI, Anthropic, Slack, Langfuse) and urllib read these; NO_PROXY keeps every
+  # call inside the stack direct. Lower- and upper-case, since libraries read either.
+  HTTP_PROXY: http://egress-proxy:3128
+  HTTPS_PROXY: http://egress-proxy:3128
+  http_proxy: http://egress-proxy:3128
+  https_proxy: http://egress-proxy:3128
+  NO_PROXY: &no-proxy localhost,127.0.0.1,::1,postgres,valkey,qdrant,rabbitmq,seaweedfs,model-server,otel-collector,langfuse-web,fake-orbit-mcp,mailpit,mcp-server,api,clamav
+  no_proxy: *no-proxy
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  # ---------------------------------------------------------------------------------- Edge
+  caddy:
+    <<: *hardening
+    image: caddy:2.11.9-alpine
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      LANYARD_DOMAIN: ${LANYARD_DOMAIN:?set LANYARD_DOMAIN}
+      ADMIN_BASIC_AUTH_USER: ${ADMIN_BASIC_AUTH_USER:?set ADMIN_BASIC_AUTH_USER}
+      ADMIN_BASIC_AUTH_HASH: ${ADMIN_BASIC_AUTH_HASH:?set ADMIN_BASIC_AUTH_HASH}
+      ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-0.0.0.0/0 ::/0}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge: {}
+      admin: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+
+  # The allow-listing egress proxy (R25-2): the only way out for the workers and freshclam.
+  egress-proxy:
+    <<: *hardening
+    image: ubuntu/squid:6.6-24.04_edge
+    volumes:
+      - ../egress/squid.conf:/etc/squid/squid.conf:ro
+    tmpfs:
+      - /var/spool/squid
+      - /var/log/squid
+      - /run
+    networks:
+      egress: {}
+      internet: {}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  # --------------------------------------------------------------------- Stores and UIs
+  postgres:
+    # WAL archiving for point-in-time recovery (commit 7, deploy/scripts/backup.sh): each finished
+    # segment, or one every 15 minutes, is copied into wal-archive/ on the data volume; the
+    # nightly backup encrypts it with the base dump and prunes what that dump covers.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=900
+      - -c
+      - archive_command=mkdir -p /var/lib/postgresql/wal-archive && test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
+
+  qdrant:
+    networks:
+      admin: {}
+
+  rabbitmq:
+    networks:
+      admin: {}
+
+  seaweedfs:
+    networks:
+      admin: {}
+
+  mailpit:
+    networks:
+      admin: {}
+
+  # pgAdmin (R25-5): the database UI. Its own logins; Caddy adds basic auth in front. It reaches
+  # Lanyard's Postgres on `core` and Langfuse's on `langfuse`; servers.json pre-registers both as
+  # read-only connections (deploy/pgadmin/servers.json). Never on the internet directly.
+  pgadmin:
+    <<: *hardening
+    image: dpage/pgadmin4:9.19.0
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?set PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?set PGADMIN_DEFAULT_PASSWORD}
+      PGADMIN_SERVER_JSON_FILE: /pgadmin4/servers.json
+      PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
+      PGADMIN_DISABLE_POSTFIX: "true"
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+      PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"
+      PGADMIN_CONFIG_MAX_LOGIN_ATTEMPTS: "5"
+      PGADMIN_CONFIG_SESSION_COOKIE_SECURE: "True"
+      PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION: "False"
+      PGADMIN_CONFIG_ALLOW_SAVE_PASSWORD: "True"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      - ../pgadmin/servers.json:/pgadmin4/servers.json:ro
+    networks:
+      admin: {}
+      core: {}
+      langfuse: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/misc/ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  langfuse-web:
+    networks:
+      admin: {}
+
+  grafana:
+    networks:
+      admin: {}
+
+  # ClamAV signatures through the egress proxy (deploy/clamav/updater.sh adds HTTPProxyServer).
+  clamav-updater:
+    environment:
+      CLAMAV_HTTP_PROXY_HOST: egress-proxy
+      CLAMAV_HTTP_PROXY_PORT: "3128"
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+
+  # ------------------------------------------------------------------ Lanyard services
+  outbox-relay:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}outbox-relay:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  api:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    networks:
+      edge:
+        aliases: [api-a]
+
+  # The second API replica (architecture section 25: two to start). Same image and settings; on
+  # `edge` it also answers to `api`, so the web app's server-side calls reach whichever is up.
+  api-2:
+    extends:
+      file: app.yml
+      service: api
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    networks:
+      edge:
+        aliases: [api, api-b]
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  scan-worker:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}scan-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  workflow-intake:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+  workflow-urgent:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+  workflow-normal:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+  workflow-bulk:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+  workflow-decisions:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+  scheduler:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  ingestion-worker:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}ingestion-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+
+  model-server:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}model-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  action-runner:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}action-runner:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
+
+  fake-orbit-mcp:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}fake-orbit-mcp:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  mcp-server:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}mcp-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  prompt-watchdog:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}prompt-watchdog:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  web:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}web:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+
+  # One-off jobs (`deploy/scripts/compose.sh run --rm <job>`), in the `jobs` profile so `up`
+  # never starts them. They read the whole decrypted settings file (LANYARD_ENV_FILE, set by
+  # compose.sh), use the release's images, and see the release's config/ and data/ read-only.
+  migrate:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [jobs]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - python -m lanyard_db.migrate && python -m lanyard_workflow.checkpoints setup
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    environment: &job-env
+      POSTGRES_HOST: postgres
+      POSTGRES_HOST_PORT: "5432"
+      POSTGRES_PORT: "5432"
+      VALKEY_HOST: valkey
+      RABBITMQ_HOST: rabbitmq
+      QDRANT_URL: http://qdrant:6333
+      S3_ENDPOINT: http://seaweedfs:8333
+      MODEL_SERVER_URL: http://model-server:8080
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [jobs]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    working_dir: /release
+    entrypoint: ["python", "-m", "lanyard_db.seed", "--root", "/release"]
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    environment: *job-env
+    volumes:
+      - ../../config:/release/config:ro
+      - ../../data:/release/data:ro
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Langfuse's read-only role and pgAdmin's password file (deploy/scripts/ops-setup.sh).
+  ops-setup:
+    image: postgres:18.7-alpine
+    profiles: [jobs]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/setup/ops-setup.sh"]
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    volumes:
+      - ../scripts/ops-setup.sh:/setup/ops-setup.sh:ro
+      - pgadmin-data:/var/lib/pgadmin
+    networks:
+      langfuse: {}
+    depends_on:
+      langfuse-postgres:
+        condition: service_healthy
+
+  # Indexes data/policies and the entity lists into Qdrant (`make ingest-demo` on a laptop).
+  ingest-demo:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}ingestion-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [jobs]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    working_dir: /release
+    entrypoint: ["python", "-m", "lanyard_ingestion", "demo", "--dir", "/release/data/policies"]
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    environment:
+      <<: [*job-env, *egress-proxy-env]
+    volumes:
+      - ../../config:/release/config:ro
+      - ../../data:/release/data:ro
+    networks:
+      core: {}
+      egress: {}
+      ops: {}
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      model-server:
+        condition: service_started
+
+networks:
+  # R25-2: no direct route out; the egress proxy is the only member that also joins `internet`.
+  egress:
+    internal: true
+  internet: {}
+  # Caddy and the UIs it fronts (internal: no route to the internet through it).
+  admin:
+    internal: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  pgadmin-data:

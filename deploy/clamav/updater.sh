@@ -22,7 +22,13 @@ CONF=/tmp/freshclam.conf
 mkdir -p "$STATUS_DIR" /run/lock
 chown -R clamav:clamav "$DB"
 # Log to stdout, and do not try to notify clamd: it is in another container and reloads alone.
-grep -v -E '^(UpdateLogFile|NotifyClamd|LogFileMaxSize)' /etc/clamav/freshclam.conf > "$CONF"
+grep -v -E '^(UpdateLogFile|NotifyClamd|LogFileMaxSize|HTTPProxy)' /etc/clamav/freshclam.conf > "$CONF"
+# On the VM the updater has no direct route out: it goes through the allow-listing egress proxy
+# (SPEC-25 R25-2). Locally these are unset and freshclam connects directly.
+if [ -n "${CLAMAV_HTTP_PROXY_HOST:-}" ]; then
+  printf 'HTTPProxyServer %s\nHTTPProxyPort %s\n' \
+    "$CLAMAV_HTTP_PROXY_HOST" "${CLAMAV_HTTP_PROXY_PORT:-3128}" >> "$CONF"
+fi
 
 daily_version() {
   for file in "$DB/daily.cld" "$DB/daily.cvd"; do

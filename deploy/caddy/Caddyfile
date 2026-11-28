@@ -1,0 +1,152 @@
+# Caddy: the only public entry point (SPEC-25 commit 2; architecture section 20).
+#
+# Automatic HTTPS (Let's Encrypt, HTTP-01 and TLS-ALPN) for every host below; HTTP redirects to
+# HTTPS. Hosts, all under LANYARD_DOMAIN (e.g. lanyard.example.com):
+#
+#   <domain>            the web app; /v1/* goes straight to the two API replicas (same origin, so
+#                       the session cookie stays first-party; streams and uploads skip Next.js)
+#   api.<domain>        the API for machines: email webhooks, Gmail push; /mcp the read-only MCP
+#   files.<domain>      SeaweedFS, for the short-lived signed document links only (GET/HEAD)
+#   langfuse.<domain>   Langfuse (its own login; its public API uses its own Basic auth)
+#   grafana.<domain>    Grafana (its own login)
+#   db.<domain>         pgAdmin            ┐ admin gate: optional IP allow-list (ADMIN_ALLOWED_IPS)
+#   rabbitmq.<domain>   RabbitMQ console   │ and basic auth (ADMIN_BASIC_AUTH_USER / _HASH, a
+#   qdrant.<domain>     Qdrant dashboard   │ base64 bcrypt hash), then the tool's own login
+#   mail.<domain>       Mailpit            ┘
+#
+# Environment (deploy/compose/prod.yml): LANYARD_DOMAIN, ADMIN_BASIC_AUTH_USER,
+# ADMIN_BASIC_AUTH_HASH, ADMIN_ALLOWED_IPS (space-separated CIDRs; 0.0.0.0/0 ::/0 = anyone).
+
+{
+	admin localhost:2019
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(no_framing) {
+	header X-Frame-Options "DENY"
+}
+
+(admin_gate) {
+	@outside not remote_ip {$ADMIN_ALLOWED_IPS}
+	respond @outside "Forbidden" 403
+	basic_auth {
+		{$ADMIN_BASIC_AUTH_USER} {$ADMIN_BASIC_AUTH_HASH}
+	}
+}
+
+(api_upstreams) {
+	reverse_proxy api-a:4000 api-b:4000 {
+		lb_policy round_robin
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		health_uri /healthz
+		health_interval 10s
+		health_timeout 3s
+		fail_duration 30s
+	}
+}
+
+{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	encode zstd gzip
+
+	@api path /v1/*
+	handle @api {
+		# Uploads and email webhooks: the API enforces its own limits (WEBHOOK_MAX_BODY_BYTES).
+		request_body {
+			max_size 110MB
+		}
+		import api_upstreams
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+api.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+
+	handle /mcp* {
+		reverse_proxy mcp-server:8095
+	}
+	handle {
+		request_body {
+			max_size 110MB
+		}
+		import api_upstreams
+	}
+}
+
+files.{$LANYARD_DOMAIN} {
+	import security_headers
+	# Signed links only: the API signs them for this host; uploads never come this way.
+	@readonly method GET HEAD OPTIONS
+	handle @readonly {
+		reverse_proxy seaweedfs:8333
+	}
+	respond 405
+}
+
+langfuse.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	encode zstd gzip
+	reverse_proxy langfuse-web:3000
+}
+
+grafana.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	encode zstd gzip
+	reverse_proxy grafana:3000
+}
+
+db.{$LANYARD_DOMAIN} {
+	import security_headers
+	import admin_gate
+	encode zstd gzip
+	reverse_proxy pgadmin:80 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
+rabbitmq.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	import admin_gate
+	encode zstd gzip
+	reverse_proxy rabbitmq:15672
+}
+
+qdrant.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	import admin_gate
+	encode zstd gzip
+	redir / /dashboard 302
+	reverse_proxy qdrant:6333
+}
+
+mail.{$LANYARD_DOMAIN} {
+	import security_headers
+	import no_framing
+	import admin_gate
+	encode zstd gzip
+	reverse_proxy mailpit:8025
+}

@@ -1,0 +1,14 @@
+# Monthly restore test (architecture section 25, "Nightly ... monthly restore test"): the newest
+# backup restored into a scratch database and compared with live; nothing live changes.
+[Unit]
+Description=Lanyard monthly restore test
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+Environment=LANYARD_HOME=/opt/lanyard
+Environment=SOPS_AGE_KEY_FILE=/opt/lanyard/age/keys.txt
+ExecStart=/bin/sh -c 'exec /opt/lanyard/current/deploy/scripts/restore.sh test "$(ls -1d /opt/lanyard/backups/*/ | sort | tail -1)"'

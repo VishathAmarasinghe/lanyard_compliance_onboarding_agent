@@ -80,9 +80,17 @@ The API joins `egress` only for the Google hosts (Gmail fetch, pull mode, OIDC k
 
 **R25-4 · If hosting is cut** (cut line 3). The video is recorded against the local stack (`make up`), and the README says so. `deploy/` still holds the files written so far, marked as untested where they are.
 
+**R25-5 · A database UI at `db.lanyard.vishathamarasinghe.com`** (user request, 2026-11-28). Run pgAdmin 4, pinned to an exact version, on `edge` and `core` (its only route to Postgres), with no published port: Caddy serves it, and only from allow-listed addresses. pgAdmin keeps its own user logins (no default account; the first admin's email and password come from the SOPS file). A `servers.json` pre-registers two connections: Lanyard's Postgres as a new `lanyard_readonly` role (SELECT on the application schema, nothing else, no access to encrypted identity columns beyond what RLS views already expose) and Langfuse's Postgres read-only. Admin credentials are never pre-registered; a deliberate fix means typing them in. The role needs a new migration in `packages/db` (outside this spec's paths; approved by this addition), with `POSTGRES_READONLY_USER` and `POSTGRES_READONLY_PASSWORD` in `.env.example`. pgAdmin also runs in the local stack on a `dev-ports.yml` port. Lands in commit 1 (compose and migration) and commit 2 (Caddy route).
+
+- [ ] Logged in as the read-only connection, an `UPDATE` on any Lanyard table is refused.
+- [ ] `db.lanyard.vishathamarasinghe.com` from an address outside the allow-list gets 403.
+
 ## Decisions log
 
-_Empty at the start; filled during the build._
+_Filled during the build._
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-28 | Public hostnames | Netlify DNS A records to the VPS (77.216.143.58), no AAAA (the VPS has no working IPv6 egress): `lanyard` (web), `api.lanyard` (API, Gmail push, webhooks), `files.lanyard` (SeaweedFS signed URLs), `langfuse.lanyard`, `grafana.lanyard`, `db.lanyard` (pgAdmin), `rabbitmq.lanyard` (management UI), `qdrant.lanyard` (dashboard). The admin hosts sit behind auth and an IP allow-list in Caddy | User; Claude created the records |
+| 2026-11-28 | One VM or two | One VPS (8 vCPU, 23 GB, Ubuntu 24.04) runs both the app and the ops compose files | User |
+| 2026-11-28 | Which database UI, and as which role | pgAdmin 4, connecting by default as a new read-only role (R25-5) | User |

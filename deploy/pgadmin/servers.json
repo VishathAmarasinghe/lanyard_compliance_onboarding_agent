@@ -1,0 +1,26 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Lanyard (read-only)",
+      "Group": "Lanyard",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "lanyard",
+      "Username": "lanyard_readonly",
+      "PassFile": "/var/lib/pgadmin/pgpass",
+      "SSLMode": "prefer",
+      "Comment": "Read-only, scoped to the default tenant by row-level security (SPEC-25 R25-5). SET app.tenant_id = '...' switches tenant."
+    },
+    "2": {
+      "Name": "Langfuse (read-only)",
+      "Group": "Lanyard",
+      "Host": "langfuse-postgres",
+      "Port": 5432,
+      "MaintenanceDB": "langfuse",
+      "Username": "langfuse_readonly",
+      "PassFile": "/var/lib/pgadmin/pgpass",
+      "SSLMode": "prefer",
+      "Comment": "Langfuse's own database, read-only (traces live in ClickHouse; use Langfuse's UI for those)."
+    }
+  }
+}

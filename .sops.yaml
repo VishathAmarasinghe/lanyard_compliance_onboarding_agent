@@ -1,0 +1,6 @@
+# SOPS (SPEC-25 commit 3; architecture section 20 "Secrets"): the VM's settings are encrypted in the
+# repository with age. The private key lives on the VM (/opt/lanyard/age/keys.txt) and with the
+# operator (SOPS_AGE_KEY_FILE); never in the repository. deploy/README.md, "Configuration".
+creation_rules:
+  - path_regex: deploy/env/.*\.sops\.env$
+    age: age1q6rmr4p64cqj5c2dfpf7upcvydrcrvf5dlhcfhyh399xzdfzncgqtwn4jj

@@ -1,0 +1,11 @@
+# Every night at 02:30 UTC, after the scheduler's 02:00 retention sweep (SCHEDULER_RETENTION_HOUR).
+[Unit]
+Description=Lanyard nightly encrypted backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

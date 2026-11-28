@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from datetime import date
 
 import pytest
+from lanyard_db.migrate import set_readonly_tenant
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
@@ -252,6 +253,7 @@ def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., E
         "lanyard_prompts",
         "lanyard_prompt_watchdog",
         "lanyard_reader",
+        "lanyard_readonly",
         "lanyard_signoff",
     }
     assert all(not bypass and not superuser for bypass, superuser, _ in roles.values())
@@ -389,3 +391,36 @@ def test_the_case_view_links_the_latest_runs_trace_or_the_intakes(
     assert link() == run
     with pytest.raises(DBAPIError, match="ck_cases_trace_id"), connect().begin() as db:
         db.execute(text("UPDATE cases SET trace_id = 'not-a-trace' WHERE id = 'TB-2026-0001'"))
+
+
+def test_the_readonly_role_reads_one_tenant_and_writes_nothing(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """SPEC-25 R25-5: the database UI's role reads under row-level security and changes nothing."""
+    with connect().begin() as db:
+        assert set_readonly_tenant(db, TENANT)
+    with connect("lanyard_readonly").connect() as db:
+        # Its sessions start scoped to the default tenant: no SET needed to browse.
+        assert db.execute(text("SELECT app.tenant_id()")).scalar_one() == TENANT
+        assert db.execute(text("SELECT count(*) FROM cases")).scalar_one() > 0
+        db.execute(text("SELECT email, role FROM users"))  # every column but the password hash
+        db.execute(text("SET app.tenant_id = 'acme'"))
+        assert db.execute(text("SELECT count(*) FROM cases")).scalar_one() == 0
+    for statement, error in (
+        ("UPDATE cases SET state = state", "read-only transaction"),
+        ("DELETE FROM audit_log", "read-only transaction"),
+        ("SELECT password_hash FROM users", "permission denied"),
+        ("SELECT 1 FROM sessions", "permission denied"),
+    ):
+        with (
+            pytest.raises(DBAPIError, match=error),
+            connect("lanyard_readonly").begin() as db,
+        ):
+            db.execute(text(statement))
+    # Even with read-only switched off for the transaction, it holds no write privilege.
+    with (
+        pytest.raises(DBAPIError, match="permission denied"),
+        connect("lanyard_readonly").begin() as db,
+    ):
+        db.execute(text("SET TRANSACTION READ WRITE"))
+        db.execute(text("UPDATE cases SET state = state"))

@@ -10,6 +10,7 @@ Role passwords are never written into a migration; they come from `POSTGRES_*_PA
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Mapping
 
@@ -76,6 +77,32 @@ def set_role_passwords(connection: Connection, passwords: Mapping[str, str]) -> 
     return updated
 
 
+READONLY_ROLE = "lanyard_readonly"
+
+
+def set_readonly_tenant(connection: Connection, tenant: str) -> bool:
+    """Scope the database UI's read-only role to `tenant` by default (SPEC-25 R25-5).
+
+    The role stays under row-level security; its sessions start with `app.tenant_id` set, so an
+    operator sees that tenant's rows without typing a SET. Returns False if the role is absent.
+    """
+    exists = connection.execute(
+        text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": READONLY_ROLE}
+    ).scalar()
+    if not exists:
+        return False
+    literal = connection.execute(text("SELECT quote_literal(:t)"), {"t": tenant}).scalar()
+    connection.execute(text(f"ALTER ROLE {READONLY_ROLE} SET app.tenant_id = {literal}"))
+    return True
+
+
+def default_tenant(env: Mapping[str, str] | None = None) -> str:
+    """The first tenant in LANYARD_TENANTS (the outbox relay's list), or `talentbridge`."""
+    env = os.environ if env is None else env
+    tenants = [t.strip() for t in env.get("LANYARD_TENANTS", "").split(",") if t.strip()]
+    return tenants[0] if tenants else "talentbridge"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lanyard_db.migrate")
     parser.add_argument("--to", default="head", help="revision to move to (default: head)")
@@ -90,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             migrate_to(connection, args.to)
             after = current_revision(connection)
             roles = set_role_passwords(connection, passwords)
+            set_readonly_tenant(connection, default_tenant())
     finally:
         engine.dispose()
     print(f"database {settings.database}: revision {before or 'empty'} -> {after or 'empty'}")
