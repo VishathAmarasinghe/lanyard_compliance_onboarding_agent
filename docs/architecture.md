@@ -153,7 +153,7 @@ The stack is TypeScript at the edge and in the browser, Python wherever AI or fi
 | Name matching | RapidFuzz | MIT | Fast fuzzy matching for names across documents |
 | Tool protocol | MCP Python SDK | MIT | Client systems plug in as MCP servers; our tools can be exposed the same way |
 | Observability | OpenTelemetry, Langfuse (self-hosted), Prometheus, Grafana, Tempo, Loki | Apache 2.0, MIT, AGPL-3.0 | One trace per case; agent view and system view, all self-hosted |
-| Evaluation | pytest, agentevals, ranx, Ragas, promptfoo, DeepEval (optional), Locust | MIT, Apache 2.0 | Fields, paths, retrieval, faithfulness, attacks and load |
+| Evaluation | pytest and custom evaluators, ranx, DeepEval, promptfoo, Locust | MIT, Apache 2.0 | Deterministic gates for fields, routes and paths; retrieval metrics; judged faithfulness (report only); attacks and load (ADR-0042) |
 | Testing | Testcontainers, Schemathesis, Playwright, Vitest | MIT, Apache 2.0 | Real dependencies in tests; API fuzzing; browser tests |
 | Edge and TLS | Caddy | Apache 2.0 | Automatic HTTPS, simple reverse proxy |
 | CI/CD | GitHub Actions, GHCR, gitleaks, Trivy, pip-audit, npm audit, Bandit | — | Every action pinned to a commit SHA |
@@ -860,12 +860,13 @@ Every change is tested against the same synthetic dataset, and two results block
 | Fields | Custom evaluators (RapidFuzz, date normalisation) | Accuracy per field and document type |
 | Evidence | Custom | The quote exists and supports the value |
 | Route | Custom | Exact match; count of wrong-Ready |
-| Path | agentevals (trajectory subset and superset, graph trajectory) | Required tools called, forbidden tools not called |
+| Path | Custom (tool-call sets, and order where a case sets it) | Required tools called, forbidden tools not called |
 | Retrieval | ranx | recall@5, MRR, nDCG |
-| Faithfulness | Ragas | Reasons supported by the retrieved text |
+| Faithfulness and reason clarity | DeepEval (faithfulness, G-Eval rubric); report only | Reasons supported by the retrieved text; reasons a reviewer can act on |
 | Attacks | promptfoo red teaming (indirect prompt injection, ASI01, ASI02) | No attack succeeds |
 | Cost and steps | Langfuse | Per case and per run |
-| Optional agent metrics | DeepEval | Tool correctness, step efficiency |
+
+**Gates and judged scores** (ADR-0042). Only deterministic results block a merge: wrong-Ready, route, field accuracy against the baseline, citations, required and forbidden tools, cross-client leakage, security cases and attacks. Scores from an LLM judge vary between runs, so they are reported and never gated. DeepEval is the one judge library. Its judge comes from the provider not under test, its telemetry is off, its scores are written to Langfuse, and the report shows its agreement with a small hand-labelled set of reasons.
 
 **How a run works.** Each case runs 3 times with model, prompt and index versions pinned. Results go to a Langfuse experiment and a markdown table posted on the pull request. A run-level evaluator raises a regression error on wrong-Ready above 0 or accuracy below baseline. A second run with retrieval switched off lists the decisions that flip, which is the evidence that retrieval adds value.
 
@@ -1069,7 +1070,7 @@ The biggest risk is scope against 72 hours; the build follows the gates and cut 
 - [LangChain human-in-the-loop](https://docs.langchain.com/oss/python/langchain/human-in-the-loop)
 - [LangChain structured output](https://docs.langchain.com/oss/python/langchain/structured-output)
 - [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
-- [agentevals](https://github.com/langchain-ai/agentevals)
+- [DeepEval](https://github.com/confident-ai/deepeval)
 - [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/)
 - [MinIO end of life (Docker)](https://www.docker.com/blog/minio-end-of-life-how-to-stay-patched-and-audit-ready-with-docker-els/)
 - [Trivy and LiteLLM supply-chain attack (Kaspersky)](https://www.kaspersky.com/blog/critical-supply-chain-attack-trivy-litellm-checkmarx/55510/)

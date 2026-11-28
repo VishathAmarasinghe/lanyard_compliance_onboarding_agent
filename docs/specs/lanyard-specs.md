@@ -896,7 +896,7 @@ Phase 4 makes quality visible and enforced: telemetry, prompt releases, the eval
 
 - A synthetic specimen generator (ReportLab, Pillow): passports with valid MRZ, NICs, BRPs, consent forms, degrees, police clearances; messy variants (skew, blur, HEIC, several documents in one PDF); adversarial variants (hidden instructions). Every image is watermarked.
 - `eval/datasets/cases.yaml`: about 30 cases (10 clean, 10 messy, 10 broken or adversarial) with expected fields, route, citations, required and forbidden tools; about 40 retrieval questions.
-- Evaluators: fields, evidence, route and wrong-Ready, trajectory (agentevals), cost and steps; ranx retrieval report; Ragas faithfulness.
+- Evaluators, plain Python and deterministic (these are the merge gates): fields, evidence, route and wrong-Ready, trajectory (required tools called, forbidden tools not called, order where a case sets it), cost and steps. ranx retrieval report. DeepEval for the judged metrics, report only: faithfulness of reasons to the retrieved text and a reason-clarity rubric (G-Eval), judged by the provider not under test, telemetry off, scores written to Langfuse, with agreement against a small hand-labelled set (`eval/datasets/judge_labels.yaml`) shown beside them (ADR-0042).
 - A promptfoo red-team suite for indirect prompt injection.
 - A runner using Langfuse's experiment SDK on local data, 3 runs per case, a markdown report, and a regression error on failure; `make eval` and `make eval-smoke`.
 - A retrieval on/off comparison listing the decisions that flip.
@@ -913,8 +913,8 @@ Phase 4 makes quality visible and enforced: telemetry, prompt releases, the eval
 | --- | --- | --- |
 | 1 | `feat(eval): add synthetic specimen document generator` | Generator |
 | 2 | `test(eval): add clean, messy and adversarial evaluation cases` | Dataset, generated samples |
-| 3 | `test(eval): add field, evidence, route and trajectory evaluators` | Evaluators |
-| 4 | `test(eval): add retrieval benchmark and faithfulness checks` | ranx and Ragas |
+| 3 | `test(eval): add field, evidence, route and trajectory evaluators` | Evaluators (plain Python) |
+| 4 | `test(eval): add retrieval benchmark and faithfulness checks` | ranx; DeepEval faithfulness and reason clarity; judge labels |
 | 5 | `test(eval): add red-team suite for prompt injection` | promptfoo config |
 | 6 | `feat(eval): run experiments in Langfuse with regression gates` | Runner, make targets |
 | 7 | `feat(eval): add retrieval on/off comparison report` | Comparison script |

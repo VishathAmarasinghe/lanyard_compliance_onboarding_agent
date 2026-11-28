@@ -29,7 +29,7 @@ SPEC-15, SPEC-21.
 
 - A synthetic specimen generator (ReportLab, Pillow): passports with valid MRZ, NICs, BRPs, consent forms, degrees, police clearances; messy variants (skew, blur, HEIC, several documents in one PDF); adversarial variants (hidden instructions). Every image is watermarked.
 - `eval/datasets/cases.yaml`: about 30 cases (10 clean, 10 messy, 10 broken or adversarial) with expected fields, route, citations, required and forbidden tools; about 40 retrieval questions.
-- Evaluators: fields, evidence, route and wrong-Ready, trajectory (agentevals), cost and steps; ranx retrieval report; Ragas faithfulness.
+- Evaluators, plain Python and deterministic (these are the merge gates): fields, evidence, route and wrong-Ready, trajectory (required tools called, forbidden tools not called, order where a case sets it), cost and steps. ranx retrieval report. DeepEval for the judged metrics, report only: faithfulness of reasons to the retrieved text and a reason-clarity rubric (G-Eval), judged by the provider not under test, telemetry off, scores written to Langfuse, with agreement against a small hand-labelled set (`eval/datasets/judge_labels.yaml`) shown beside them (ADR-0042).
 - A promptfoo red-team suite for indirect prompt injection.
 - A runner using Langfuse's experiment SDK on local data, 3 runs per case, a markdown report, and a regression error on failure; `make eval` and `make eval-smoke`.
 - A retrieval on/off comparison listing the decisions that flip.
@@ -46,8 +46,8 @@ SPEC-15, SPEC-21.
 | --- | --- | --- |
 | 1 | `feat(eval): add synthetic specimen document generator` | Generator |
 | 2 | `test(eval): add clean, messy and adversarial evaluation cases` | Dataset, generated samples |
-| 3 | `test(eval): add field, evidence, route and trajectory evaluators` | Evaluators |
-| 4 | `test(eval): add retrieval benchmark and faithfulness checks` | ranx and Ragas |
+| 3 | `test(eval): add field, evidence, route and trajectory evaluators` | Evaluators (plain Python) |
+| 4 | `test(eval): add retrieval benchmark and faithfulness checks` | ranx; DeepEval faithfulness and reason clarity; judge labels |
 | 5 | `test(eval): add red-team suite for prompt injection` | promptfoo config |
 | 6 | `feat(eval): run experiments in Langfuse with regression gates` | Runner, make targets |
 | 7 | `feat(eval): add retrieval on/off comparison report` | Comparison script |
@@ -82,3 +82,8 @@ _Empty at the start; filled during the build._
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-28 | Which evaluation libraries? (§24 listed agentevals, Ragas and an optional DeepEval) | Every gate is a deterministic Python evaluator, including trajectory; ranx for retrieval; promptfoo for attacks; DeepEval as the one judge library (faithfulness and reason clarity, report only, judge from the provider not under test, telemetry off, scores to Langfuse, agreement with hand labels shown); Langfuse for runs and scores. agentevals and Ragas are dropped (ADR-0042) | Vishath |
+| 2026-11-28 | How does each evaluation case run? | Every case, not only the security ones, enters a running stack through the test email adapter (`POST /v1/webhooks/email`, HMAC-signed) and is followed until its route is stable; results are read from the case record and Langfuse. This is the only way to measure time to first response, coordinator touches and leakage in the trace. Needs `make up` with real model keys | Vishath |
+| 2026-11-28 | ReportLab for the generator, as Builds says? | No: the SPEC-11 generator renders HTML with PyMuPDF, plus Pillow for photos; R23-1 says extend it, not fork it, so it stays on PyMuPDF and Pillow | Vishath |
+| 2026-11-28 | How is a gate rule broken on purpose (acceptance)? | A patch under `eval/mutations/`, applied to a throwaway copy of the workflow service and built into a separate image for that run; no switch is added to the production gate code | Vishath |
+| 2026-11-28 | Where does the regression baseline live? | A committed `eval/baselines/main.json`, changed only by an explicit `make eval-baseline`, so every change to it shows in a pull request | Vishath |

@@ -43,8 +43,8 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-19](phase-3-people-and-flows/SPEC-19-roster-and-mcp.md) | Bulk roster and MCP | 3 | 15 | Python | Done |
 | [SPEC-20](phase-3-people-and-flows/SPEC-20-admin-screens.md) | Admin screens | 3 | 12, 17, 19 | TypeScript | In progress |
 | **Gate D** | Acts 1 to 3 end to end on a laptop | | | | `v0.4.0` |
-| [SPEC-21](phase-4-quality/SPEC-21-observability.md) | Observability | 4 | 14 | Platform | Not started |
-| [SPEC-22](phase-4-quality/SPEC-22-prompt-releases.md) | Prompt releases | 4 | 14, 21 | Python | Not started |
+| [SPEC-21](phase-4-quality/SPEC-21-observability.md) | Observability | 4 | 14 | Platform | Done |
+| [SPEC-22](phase-4-quality/SPEC-22-prompt-releases.md) | Prompt releases | 4 | 14, 21 | Python | Done |
 | [SPEC-23](phase-4-quality/SPEC-23-evaluation.md) | Evaluation | 4 | 15, 21 | Python | Not started |
 | [SPEC-24](phase-4-quality/SPEC-24-ci-pipeline.md) | CI pipeline | 4 | 23 | Platform | Not started |
 | **Gate E** | CI fails on a planted wrong-Ready; one case, one trace | | | | `v0.5.0` |
