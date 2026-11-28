@@ -1,0 +1,350 @@
+"use client";
+
+// The case page (SPEC-17 commit 1, R17-2): why the case is where it is. Route and priority with
+// time left; the documents with evidence boxes; extracted values with confidence badges; the
+// requirement checklist; reasons with their citations; the timeline; every version used; cost and
+// tokens per run and in total; failed files; banners; the case record download and a trace link.
+import type { CaseDetail, UserRole } from "@lanyard/ts-common/contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, ExternalLink, Gavel, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
+import { CaseBanners, Checklist, money, ReasonList } from "@/components/case/parts";
+import { StateBadge, ToneBadge } from "@/components/state-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { useCaseStream } from "@/hooks/use-case-stream";
+import { api } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
+import { STATE_LABEL, startText, timeLeft } from "@/lib/cases";
+import { confidenceText, confidenceTone, fieldsOf } from "@/lib/fields";
+
+function Versions({ detail }: { detail: CaseDetail }) {
+  const v = detail.versions;
+  const rows: [string, string][] = [
+    ["Rule set", String(v?.rule_set_version ?? detail.rule_set_version ?? "—")],
+    ["Settings", String(v?.settings_version ?? "—")],
+    ...Object.entries(v?.model_snapshots ?? {}).map(([k, s]): [string, string] => [
+      `Model ${k}`,
+      s,
+    ]),
+    ...Object.entries(v?.prompt_versions ?? {}).map(([k, s]): [string, string] => [
+      `Prompt ${k}`,
+      `v${s}`,
+    ]),
+    ...Object.entries(v?.index_versions ?? {}).map(([k, s]): [string, string] => [`Index ${k}`, s]),
+    ...Object.entries(v?.policy_versions ?? {}).map(([k, s]): [string, string] => [
+      `Policy ${k}`,
+      s,
+    ]),
+    ...Object.entries(v?.tool_versions ?? {}).map(([k, s]): [string, string] => [`Tool ${k}`, s]),
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="versions">
+      {rows.map(([k, value]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="font-mono text-xs break-all">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Runs({ detail }: { detail: CaseDetail }) {
+  const runs = detail.runs ?? [];
+  return (
+    <div className="flex flex-col gap-2" data-testid="cost">
+      <p className="text-sm">
+        Total: <strong>{money(detail.cost?.cost_usd)}</strong> · {detail.cost?.tokens_in ?? 0}{" "}
+        tokens in · {detail.cost?.tokens_out ?? 0} out · {detail.cost?.model_calls ?? 0} model calls
+      </p>
+      {runs.length > 0 && (
+        <table className="w-full text-xs">
+          <thead className="text-left text-muted-foreground">
+            <tr>
+              <th className="py-1">Run</th>
+              <th>Outcome</th>
+              <th>Tokens</th>
+              <th>Calls</th>
+              <th>Cost</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <tr key={run.run_id} className="border-t">
+                <td className="py-1">{new Date(run.started_at).toLocaleString()}</td>
+                <td>
+                  {run.outcome ?? "—"}
+                  {run.degraded ? " (degraded)" : ""}
+                  {run.budget_hit ? ` (budget: ${run.budget_hit})` : ""}
+                </td>
+                <td>
+                  {run.tokens_in} / {run.tokens_out}
+                </td>
+                <td>
+                  {run.model_calls} model, {run.tool_calls} tool
+                </td>
+                <td>{money(run.cost_usd)}</td>
+                <td>{(run.duration_ms / 1000).toFixed(1)}s</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Reopen({ caseId }: { caseId: string }) {
+  const [reason, setReason] = useState("");
+  const client = useQueryClient();
+  const reopen = useMutation({
+    mutationFn: () => api.reopen(caseId, reason),
+    onSuccess: () => {
+      toast.success("The case is being checked again.");
+      void client.invalidateQueries({ queryKey: ["case", caseId] });
+    },
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "Not reopened."),
+  });
+  return (
+    <div className="flex flex-col gap-2">
+      <Textarea
+        placeholder="Why reopen? (kept in the audit log)"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <Button
+        variant="outline"
+        disabled={!reason.trim() || reopen.isPending}
+        onClick={() => reopen.mutate()}
+      >
+        <RotateCcw /> Reopen the case
+      </Button>
+    </div>
+  );
+}
+
+async function downloadRecord(caseId: string) {
+  try {
+    const record = await api.caseRecord(caseId);
+    const blob = new Blob([JSON.stringify(record, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${caseId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    toast.error(error instanceof ApiError ? error.message : "The record could not be downloaded.");
+  }
+}
+
+export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
+  useCaseStream();
+  const query = useQuery({
+    queryKey: ["case", caseId],
+    queryFn: ({ signal }) => api.case(caseId, signal),
+  });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const detail = query.data;
+  const fields = useMemo(
+    () => (detail?.extractions ?? []).flatMap(fieldsOf),
+    [detail?.extractions],
+  );
+
+  if (query.isError) {
+    return (
+      <p className="text-sm text-destructive">
+        {query.error instanceof ApiError && query.error.status === 404
+          ? "No such case, or it is not one of your clients'."
+          : "The case could not be loaded."}
+      </p>
+    );
+  }
+  if (!detail) return <Skeleton className="h-96 w-full" />;
+
+  const documents = detail.documents ?? [];
+  const current = documents.find((d) => d.document_id === selected) ?? documents[0];
+  const docFields = fields.filter((f) => f.documentId === current?.document_id);
+  const left = timeLeft(detail.review_due_at);
+  const openDocument = (id: string) => {
+    const found = documents.find((d) => d.document_id === id || d.file_id === id);
+    if (found) setSelected(found.document_id);
+  };
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-mono text-xl font-semibold">{detail.case_id}</h1>
+            <StateBadge state={detail.state} />
+            {detail.priority === "urgent" ? (
+              <ToneBadge tone="danger">Urgent</ToneBadge>
+            ) : (
+              <ToneBadge tone="neutral">Normal</ToneBadge>
+            )}
+            {detail.final_route && detail.final_route !== detail.state && (
+              <span className="text-xs text-muted-foreground">
+                route: {STATE_LABEL[detail.final_route]}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {detail.candidate_name ?? "Unknown candidate"} · {detail.role ?? "role not known"} at{" "}
+            {detail.client_name ?? "no client yet"}
+            {detail.start_date ? ` · starts ${detail.start_date}` : ""}
+            {startText(detail.working_days_to_start)
+              ? ` (${startText(detail.working_days_to_start)})`
+              : ""}
+            {left ? ` · review ${left}` : ""} · lane {detail.lane}
+          </p>
+          {detail.closed_reason && <p className="mt-1 text-sm">Closed: {detail.closed_reason}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {detail.state === "needs_review" && (
+            <Button asChild>
+              <Link href={`/cases/${detail.case_id}/review`}>
+                <Gavel /> Review
+              </Link>
+            </Button>
+          )}
+          {(detail.pending_approvals ?? 0) > 0 && (
+            <Button variant="outline" asChild>
+              <Link href={`/approvals?case=${detail.case_id}`}>
+                {detail.pending_approvals} waiting for approval
+              </Link>
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => void downloadRecord(detail.case_id)}>
+            <Download /> Case record
+          </Button>
+          {detail.trace_url && (
+            <Button variant="ghost" asChild>
+              <a href={detail.trace_url} target="_blank" rel="noreferrer noopener">
+                <ExternalLink /> Trace
+              </a>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <CaseBanners detail={detail} />
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Documents</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <DocumentViewer
+              caseId={detail.case_id}
+              documents={documents}
+              selected={current?.document_id ?? null}
+              onSelect={setSelected}
+              highlight={highlight}
+            />
+            {(detail.failed_files ?? []).length > 0 && (
+              <div
+                className="rounded-lg border border-rose-200 p-3 text-sm"
+                data-testid="failed-files"
+              >
+                <p className="font-medium">Files that could not be used</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {(detail.failed_files ?? []).map((f) => (
+                    <li key={f.file_id}>
+                      {f.filename}: {f.reason.replaceAll("_", " ")}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Tabs defaultValue="fields">
+          <TabsList>
+            <TabsTrigger value="fields">Values</TabsTrigger>
+            <TabsTrigger value="checklist">Checklist</TabsTrigger>
+            <TabsTrigger value="reasons">Reasons ({(detail.reasons ?? []).length})</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
+            <TabsTrigger value="run">Versions and cost</TabsTrigger>
+          </TabsList>
+          <TabsContent value="fields">
+            {docFields.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nothing was read from this document yet.
+              </p>
+            ) : (
+              <ul className="divide-y rounded-lg border" data-testid="fields">
+                {docFields.map((field) => (
+                  <li key={field.path}>
+                    <button
+                      type="button"
+                      data-testid={`field-${field.path}`}
+                      onClick={() =>
+                        setHighlight({
+                          documentId: field.documentId,
+                          page: field.page,
+                          bbox: field.bbox,
+                          label: field.label,
+                        })
+                      }
+                      className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted/50"
+                    >
+                      <span>
+                        <span className="block text-xs text-muted-foreground">{field.label}</span>
+                        <span>{field.value}</span>
+                      </span>
+                      <ToneBadge tone={confidenceTone(field)}>{confidenceText(field)}</ToneBadge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TabsContent>
+          <TabsContent value="checklist">
+            <Checklist items={detail.items ?? []} />
+            {(detail.rtw_checks ?? []).map((check) => (
+              <p key={check.checked_at} className="mt-2 text-sm">
+                Right-to-work check: {check.result.replaceAll("_", " ")} by{" "}
+                {check.method.replaceAll("_", " ")} on{" "}
+                {new Date(check.checked_at).toLocaleDateString()} (ref. {check.reference})
+              </p>
+            ))}
+          </TabsContent>
+          <TabsContent value="reasons">
+            <ReasonList reasons={detail.reasons ?? []} onDocument={openDocument} />
+          </TabsContent>
+          <TabsContent value="history">
+            <ol className="flex flex-col gap-2 border-l pl-4" data-testid="timeline">
+              {(detail.timeline ?? []).map((event) => (
+                <li key={event.seq} className="text-sm">
+                  <p className="text-xs text-muted-foreground">
+                    {new Date(event.at).toLocaleString()} · {event.actor}
+                    {event.state ? ` · ${STATE_LABEL[event.state]}` : ""}
+                  </p>
+                  <p>{event.summary}</p>
+                </li>
+              ))}
+            </ol>
+          </TabsContent>
+          <TabsContent value="run" className="flex flex-col gap-4">
+            <Versions detail={detail} />
+            <Runs detail={detail} />
+            {role === "admin" && detail.state === "closed" && <Reopen caseId={detail.case_id} />}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </section>
+  );
+}

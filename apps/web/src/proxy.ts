@@ -3,7 +3,7 @@
 // the user's role. Pages check again through the session DAL, and the API checks every call.
 import { NextResponse, type NextRequest } from "next/server";
 
-import { PUBLIC_PATHS, rolesFor } from "@/lib/access";
+import { isPublic, rolesFor } from "@/lib/access";
 
 const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:4000";
 
@@ -15,7 +15,7 @@ function toLogin(request: NextRequest): NextResponse {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  if (PUBLIC_PATHS.some((path) => pathname === path)) return NextResponse.next();
+  if (isPublic(pathname)) return NextResponse.next();
   if (!request.cookies.has("lanyard_session")) return toLogin(request);
 
   if (pathname.startsWith("/admin")) {

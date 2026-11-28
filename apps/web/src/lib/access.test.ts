@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canOpen, navFor, rolesFor, safeNext } from "./access";
+import { canOpen, isPublic, navFor, rolesFor, safeNext } from "./access";
 
 describe("role-aware navigation (R08-2)", () => {
   it("gives each role its screens", () => {
@@ -51,5 +51,14 @@ describe("role-aware navigation (R08-2)", () => {
     expect(safeNext("//evil.example")).toBe("/inbox");
     expect(safeNext("/login")).toBe("/inbox");
     expect(safeNext(undefined)).toBe("/inbox");
+  });
+
+  it("opens only the login page and sign-off links without a session", () => {
+    expect(isPublic("/login")).toBe(true);
+    expect(isPublic("/signoff/abc.def")).toBe(true);
+    expect(isPublic("/signoff")).toBe(false);
+    expect(isPublic("/signoffs/x")).toBe(false);
+    expect(isPublic("/inbox")).toBe(false);
+    expect(isPublic("/admin/users")).toBe(false);
   });
 });

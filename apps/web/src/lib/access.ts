@@ -27,6 +27,17 @@ export const NAV: readonly NavItem[] = [
 
 export const PUBLIC_PATHS = ["/login"] as const;
 
+/** Public path prefixes: a client's HR opens a sign-off link without an account (SPEC-18); the
+ * link's signed, single-use token is the credential, and the API checks it on every call. */
+export const PUBLIC_PREFIXES = ["/signoff/"] as const;
+
+export function isPublic(pathname: string): boolean {
+  return (
+    PUBLIC_PATHS.some((path) => pathname === path) ||
+    PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+  );
+}
+
 /** The roles allowed on a path; the longest matching prefix wins. Unknown app paths: staff. */
 export function rolesFor(pathname: string): readonly UserRole[] {
   const match = NAV.filter(
