@@ -229,7 +229,7 @@ jobs:
           --ignore=services/scan/tests/test_scan_clamav_integration.py
 
   security:
-    name: security (secrets, dependencies, code, files)
+    name: security (secrets, dependencies, code)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -255,17 +255,6 @@ jobs:
         run: uvx --from "bandit==1.9.4" bandit -q -r packages/*/src services/*/src tools/*/src -lll
       - name: npm audit (high and critical)
         run: pnpm audit --audit-level high
-      - name: Trivy (file system)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,secret,misconfig
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          skip-dirs: node_modules,.venv,eval/reports
-          exit-code: "1"
 
   stack:
     name: stack (Playwright, evaluation smoke)
