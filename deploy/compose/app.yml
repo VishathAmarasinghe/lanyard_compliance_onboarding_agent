@@ -3,7 +3,7 @@
 # (docs/specs/RULES.md rule 11): the API (SPEC-05), outbox relay (SPEC-04), scan worker (SPEC-07),
 # web app (SPEC-08), workflow lanes (SPEC-09), ingestion worker (SPEC-12), action runner (SPEC-15),
 # the decisions consumer and the scheduler (SPEC-16, SPEC-18), the fake Orbit ticketing server and
-# the read-only Lanyard MCP server (SPEC-19).
+# the read-only Lanyard MCP server (SPEC-19), and the prompt watchdog (SPEC-22).
 # Networks and volumes come from infra.yml, which `make up` loads first.
 
 services:
@@ -36,6 +36,9 @@ services:
       RABBITMQ_PORT: "5672"
       RABBITMQ_VHOST: ${RABBITMQ_VHOST}
       RABBITMQ_RELAY_PASSWORD: ${RABBITMQ_RELAY_PASSWORD}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
     depends_on:
@@ -118,6 +121,11 @@ services:
       RABBITMQ_VHOST: ${RABBITMQ_VHOST}
       RABBITMQ_API_PASSWORD: ${RABBITMQ_API_PASSWORD}
       API_RPC_TIMEOUT_MS: ${API_RPC_TIMEOUT_MS:-10000}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
+      # The case page's trace link (R21-2): Grafana's Tempo view, with {trace_id} for the trace.
+      TRACE_URL_TEMPLATE: ${TRACE_URL_TEMPLATE:-}
       # Client sign-off links (SPEC-18): the API verifies the link the workflow signed.
       SIGNOFF_LINK_SECRET: secret://signoff-link
       LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
@@ -170,6 +178,9 @@ services:
       SCAN_MAX_ARCHIVE_MEMBERS: ${SCAN_MAX_ARCHIVE_MEMBERS:-50}
       SCAN_MAX_EXPANSION_RATIO: ${SCAN_MAX_EXPANSION_RATIO:-100}
       SCAN_MAX_UNCOMPRESSED_BYTES: ${SCAN_MAX_UNCOMPRESSED_BYTES:-104857600}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       scan: {}
     depends_on:
@@ -249,10 +260,25 @@ services:
       LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
       SIGNOFF_BASE_URL: ${SIGNOFF_BASE_URL:-http://localhost:3000}
       SECRETS_DIR: /run/secrets
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
+      # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
+      # prompts go to Langfuse's API over the ops network.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      # Prompts (SPEC-22): `langfuse` fetches the production label (60-second cache, bundled
+      # copy if Langfuse is unreachable); `local` reads the git sources baked into the image.
+      PROMPTS_SOURCE: ${PROMPTS_SOURCE:-local}
+      PROMPTS_LABEL: ${PROMPTS_LABEL:-production}
+      PROMPTS_CACHE_TTL_SECONDS: ${PROMPTS_CACHE_TTL_SECONDS:-60}
     networks:
       core: {}
       # Model providers (the agent, the reader, embeddings) through the egress network.
       egress: {}
+      # Langfuse's API (scores, prompts) on the ops stack.
+      ops: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -324,6 +350,9 @@ services:
       S3_BUCKET_CLEAN: ${S3_BUCKET_CLEAN}
       S3_RETENTION_ACCESS_KEY: ${S3_RETENTION_ACCESS_KEY}
       S3_RETENTION_SECRET_KEY: ${S3_RETENTION_SECRET_KEY}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
     depends_on:
@@ -383,9 +412,23 @@ services:
       # The admin test search over rpc.knowledge (SPEC-20 R20-4) runs the agent's own search.
       MODEL_SERVER_URL: http://model-server:8080
       SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
+      # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
+      # prompts go to Langfuse's API over the ops network.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      # Prompts (SPEC-22): `langfuse` fetches the production label (60-second cache, bundled
+      # copy if Langfuse is unreachable); `local` reads the git sources baked into the image.
+      PROMPTS_SOURCE: ${PROMPTS_SOURCE:-local}
+      PROMPTS_LABEL: ${PROMPTS_LABEL:-production}
+      PROMPTS_CACHE_TTL_SECONDS: ${PROMPTS_CACHE_TTL_SECONDS:-60}
     networks:
       core: {}
       egress: {}
+      ops: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -475,6 +518,9 @@ services:
       # (register Orbit's connection with credential secret://orbit-mcp).
       ACTIONS_MCP_TIMEOUT_S: ${ACTIONS_MCP_TIMEOUT_S:-10}
       LANYARD_SECRET_ORBIT_MCP: ${FAKE_ORBIT_TOKEN}
+      # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
       egress: {}
@@ -549,6 +595,57 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+
+  # The prompt watchdog (SPEC-22 R22-3): every minute it compares Langfuse's live `production`
+  # labels with prompt_releases and moves a label changed by hand back to the approved version
+  # (and raises the SPEC-21 alert). Its database role reads prompt_releases and writes audit rows
+  # only. The py-common image with its own entry point; on `core` for Postgres and `ops` for
+  # Langfuse.
+  prompt-watchdog:
+    build:
+      context: ../..
+      dockerfile: packages/py-common/Dockerfile
+    image: lanyard/prompt-watchdog:local
+    entrypoint: ["lanyard-prompt-watchdog"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      LANYARD_SERVICE_NAME: prompt-watchdog
+      LANYARD_ENVIRONMENT: ${LANYARD_ENVIRONMENT:-local}
+      LANYARD_LOG_LEVEL: ${LANYARD_LOG_LEVEL:-INFO}
+      LANYARD_TENANTS: ${LANYARD_TENANTS:-talentbridge}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PROMPT_WATCHDOG_USER: ${POSTGRES_PROMPT_WATCHDOG_USER:-lanyard_prompt_watchdog}
+      POSTGRES_PROMPT_WATCHDOG_PASSWORD: ${POSTGRES_PROMPT_WATCHDOG_PASSWORD}
+      PROMPT_WATCHDOG_INTERVAL_SECONDS: ${PROMPT_WATCHDOG_INTERVAL_SECONDS:-60}
+      PROMPT_WATCHDOG_FIX: ${PROMPT_WATCHDOG_FIX:-true}
+      PROMPTS_LABEL: ${PROMPTS_LABEL:-production}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+    networks:
+      core: {}
+      ops: {}
+    # Standard library only: importing the watchdog every 15 s would cost seconds of CPU.
+    healthcheck:
+      test: ["CMD", "python", "-m", "py_common.heartbeat", "prompt-watchdog"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    depends_on:
+      postgres:
         condition: service_healthy
 
   # The web app (SPEC-08): login, the role-aware shell and the live inbox. On `edge` only: it
