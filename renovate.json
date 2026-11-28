@@ -1,0 +1,44 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates with a waiting period (SPEC-24; architecture section 20, supply chain). Actions stay pinned to commit digests; nothing newer than 14 days is proposed.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "timezone": "Asia/Colombo",
+  "schedule": ["before 9am on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "dependencyDashboard": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 9am on monday"]
+  },
+  "pre-commit": {
+    "enabled": true
+  },
+  "docker-compose": {
+    "managerFilePatterns": ["/^deploy/compose/[^/]+\\.ya?ml$/"]
+  },
+  "packageRules": [
+    {
+      "description": "One pull request for the GitHub Actions, digests pinned.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Major versions wait for approval on the dependency dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "TypeScript stays on 6.x until typescript-eslint supports 7 (CLAUDE.md).",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "Node stays on 22, as package.json's engines require.",
+      "matchDepNames": ["node"],
+      "allowedVersions": "<23"
+    }
+  ]
+}
