@@ -6,7 +6,7 @@
 #
 # It posts Kasun's synthetic act-1 PDF (data/samples/act1, "SPECIMEN – SYNTHETIC") to the signed
 # email webhook at https://api.<domain> (EMAIL_MODE=test), then waits until the case it opened
-# reaches one of the routes (ready, waiting_on_candidate, needs_review, client_signoff). That
+# gets a new decision with a route (ready, waiting_on_candidate, needs_review, client_signoff). That
 # passes through Caddy, the API, the scan worker and ClamAV, the workflow, the agent with its model
 # provider and retrieval, and the policy gate. The sender is tagged so smoke cases are easy to find.
 set -euo pipefail
@@ -38,18 +38,30 @@ psql_admin() {
   compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAq -v ON_ERROR_STOP=1' <<<"$1"
 }
 
+# A route counts only from a decision made after this email arrived: the sample's placement may
+# already have a case from an earlier smoke test, and that case's old state proves nothing.
 waited=0
 while :; do
-  row=$(psql_admin "SELECT c.id || ' ' || c.state FROM uploads u JOIN cases c ON c.id = u.case_id
-                     WHERE u.inbound_email_id = '$email_id' ORDER BY c.created_at DESC LIMIT 1;" | tr -d '\r')
-  state=${row##* }
-  case "$state" in
-    ready|waiting_on_candidate|needs_review|client_signoff)
-      log "case ${row% *} reached a route: $state (${waited}s)"
-      exit 0 ;;
-  esac
+  row=$(psql_admin "SELECT d.case_id || ' ' || d.final_route || ' ' ||
+                            (d.reasons::text LIKE '%DEGRADED_RUN%')::text
+                       FROM inbound_emails e
+                       JOIN uploads u ON u.inbound_email_id = e.id
+                       JOIN decisions d ON d.case_id = u.case_id AND d.created_at > e.created_at
+                      WHERE e.id = '$email_id'
+                      ORDER BY d.created_at DESC LIMIT 1;" | tr -d '\r')
+  if [ -n "$row" ]; then
+    read -r case_id route degraded <<<"$row"
+    log "case $case_id: new decision, route $route (${waited}s)"
+    if [ "$degraded" = true ]; then
+      # Not a deploy failure (a provider outage also degrades runs), but worth a look.
+      log "WARNING: the run was degraded (reranker or model fallback); check the workers' logs"
+    fi
+    exit 0
+  fi
   if [ "$waited" -ge "$TIMEOUT" ]; then
-    log "no route after ${TIMEOUT}s (case: ${row:-none yet})"
+    log "no new decision after ${TIMEOUT}s"
+    psql_admin "SELECT c.id || ' ' || c.state FROM uploads u JOIN cases c ON c.id = u.case_id
+                 WHERE u.inbound_email_id = '$email_id' LIMIT 1;" | sed 's/^/  case now: /'
     exit 1
   fi
   sleep 10; waited=$((waited + 10))
