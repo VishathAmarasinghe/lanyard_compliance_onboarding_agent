@@ -374,3 +374,43 @@ async def test_kasuns_lumio_case_is_one_trace_with_every_span_type(env: Env) -> 
     )
     assert run[0].trace_id == case_trace
     assert run[0].observation_id == f"{agent.context.span_id:016x}"
+
+
+async def test_an_admin_switch_reaches_the_agent_on_the_next_pass(env: Env) -> None:
+    """SPEC-20's per-client tool switch: off in `tool_enablement` means the agent is built
+    without the tool, always-on tools included (SPEC-23 found it was never read)."""
+    from sqlalchemy import text
+
+    configure_clients(env.admin)
+    with env.admin.begin() as conn:
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": TENANT})
+        conn.execute(
+            text(
+                "INSERT INTO tools (name, version, description, risk, approval, timeout_s) "
+                "VALUES ('search_policy', '1.0.0', 'x', 'read', 'automatic', 30) "
+                "ON CONFLICT (name) DO NOTHING"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tool_enablement (tenant_id, client_id, tool_name, enabled) "
+                "VALUES (:t, 'lumio', 'search_policy', false)"
+            ),
+            {"t": TENANT},
+        )
+    case_id = await settle(env, add_upload(env.admin, [TestFile("kasun.pdf")]))
+    script = [tool_call("list_attachments", {}, call_id=f"c{i}") for i in range(3)]
+    checker, _ = agent_checker(env.db, script, max_model_calls=2)
+    seen: dict[str, Any] = {}
+    real_run = checker._harness.run
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return await real_run(*args, **kwargs)
+
+    checker._harness.run = spy  # type: ignore[method-assign]
+    graph = build_case_graph(CaseNodes(env.db, checker=checker), InMemorySaver())
+    await CaseRunner(env.db, graph).run(TENANT, case_id)
+    assert seen["tool_overrides"] == {"search_policy": False}
+    specs = checker._harness.registry.enabled("lumio", (), seen["tool_overrides"])
+    assert "search_policy" not in {s.name for s in specs}

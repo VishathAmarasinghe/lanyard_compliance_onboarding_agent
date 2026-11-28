@@ -22,7 +22,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from lanyard_agent_tools import CaseFacts, ToolServices
 from lanyard_contracts.case import Reason, Route
@@ -163,6 +163,19 @@ def system_proposal(run: AgentRun) -> ProposedRoute:
     )
 
 
+async def tool_switches(conn: Any, client_id: str) -> dict[str, bool]:
+    """The admin's per-client tool switches (`tool_enablement`, SPEC-20 tools page), read at the
+    start of every pass: switching a tool off (always-on ones included) takes effect on the
+    next pass. Row security keeps it to this tenant."""
+    rows = (
+        await conn.execute(
+            text("SELECT tool_name, enabled FROM tool_enablement WHERE client_id = :client"),
+            {"client": client_id},
+        )
+    ).all()
+    return {str(name): bool(enabled) for name, enabled in rows}
+
+
 class AgentChecker:
     """Runs the agent harness for one pass and persists what it produced."""
 
@@ -196,6 +209,7 @@ class AgentChecker:
                 await write_summary(conn, case, summary)
                 return summary
             facts = await load_case_facts(conn, case_id, covered)
+            overrides = await tool_switches(conn, case.client_id)
             if not (facts.documents or facts.refused_files or facts.links or facts.email_body):
                 # Nothing to read (a roster row's first pass, an empty email): no model call.
                 # The gate asks the candidate from the client's template (SPEC-19 R19-2).
@@ -203,7 +217,9 @@ class AgentChecker:
                 await write_summary(conn, case, summary)
                 return summary
 
-        run = await self._harness.run(facts, self._services(facts), clock=self._clock)
+        run = await self._harness.run(
+            facts, self._services(facts), clock=self._clock, tool_overrides=overrides or None
+        )
 
         if run.outcome is RunOutcome.MODEL_UNAVAILABLE:
             await self._park(tenant_id, facts, run, pass_number)
