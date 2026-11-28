@@ -168,7 +168,7 @@ async def test_the_reader_prompt_carries_the_text_as_tagged_data_and_records_ver
     body = "".join(b["text"] for b in messages[1].content if isinstance(b, dict))
     assert body.startswith('<document type="untrusted-data" kind="nic">')
     assert '<page number="1">' in body and "199701234567" in body
-    assert result.documents[0].prompts == ("lanyard/read/reader@1", "lanyard/read/nic@1")
+    assert result.documents[0].prompts == ("lanyard/read/reader@0", "lanyard/read/nic@0")
 
 
 # ------------------------------------------------------------------------------ passport

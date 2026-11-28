@@ -19,7 +19,9 @@ from typing import Any, cast
 from langchain.agents.structured_output import ProviderStrategy, StructuredOutputValidationError
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from py_common.llm import ModelLayer, Role
-from py_common.telemetry import tracer
+from py_common.llm.ledger import META_PROMPT_NAME, META_PROMPT_VERSION
+from py_common.prompts import Prompt
+from py_common.telemetry import genai, tracer
 from pydantic import BaseModel
 
 log = logging.getLogger(__name__)
@@ -75,15 +77,24 @@ class StructuredCaller:
         content: Sequence[dict[str, Any]],
         schema: type[S],
         purpose: str,
+        prompt: Prompt | None = None,
     ) -> S:
-        """One answer matching `schema`, after at most one repair attempt."""
+        """One answer matching `schema`, after at most one repair attempt. `prompt` names the
+        prompt on the model's `chat` span (architecture section 23)."""
         agent = self._agent(system, schema)
         messages: list[BaseMessage] = [HumanMessage(content=cast("Any", list(content)))]
+        config: dict[str, Any] = {}
+        if prompt is not None:
+            config["metadata"] = {
+                META_PROMPT_NAME: prompt.name,
+                META_PROMPT_VERSION: prompt.version,
+            }
         with tracer("lanyard.read_document").start_as_current_span(
-            "read_document.model_call", attributes={"lanyard.purpose": purpose}
+            "read_document.model_call",
+            attributes={**genai.LANGFUSE_STEP, "lanyard.purpose": purpose},
         ):
             try:
-                return await self._invoke(agent, messages, schema)
+                return await self._invoke(agent, messages, schema, config)
             except StructuredOutputValidationError as first:
                 log.warning(
                     "reader output failed validation; one repair attempt",
@@ -97,15 +108,17 @@ class StructuredCaller:
                     HumanMessage(content=REPAIR_INSTRUCTION.format(error=_error_text(first))),
                 ]
                 try:
-                    return await self._invoke(agent, repair, schema)
+                    return await self._invoke(agent, repair, schema, config)
                 except StructuredOutputValidationError as second:
                     raise ReaderOutputInvalid(
                         f"{schema.__name__}: invalid after one repair attempt"
                     ) from second
 
     @staticmethod
-    async def _invoke[S: BaseModel](agent: Any, messages: list[BaseMessage], schema: type[S]) -> S:
-        result = await agent.ainvoke({"messages": messages})
+    async def _invoke[S: BaseModel](
+        agent: Any, messages: list[BaseMessage], schema: type[S], config: dict[str, Any]
+    ) -> S:
+        result = await agent.ainvoke({"messages": messages}, config=config or None)
         structured = result.get("structured_response")
         if isinstance(structured, schema):
             return structured

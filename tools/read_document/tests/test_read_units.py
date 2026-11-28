@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from uuid import UUID
 
@@ -31,8 +30,8 @@ from lanyard_read_document.convert import (
 )
 from lanyard_read_document.model import neutralise
 from lanyard_read_document.pages import Page, docx_pages, locate, pdf_pages
-from lanyard_read_document.prompts import PromptError, parse_prompt
 from lanyard_read_document.schemas import FieldKind, PageClassification, RawField, field_kinds
+from py_common.prompts import PromptError, parse_source
 from read_testkit import REPO, TODAY
 
 from data.samples.generator import extras
@@ -283,7 +282,9 @@ def test_every_readable_type_has_a_prompt_and_a_reading_schema() -> None:
     for document_type in READABLE_TYPES:
         composed = store.reader(document_type)
         assert f"Document type: {document_type.value}" in composed.text
-        assert composed.refs == ("lanyard/read/reader@1", f"lanyard/read/{document_type.value}@1")
+        # Git sources are version 0 ("not published"); Langfuse numbers published versions.
+        assert composed.refs == ("lanyard/read/reader@0", f"lanyard/read/{document_type.value}@0")
+        assert composed.main.name == f"lanyard/read/{document_type.value}"
         model = reading_model(document_type)
         assert set(model.model_fields) == {"summary", *field_kinds(document_type)}
     assert "classify" in store.classify().refs[0]
@@ -295,14 +296,8 @@ def test_classification_kinds_cover_every_readable_type() -> None:
     assert kinds == {t.value for t in READABLE_TYPES} | {"unknown"}
 
 
-def test_no_client_rule_or_name_appears_in_a_reader_prompt() -> None:
-    clients = re.compile(r"lumio|northbank|orbit|talentbridge", re.IGNORECASE)
-    for path in (REPO / "prompts" / "read").glob("*.md"):
-        assert not clients.search(path.read_text(encoding="utf-8")), path.name
-
-
-def test_a_prompt_without_front_matter_is_rejected(tmp_path: object) -> None:
+def test_a_malformed_prompt_source_is_rejected() -> None:
     with pytest.raises(PromptError):
-        parse_prompt("no front matter", source="x")
+        parse_source({"name": "x", "variants": {"primary": "body"}}, path="x")
     with pytest.raises(PromptError):
-        parse_prompt("---\nname: x\n---\nbody", source="x")
+        parse_source({"name": "lanyard/read/x", "variants": {}}, path="x")

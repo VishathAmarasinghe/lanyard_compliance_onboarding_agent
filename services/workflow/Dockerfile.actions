@@ -53,12 +53,11 @@ FROM python:3.12.12-slim-bookworm
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lanyard
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /models /models
-# The model config (roles, snapshots, embedding stamp), the local prompt files (until Langfuse,
-# SPEC-22) and the recognised-university list for check_university.
+# The model config (roles, snapshots, embedding stamp), the prompts and the
+# recognised-university list for check_university.
 COPY config/models.yaml /app/config/models.yaml
-COPY prompts/agent /app/prompts/agent
-COPY prompts/draft /app/prompts/draft
-COPY prompts/read /app/prompts/read
+# The prompt sources, and the bundled copy when CI wrote one (SPEC-22).
+COPY prompts /app/prompts
 COPY data/reference/universities.yaml /app/data/reference/universities.yaml
 COPY data/reference/holidays.yaml /app/data/reference/holidays.yaml
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \

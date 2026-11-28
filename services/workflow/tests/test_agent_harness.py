@@ -11,6 +11,13 @@ from lanyard_contracts.case import Route
 from lanyard_workflow.agent.harness import AgentHarness, RunOutcome
 from lanyard_workflow.agent.settings import AgentSettings
 from py_common.llm.fake import ScriptedFakeChatModel, answer, provider_error, refusal, tool_call
+from py_common.prompts import (
+    DEGRADED_REASON,
+    PromptLoader,
+    PromptSettings,
+    from_source,
+    write_bundle,
+)
 
 
 def _harness(layer: Any, **settings: Any) -> AgentHarness:
@@ -51,8 +58,8 @@ async def test_run_accounting_fills_every_version_and_the_cost() -> None:
     assert cost.tokens_in > 0 and float(cost.cost_usd) > 0
     versions = run.versions
     assert versions.model_snapshots == {"agent": "gpt-6.1-sol"}
-    assert versions.prompt_versions["lanyard/agent/system"] == 1
-    assert versions.prompt_versions["lanyard/read/nic"] == 1
+    assert versions.prompt_versions["lanyard/agent/system"] == 0
+    assert versions.prompt_versions["lanyard/read/nic"] == 0
     assert versions.index_versions == {
         "policies__lumio": "policies__lumio__v2",
         "policies__shared": "policies__shared__v2",
@@ -152,7 +159,8 @@ async def test_a_fallback_answer_marks_the_run_degraded() -> None:
     run = await _run(primary, fallback=fallback)
     assert run.outcome is RunOutcome.PROPOSED
     assert run.degraded
-    assert "lanyard/agent/system-fallback" in run.versions.prompt_versions
+    assert "agent: a fallback model was used" in run.degraded_reasons
+    assert "lanyard/agent/system#fallback" in run.versions.prompt_versions
     # The fallback (Anthropic) request carried the fallback variant of the prompt.
     assert "Your final step must be" in str(fallback.calls[0].messages[0].content)
 
@@ -283,3 +291,42 @@ async def test_the_wall_clock_budget_spans_the_repair_turn() -> None:
     fake = ScriptedFakeChatModel(script=kasun_script())
     run = await _run(fake, max_seconds=0.000001)
     assert run.outcome is RunOutcome.BUDGET and run.budget_hit == "wall_clock"
+
+
+class _UnreachableLangfuse:
+    """Langfuse stopped: every prompt fetch fails (SPEC-22)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get_prompt(self, name: str, **kwargs: Any) -> Any:
+        self.calls += 1
+        raise ConnectionError("langfuse unreachable")
+
+
+async def test_with_langfuse_stopped_the_bundled_prompt_is_used_and_the_run_is_degraded(
+    tmp_path: Any,
+) -> None:
+    """SPEC-22 acceptance: Langfuse stopped and an empty cache -> the bundle, run degraded."""
+    sources = PromptLoader.local().sources()
+    bundled = {n: from_source(s, version=4) for n, s in sources.items()}
+    write_bundle(tmp_path / "bundle.json", bundled, built_from="langfuse:production")
+    settings = PromptSettings(source="langfuse").model_copy(
+        update={"bundle_path": tmp_path / "bundle.json"}
+    )
+    client = _UnreachableLangfuse()
+    loader = PromptLoader(settings, client=client)
+    fake = ScriptedFakeChatModel(script=kasun_script())
+    harness = AgentHarness(
+        layer_with(fake, None), settings=AgentSettings(max_model_calls=20), prompts=loader
+    )
+    facts = kit.kasun_facts()
+    run = await harness.run(facts, kit.services(facts), clock=lambda: kit.NOW)
+    assert run.outcome is RunOutcome.PROPOSED
+    assert client.calls >= 1
+    assert run.degraded
+    assert DEGRADED_REASON in run.degraded_reasons
+    # The primary model answered every call: the bundle must not read as a model fallback.
+    assert not any("fallback model" in r for r in run.degraded_reasons), run.degraded_reasons
+    assert run.versions.prompt_versions["lanyard/agent/system"] == 4
+    assert "End by calling propose_route exactly once" in str(fake.calls[0].messages[0].content)

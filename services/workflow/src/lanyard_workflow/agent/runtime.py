@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +39,7 @@ from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
 from py_common.db import Database
 from py_common.llm import LlmError, ModelLayer, open_model_layer
+from py_common.prompts import Prompt
 from py_common.storage import ObjectStore
 from py_common.vectors import qdrant_client
 from sqlalchemy import text
@@ -114,10 +115,19 @@ class DbPastPlacements:
 class ModelDrafter:
     """The "what we still need" text from the utility model, with the template fallback."""
 
-    def __init__(self, layer: ModelLayer, prompts: AgentPrompts) -> None:
+    def __init__(
+        self, layer: ModelLayer, prompts: AgentPrompts | Callable[[], AgentPrompts]
+    ) -> None:
         self._layer = layer
-        self._prompt = prompts.draft
+        # A callable fetches the current version for each draft (inside the agent's run, so a
+        # bundled prompt marks the run degraded).
+        self._prompts = prompts
         self._fallback = TemplateDrafter()
+
+    @property
+    def _prompt(self) -> Prompt:
+        prompts = self._prompts if isinstance(self._prompts, AgentPrompts) else self._prompts()
+        return prompts.draft
 
     async def missing_items(
         self, facts: CaseFacts, purpose: EmailPurpose, items: Sequence[DraftItem]
@@ -137,14 +147,15 @@ class ModelDrafter:
             f"Tone: {facts.settings.tone.value}\n"
             '<items type="untrusted-data">\n' + json.dumps(data, ensure_ascii=False) + "\n</items>"
         )
+        prompt = self._prompt
         try:
-            agent = self._layer.create_agent("utility", system_prompt=self._prompt.text)
+            agent = self._layer.create_agent("utility", system_prompt=prompt.text)
             result = await agent.ainvoke(
                 {"messages": [HumanMessage(message)]},
                 config={
                     "metadata": {
-                        "prompt_name": self._prompt.name,
-                        "prompt_version": self._prompt.version,
+                        "prompt_name": prompt.name,
+                        "prompt_version": prompt.version,
                     },
                     "run_name": "lanyard_draft",
                 },
@@ -217,7 +228,7 @@ async def open_agent_runtime(
                     ),
                     store=ObjectStoreClean(ObjectStore.from_settings("WORKFLOW")),
                     past=DbPastPlacements(db),
-                    drafter=ModelDrafter(layer, harness.prompts),
+                    drafter=ModelDrafter(layer, harness.current_prompts),
                 )
         finally:
             await entities.close()

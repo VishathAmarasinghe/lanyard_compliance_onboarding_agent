@@ -27,20 +27,21 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
 from typing import Any
 
-import yaml
 from langchain_core.messages import AIMessage, HumanMessage
 from py_common.llm import ModelLayer, ModelRefused, Role, current_run, model_run
+from py_common.prompts import Prompt, PromptError, PromptLoader
 from py_common.telemetry import tracer
 
 from lanyard_ingestion.split import Chunk, estimate_tokens
 
 log = logging.getLogger(__name__)
 
-PROMPT = "chunk_context"
+__all__ = ["ChunkHeaderWriter", "DocumentTooLong", "Prompt", "PromptError", "load_prompt"]
+
+PROMPT = "lanyard/rag/chunk-context"
 MAX_HEADER_CHARS = 600
 _TAG = re.compile(r"<(/?\s*(?:document|chunk)\b)", re.IGNORECASE)
 _SPACE = re.compile(r"\s+")
@@ -48,46 +49,16 @@ _QUOTES = "\"'\u201c\u201d\u2018\u2019"
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"'\u201d\u2019]?\s+")
 
 
-class PromptError(RuntimeError):
-    """The prompt file is missing or malformed."""
-
-
 class DocumentTooLong(ValueError):  # noqa: N818 - reads as a property of the document
     """The document is over the size the header step sends whole."""
 
 
-@dataclass(frozen=True)
-class Prompt:
-    name: str
-    version: int
-    text: str
-
-    @property
-    def ref(self) -> str:
-        return f"{self.name}@{self.version}"
-
-
-def parse_prompt(raw: str, *, source: str) -> Prompt:
-    if not raw.startswith("---\n"):
-        raise PromptError(f"{source}: no front matter")
-    head, sep, body = raw[4:].partition("\n---\n")
-    if not sep:
-        raise PromptError(f"{source}: front matter is not closed")
-    meta = yaml.safe_load(head) or {}
-    name, version = meta.get("name"), meta.get("version")
-    if not isinstance(name, str) or not isinstance(version, int):
-        raise PromptError(f"{source}: front matter needs a string name and an integer version")
-    return Prompt(name=name, version=version, text=body.strip() + "\n")
-
-
-@cache
-def load_prompt(prompts_dir: Path, name: str = PROMPT) -> Prompt:
-    path = prompts_dir / "rag" / f"{name}.md"
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        raise PromptError(f"prompt file not found: {path}") from None
-    return parse_prompt(raw, source=str(path))
+def load_prompt(prompts_dir: Path | PromptLoader, name: str = PROMPT) -> Prompt:
+    """The chunk-context prompt, from the loader the environment asks for (`PROMPTS_SOURCE`)."""
+    loader = (
+        prompts_dir if isinstance(prompts_dir, PromptLoader) else PromptLoader.for_dir(prompts_dir)
+    )
+    return loader.get(name)
 
 
 def neutralise(text: str) -> str:
@@ -136,19 +107,25 @@ class ChunkHeaderWriter:
         self,
         layer: ModelLayer,
         *,
-        prompts_dir: Path,
+        prompts_dir: Path | PromptLoader,
         concurrency: int = 4,
         max_document_tokens: int = 60_000,
     ) -> None:
         self._layer = layer
-        self._prompt = load_prompt(prompts_dir)
+        self._loader = (
+            prompts_dir
+            if isinstance(prompts_dir, PromptLoader)
+            else PromptLoader.for_dir(prompts_dir)
+        )
+        self._loader.get(PROMPT)  # fail at start-up, not on the first document
         self._concurrency = concurrency
         self._max_document_tokens = max_document_tokens
         self._agents: dict[str, Any] = {}
 
     @property
     def prompt(self) -> Prompt:
-        return self._prompt
+        """The current chunk-context prompt (fetched by label through the loader's cache)."""
+        return self._loader.get(PROMPT)
 
     def _agent(self, system: str) -> Any:
         # One agent per document: the system prompt (and so the cached prefix) is the document.
@@ -170,10 +147,6 @@ class ChunkHeaderWriter:
             )
         if not chunks:
             return [], HeaderUsage(0, 0, 0, 0, 0, False)
-        agent = self._agent(system_message(self._prompt, title=title, document=document))
-        config = {
-            "metadata": {"prompt_name": self._prompt.name, "prompt_version": self._prompt.version}
-        }
         semaphore = asyncio.Semaphore(self._concurrency)
 
         async def one(chunk: Chunk) -> str:
@@ -198,6 +171,10 @@ class ChunkHeaderWriter:
             ),
             model_run() as run,
         ):
+            # Fetched inside the run, so a bundled (fallback) prompt marks it degraded.
+            prompt = self._loader.get(PROMPT)
+            agent = self._agent(system_message(prompt, title=title, document=document))
+            config = {"metadata": {"prompt_name": prompt.name, "prompt_version": prompt.version}}
             first = await one(chunks[0])  # writes the cache before the others read it
             rest = await asyncio.gather(*(one(chunk) for chunk in chunks[1:]))
         if outer is not None:  # the caller's run still sees every call and any degradation
@@ -223,7 +200,7 @@ class ChunkHeaderWriter:
                 "cache_write_tokens": usage.cache_write_tokens,
                 "tokens_out": usage.output_tokens,
                 "degraded": usage.degraded,
-                "prompt": self._prompt.ref,
+                "prompt": prompt.ref,
             },
         )
         return [first, *rest], usage

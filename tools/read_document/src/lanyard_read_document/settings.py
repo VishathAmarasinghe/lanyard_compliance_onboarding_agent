@@ -23,7 +23,7 @@ class ReaderSettings(BaseSettings):
     prompts_dir: Path = Field(
         default_factory=default_prompts_dir,
         validation_alias=AliasChoices("PROMPTS_DIR"),
-        description="Folder holding the local prompt files (moved to Langfuse in SPEC-22).",
+        description="The prompt sources and the bundled copy (PROMPTS_SOURCE picks the source).",
     )
     concurrency: int = Field(
         default=4,

@@ -13,7 +13,9 @@ Around the model, the harness:
   is asked once more; then it ends as INVALID_OUTPUT (R14-7). Tool choice stays `auto`, so the
   same run works on the OpenAI primary and on the Anthropic fallback;
 - adds the security and several-identities reasons itself when the model did not (R14-4);
-- records cost, calls and every version used, so a decision can be replayed (R14-5).
+- records cost, calls and every version used, so a decision can be replayed (R14-5);
+- runs inside one `invoke_agent` span (budget used, proposed route, degraded flag; SPEC-21
+  R21-1) with Langfuse's callback handler, so every step joins the case's trace (R21-2).
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from lanyard_contracts.proposal import ProposedRoute
 from lanyard_read_document import NoteCode
 from lanyard_tool_registry import ToolContext, ToolRegistry
 from lanyard_workflow.agent.middleware import build_middleware, with_prompt_variant
-from lanyard_workflow.agent.prompts import AgentPrompts, load_agent_prompts
+from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
 from py_common.llm import (
     LlmError,
@@ -58,7 +60,10 @@ from py_common.llm import (
     model_run,
 )
 from py_common.llm.ledger import META_PROMPT_NAME, META_PROMPT_VERSION
-from py_common.telemetry import tracer
+from py_common.prompts import PromptLoader
+from py_common.telemetry import agent_span, current_trace_ids, set_attributes
+from py_common.telemetry import metrics as m
+from py_common.telemetry.langfuse import langfuse_callback, trace_metadata
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +93,10 @@ class AgentRun:
     error: str | None = None
     repairs: int = 0
     degraded_reasons: list[str] = field(default_factory=list)
+    trace_id: str | None = None
+    """The OpenTelemetry trace the run belongs to; the case page links to it (R21-2)."""
+    span_id: str | None = None
+    """The `invoke_agent` span: Langfuse scores attach to this observation (R21-4)."""
 
     @property
     def degraded(self) -> bool:
@@ -202,13 +211,25 @@ class AgentHarness:
         *,
         registry: ToolRegistry = REGISTRY,
         settings: AgentSettings | None = None,
-        prompts: AgentPrompts | None = None,
+        prompts: AgentPrompts | PromptLoader | None = None,
     ) -> None:
         self.layer = layer
         self.registry = registry
         self.settings = settings or AgentSettings()
-        self.prompts = prompts or load_agent_prompts(self.settings.prompts_dir)
-        self._tracer = tracer("lanyard.agent")
+        self._prompts: AgentPrompts | PromptLoader = prompts or PromptLoader.for_dir(
+            self.settings.prompts_dir
+        )
+        self.current_prompts()  # a missing or broken prompt fails at start-up
+
+    def current_prompts(self) -> AgentPrompts:
+        """The prompts for the next run: fixed ones (tests), or the current version by label."""
+        if isinstance(self._prompts, AgentPrompts):
+            return self._prompts
+        return AgentPrompts.load(self._prompts)
+
+    @property
+    def prompts(self) -> AgentPrompts:
+        return self.current_prompts()
 
     # ----------------------------------------------------------------------------- build
 
@@ -219,10 +240,12 @@ class AgentHarness:
         model_call_limit: int | None = None,
         tool_overrides: dict[str, bool] | None = None,
         started: float | None = None,
+        prompts: AgentPrompts | None = None,
     ) -> Any:
         specs = self.registry.enabled(facts.client_id, facts.settings.enabled_tools, tool_overrides)
         return self._build(
             specs,
+            prompts=prompts or self.current_prompts(),
             tenant_id=facts.tenant_id,
             client_id=facts.client_id,
             case_id=facts.case_id,
@@ -234,6 +257,7 @@ class AgentHarness:
         """The agent with every registered tool, for `exports/agent-graph.*` (no case)."""
         return self._build(
             list(self.registry),
+            prompts=self.current_prompts(),
             tenant_id="export",
             client_id="export",
             case_id="EX-0000-0000",
@@ -244,6 +268,7 @@ class AgentHarness:
         self,
         specs: list[Any],
         *,
+        prompts: AgentPrompts,
         tenant_id: str,
         client_id: str,
         case_id: str,
@@ -263,13 +288,11 @@ class AgentHarness:
             all_tools=[s.name for s in specs],
             started=started,
         )
-        layer_stack = with_prompt_variant(
-            self.layer.middleware("agent"), self.prompts.fallback.text
-        )
+        layer_stack = with_prompt_variant(self.layer.middleware("agent"), prompts.fallback.text)
         return create_agent(
             model=self.layer.chat_model("agent"),
             tools=tools,
-            system_prompt=self.prompts.primary.text,
+            system_prompt=prompts.primary.text,
             middleware=[*ours, *layer_stack],
             context_schema=ToolContext,
             name="lanyard_agent",
@@ -307,18 +330,36 @@ class AgentHarness:
         config: dict[str, Any] = {
             "recursion_limit": self.settings.max_model_calls * 3 + 25,
             "metadata": {
-                META_PROMPT_NAME: self.prompts.primary.name,
-                META_PROMPT_VERSION: self.prompts.primary.version,
                 "lanyard_case_id": facts.case_id,
+                **trace_metadata(case_id=facts.case_id, client_id=facts.client_id),
             },
             "run_name": "lanyard_agent",
         }
+        handler = langfuse_callback()
+        if handler is not None:
+            config["callbacks"] = [handler]
         with (
-            self._tracer.start_as_current_span(
-                "agent.run", attributes={"lanyard.case_id": facts.case_id}
-            ),
+            agent_span(
+                case_id=facts.case_id,
+                client_id=facts.client_id,
+                tenant_id=facts.tenant_id,
+                attributes={
+                    "lanyard.agent.run_id": str(run_id),
+                    "lanyard.agent.goal": "check the case and propose a route",
+                    "lanyard.case.version": facts.case_version,
+                    "lanyard.agent.budget.model_calls": self.settings.max_model_calls,
+                    "lanyard.agent.budget.tool_calls": self.settings.max_tool_calls,
+                    "lanyard.agent.budget.cost_usd": float(self.settings.max_cost_usd),
+                },
+            ) as span,
             model_run() as ledger,
         ):
+            trace_id, span_id = current_trace_ids()
+            ledger.client_id = facts.client_id
+            # Fetched inside the run, so a bundled (fallback) prompt marks it degraded.
+            prompts = self.current_prompts()
+            config["metadata"][META_PROMPT_NAME] = prompts.primary.name
+            config["metadata"][META_PROMPT_VERSION] = prompts.primary.version
             try:
                 while True:
                     remaining = self.settings.max_model_calls - len(ledger.calls)
@@ -330,6 +371,7 @@ class AgentHarness:
                         model_call_limit=remaining,
                         tool_overrides=tool_overrides,
                         started=started,
+                        prompts=prompts,
                     )
                     result = await agent.ainvoke({"messages": messages}, config=config, context=ctx)
                     messages = list(result.get("messages", messages))
@@ -360,6 +402,7 @@ class AgentHarness:
                 else:
                     outcome = RunOutcome.INVALID_OUTPUT
                     error = error or "the run ended without an accepted propose_route call"
+            _record_run_span(span, outcome, proposal, recorder, ledger, repairs)
         duration_ms = int((time.monotonic() - started) * 1000)
         degraded = list(recorder.degraded_reasons)
         for reason in ledger.degraded_reasons:
@@ -377,11 +420,14 @@ class AgentHarness:
             started_at=started_at,
             ended_at=datetime.now(UTC),
             duration_ms=duration_ms,
-            versions=self.versions(facts, recorder, ledger),
+            versions=self.versions(facts, recorder, ledger, prompts),
             error=error,
             repairs=repairs,
             degraded_reasons=degraded,
+            trace_id=trace_id,
+            span_id=span_id,
         )
+        _count_run(run, facts.client_id)
         log.info(
             "agent run finished",
             extra={
@@ -406,13 +452,20 @@ class AgentHarness:
             "Fix them and call propose_route now. Do not answer in plain text."
         )
 
-    def versions(self, facts: CaseFacts, recorder: RunRecorder, ledger: RunLedger) -> VersionsUsed:
+    def versions(
+        self,
+        facts: CaseFacts,
+        recorder: RunRecorder,
+        ledger: RunLedger,
+        used: AgentPrompts | None = None,
+    ) -> VersionsUsed:
+        used = used or self.current_prompts()
         snapshots = dict(ledger.snapshots) or {
             "agent": self.layer.config.role("agent").primary.model
         }
-        prompts: dict[str, int] = {self.prompts.primary.name: self.prompts.primary.version}
+        prompts: dict[str, int] = {used.primary.name: used.primary.version}
         if any(call.provider == "anthropic" and call.role == "agent" for call in ledger.calls):
-            prompts[self.prompts.fallback.name] = self.prompts.fallback.version
+            prompts[used.fallback.name] = used.fallback.version
         for name, version in ledger.prompt_versions.items():
             prompts[name] = version
         for reading in recorder.readings.values():
@@ -422,7 +475,7 @@ class AgentHarness:
                     if prompt_name and prompt_version.isdigit():
                         prompts[prompt_name] = int(prompt_version)
         if recorder.drafts:
-            prompts[self.prompts.draft.name] = self.prompts.draft.version
+            prompts[used.draft.name] = used.draft.version
         client_layer = facts.rule_set_versions.get(f"client:{facts.client_id}")
         agency_layer = facts.rule_set_versions.get("agency:shared")
         policy = {
@@ -438,6 +491,51 @@ class AgentHarness:
             policy_versions=policy,
             tool_versions=recorder.tool_versions,
         )
+
+
+def _record_run_span(
+    span: Any,
+    outcome: RunOutcome,
+    proposal: ProposedRoute | None,
+    recorder: RunRecorder,
+    ledger: RunLedger,
+    repairs: int,
+) -> None:
+    """Budget used, proposed route and degraded flag on the `invoke_agent` span (section 23)."""
+    cost = ledger.cost_summary(tool_calls=len(recorder.tool_calls), duration_ms=0)
+    set_attributes(
+        span,
+        {
+            "lanyard.agent.outcome": outcome.value,
+            "lanyard.agent.proposed_route": proposal.route.value if proposal else None,
+            "lanyard.agent.steps": len(ledger.calls) + len(recorder.tool_calls),
+            "lanyard.agent.model_calls": len(ledger.calls),
+            "lanyard.agent.tool_calls": len(recorder.tool_calls),
+            "lanyard.agent.repairs": repairs,
+            "lanyard.agent.budget_hit": recorder.budget_hit,
+            "lanyard.agent.cost_usd": float(cost.cost_usd),
+            "lanyard.agent.degraded": bool(recorder.degraded_reasons or ledger.degraded),
+            "lanyard.agent.degraded_reasons": [
+                *recorder.degraded_reasons,
+                *ledger.degraded_reasons,
+            ],
+            "gen_ai.usage.input_tokens": cost.tokens_in,
+            "gen_ai.usage.output_tokens": cost.tokens_out,
+        },
+    )
+
+
+def _count_run(run: AgentRun, client_id: str) -> None:
+    """Agent-run metrics behind the dashboard: outcomes, degraded share, budget hits, cost."""
+    labels = {
+        "client_id": client_id,
+        "outcome": run.outcome.value,
+        "route": run.proposal.route.value if run.proposal else "none",
+        "degraded": str(run.degraded).lower(),
+        "budget_hit": run.budget_hit or "none",
+    }
+    m.agent_runs.add(1, labels)
+    m.agent_run_cost.record(float(run.cost.cost_usd), {"client_id": client_id})
 
 
 def system_check_id(run_id: uuid.UUID, what: str) -> str:

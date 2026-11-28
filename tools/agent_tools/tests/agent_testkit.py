@@ -216,7 +216,7 @@ class FakeReader:
             DocumentReading(
                 extraction=e,
                 classification=PageClass(e.pages[0], e.data.document_type, 0.95, "rules"),
-                prompts=(f"lanyard/read/{e.data.document_type.value}@1",),
+                prompts=(f"lanyard/read/{e.data.document_type.value}@0",),
             )
             for e in extractions
         )

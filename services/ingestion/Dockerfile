@@ -49,7 +49,8 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lanyard
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /models /models
 COPY config/models.yaml /app/config/models.yaml
-COPY prompts/rag /app/prompts/rag
+# The prompt sources, and the bundled copy when CI wrote one (SPEC-22).
+COPY prompts /app/prompts
 # Libraries write caches under HOME; the root filesystem is read-only, /tmp is a tmpfs.
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp HF_HOME=/tmp/hf HF_HUB_OFFLINE=1 XDG_CACHE_HOME=/tmp/cache \

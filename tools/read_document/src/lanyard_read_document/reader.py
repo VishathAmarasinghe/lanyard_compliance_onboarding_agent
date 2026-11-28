@@ -50,7 +50,7 @@ from lanyard_contracts.documents import (
     UnknownDocumentData,
 )
 from py_common.llm import ModelLayer, ModelRefused
-from py_common.telemetry import tracer
+from py_common.telemetry import genai, tracer
 from pydantic import BaseModel
 
 from lanyard_read_document.classify import (
@@ -74,7 +74,7 @@ from lanyard_read_document.model import (
     text_block,
 )
 from lanyard_read_document.pages import PageError, PageSet, pages_of
-from lanyard_read_document.prompts import PromptStore
+from lanyard_read_document.prompts import ComposedPrompt, PromptStore
 from lanyard_read_document.schemas import (
     DATA_MODELS,
     PageClassification,
@@ -213,7 +213,8 @@ class DocumentReader:
 
     async def read_file(self, source: FileSource, context: ReadContext) -> FileReading:
         with self._tracer.start_as_current_span(
-            "read_document.file", attributes={"lanyard.file_id": str(source.file_id)}
+            "read_document.file",
+            attributes={**genai.LANGFUSE_STEP, "lanyard.file_id": str(source.file_id)},
         ):
             reading = await self._read_file(source, context)
         log.info(
@@ -297,11 +298,13 @@ class DocumentReader:
             text_block("</page>\n</document>"),
         ]
         try:
+            classify = self.prompts.classify()
             answer = await self._caller.call(
-                system=self.prompts.classify().text,
+                system=classify.text,
                 content=content,
                 schema=PageClassification,
                 purpose="classify",
+                prompt=classify.main,
             )
         except (ReaderOutputInvalid, ModelRefused) as error:
             log.warning("page could not be classified", extra={"error": type(error).__name__})
@@ -383,7 +386,7 @@ class DocumentReader:
         draft.prompts = prompt.refs
         draft.method = "vision" if vision else "text"
         content = self._content(pages, group, vision=vision)
-        reading = await self._read_model(draft, prompt.text, content)
+        reading = await self._read_model(draft, prompt, content)
         if reading is None:
             return draft
         draft.summary = draft.summary or reading.summary
@@ -414,14 +417,15 @@ class DocumentReader:
         return blocks
 
     async def _read_model(
-        self, draft: _Draft, system: str, content: Sequence[dict[str, Any]]
+        self, draft: _Draft, system: ComposedPrompt, content: Sequence[dict[str, Any]]
     ) -> Reading | None:
         try:
             return await self._caller.call(
-                system=system,
+                system=system.text,
                 content=content,
                 schema=reading_model(draft.document_type),
                 purpose=f"read:{draft.document_type.value}",
+                prompt=system.main,
             )
         except ReaderOutputInvalid:
             self._all_unreadable(draft, "the reader's answer was invalid twice")
@@ -546,7 +550,7 @@ class DocumentReader:
                     text_block(neutralise(body)),
                     text_block("</email_body>"),
                 ]
-                reading = await self._read_model(draft, prompt.text, content)
+                reading = await self._read_model(draft, prompt, content)
                 if reading is not None:
                     scope = EvidenceScope(file_id=source.email_id, email_body=body)
                     self._convert(draft, reading, scope, context)

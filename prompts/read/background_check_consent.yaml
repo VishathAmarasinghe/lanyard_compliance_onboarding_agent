@@ -1,0 +1,15 @@
+# The reader's field guide for one document type: background_check_consent.
+name: lanyard/read/background_check_consent
+config:
+  role: reader
+  temperature: 0
+variants:
+  primary: |
+    Document type: background_check_consent
+
+    A background-check consent form. Fields:
+
+    - `full_name`: the person giving consent.
+    - `client_name`: the company named on the form.
+    - `signed`: `yes` only when the form is signed, else `no`.
+    - `signed_date`: the date next to the signature.

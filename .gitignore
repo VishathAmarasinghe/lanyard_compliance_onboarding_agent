@@ -53,3 +53,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.swp
+
+# The bundled prompt copy (SPEC-22): CI writes it from Langfuse's production label before
+# building the images (`scripts/prompts bundle`); without it the images fall back to the sources.
+prompts/bundle.json
