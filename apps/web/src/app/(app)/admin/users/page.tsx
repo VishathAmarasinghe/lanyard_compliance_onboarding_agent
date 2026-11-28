@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/coming-soon";
 import { requireUser } from "@/lib/server/session";
+
+import { UsersView } from "./users-view";
 
 export const metadata: Metadata = { title: "Users" };
 
 export default async function Page() {
-  await requireUser("/admin/users");
-  return (
-    <ComingSoon title="Users" spec="SPEC-20">
-      Accounts and roles; the screen arrives
-    </ComingSoon>
-  );
+  const user = await requireUser("/admin/users");
+  return <UsersView currentUserId={user.user_id} />;
 }
