@@ -17,8 +17,13 @@ SERVICE_ROLES: dict[str, str] = {
     "lanyard_api": "POSTGRES_API",
     "lanyard_workflow": "POSTGRES_WORKFLOW",
     "lanyard_ingestion": "POSTGRES_INGESTION",
+    "lanyard_mcp": "POSTGRES_MCP",
 }
 """Login role name to the prefix of its `*_USER` and `*_PASSWORD` environment variables."""
+
+OPTIONAL_ROLES: frozenset[str] = frozenset({"lanyard_mcp"})
+"""Roles of optional services (the read-only MCP server, SPEC-19 R19-5): without a password in
+the environment they are left without one, and so cannot log in."""
 
 
 class SettingsMissingError(RuntimeError):
@@ -75,5 +80,7 @@ def service_role_passwords(env: Mapping[str, str] | None = None) -> dict[str, st
             raise SettingsMissingError(
                 f"{prefix}_USER is {user!r}, but the migrations create the role {role!r}"
             )
+        if role in OPTIONAL_ROLES and not env.get(f"{prefix}_PASSWORD"):
+            continue
         passwords[role] = _require(env, f"{prefix}_PASSWORD")
     return passwords

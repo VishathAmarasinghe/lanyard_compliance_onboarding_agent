@@ -69,7 +69,7 @@ def test_seeding_twice_leaves_one_copy_of_everything(connect: Callable[..., Engi
         "client_contacts": 3,
         "rule_sets": 5,
         "requirements": 10,
-        "email_templates": 11,
+        "email_templates": 14,
         "users": 4,
         "user_client_assignments": 3,
         "candidates": 3,

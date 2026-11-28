@@ -70,6 +70,10 @@ EXPECTED_TABLES = {
     "mcp_connections",
     "mcp_tool_grants",
     "prompt_releases",
+    "action_runs",
+    "dataset_candidates",
+    "audit_samples",
+    "mcp_tool_descriptions",
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
 
@@ -149,7 +153,7 @@ def test_migrations_downgrade_to_empty_and_upgrade_again(empty_database: Databas
 def test_each_revision_applies_on_its_own(empty_database: DatabaseSettings) -> None:
     engine = create_engine(empty_database.url())
     try:
-        for revision in ("0001", "0002", "0003", "0004", "0005", "0006"):
+        for revision in ("0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"):
             with engine.begin() as connection:
                 migrate_to(connection, revision)
                 assert current_revision(connection) == revision
@@ -239,6 +243,18 @@ def test_case_history_and_audit_log_are_append_only(connect: Callable[..., Engin
     ):
         with pytest.raises(DBAPIError, match="append-only"), engine.begin() as connection:
             connection.execute(text(statement))
+    # Retention may mask a case event's payload, and nothing else (SPEC-18 R18-1).
+    for statement in (
+        "UPDATE case_events SET type = 'edited'",
+        "DELETE FROM case_events",
+        "UPDATE audit_log SET action = 'edited'",
+    ):
+        with pytest.raises(DBAPIError, match="append-only"), engine.begin() as connection:
+            connection.execute(text("SELECT set_config('app.retention', 'on', true)"))
+            connection.execute(text(statement))
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('app.retention', 'on', true)"))
+        connection.execute(text("""UPDATE case_events SET payload = '{"masked": true}'"""))
 
 
 def test_case_references_are_allocated_per_tenant_and_year(connect: Callable[..., Engine]) -> None:

@@ -44,6 +44,47 @@ export interface ApiApprovals {
   tenant_id: string | null;
 }
 
+export interface ApiAuditSamples {
+  candidate_name: string | null;
+  case_id: string | null;
+  client_id: string | null;
+  sample_id: string | null;
+  sampled_at: Timestamp | null;
+  tenant_id: string | null;
+  verdict: string | null;
+}
+
+export interface ApiBatches {
+  batch_id: string | null;
+  by_state: Json | null;
+  cases_created: Int8 | null;
+  client_id: string | null;
+  client_name: string | null;
+  completed_at: Timestamp | null;
+  created_at: Timestamp | null;
+  filename: string | null;
+  flagged: Int8 | null;
+  invalid: Int8 | null;
+  merged: Int8 | null;
+  row_count: number | null;
+  status: string | null;
+  tenant_id: string | null;
+}
+
+export interface ApiBatchRows {
+  batch_id: string | null;
+  case_id: string | null;
+  case_state: string | null;
+  display_name: string | null;
+  errors: Json | null;
+  flags: string[] | null;
+  merged_into_row: number | null;
+  returning: boolean | null;
+  row_number: number | null;
+  status: string | null;
+  tenant_id: string | null;
+}
+
 export interface ApiCaseDetail {
   candidate_email: string | null;
   candidate_id: string | null;
@@ -178,6 +219,32 @@ export interface ApiCaseRtwChecks {
   tenant_id: string | null;
 }
 
+export interface ApiCaseRuns {
+  budget_hit: string | null;
+  case_id: string | null;
+  cost_usd: Numeric | null;
+  degraded: boolean | null;
+  duration_ms: number | null;
+  model_calls: number | null;
+  outcome: string | null;
+  run_id: string | null;
+  started_at: Timestamp | null;
+  tenant_id: string | null;
+  tokens_in: Int8 | null;
+  tokens_out: Int8 | null;
+  tool_calls: number | null;
+}
+
+export interface ApiCaseTriageOptions {
+  case_id: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  placement_id: string | null;
+  role: string | null;
+  start_date: string | null;
+  tenant_id: string | null;
+}
+
 export interface ApiClients {
   auto_approval: boolean | null;
   automation_enabled: boolean | null;
@@ -249,6 +316,48 @@ export interface AuditLog {
   tenant_id: string;
 }
 
+export interface AuditSamples {
+  case_id: string;
+  client_id: string;
+  decision_id: string;
+  id: Generated<string>;
+  note: string | null;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  sampled_at: Generated<Timestamp>;
+  tenant_id: string;
+  verdict: string | null;
+}
+
+export interface Clients {
+  auto_approval: boolean;
+  automation_enabled: boolean;
+  country: string;
+  created_at: Generated<Timestamp>;
+  id: string;
+  name: string;
+  /**
+   * ClientSettings (contracts)
+   */
+  settings: Json;
+  settings_version: number;
+  tenant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ClientSettingsVersions {
+  client_id: string;
+  created_at: Generated<Timestamp>;
+  effective_from: Timestamp;
+  settings: Json;
+  /**
+   * File path or 'admin:<user id>'
+   */
+  source: string;
+  tenant_id: string;
+  version: number;
+}
+
 export interface InboundEmails {
   /**
    * Untrusted data, never instructions
@@ -281,12 +390,88 @@ export interface InboundEmails {
   to_addresses: string[];
 }
 
+export interface KnowledgeDocuments {
+  active: Generated<boolean>;
+  chunk_count: number | null;
+  clean_key: string | null;
+  /**
+   * Collection the chunks were written to
+   */
+  collection: string | null;
+  created_at: Generated<Timestamp>;
+  effective_date: string;
+  file_id: string | null;
+  id: Generated<string>;
+  index_version_id: string | null;
+  /**
+   * Client ID, or 'shared'
+   */
+  scope: string;
+  status: Generated<string>;
+  tenant_id: string;
+  title: string;
+  updated_at: Generated<Timestamp>;
+  upload_id: string | null;
+  uploaded_by: string | null;
+  version: string;
+}
+
 export interface MailboxCursors {
   history_id: string | null;
   mailbox: string;
   tenant_id: string;
   updated_at: Generated<Timestamp>;
   watch_expires_at: Timestamp | null;
+}
+
+export interface McpConnections {
+  created_at: Generated<Timestamp>;
+  /**
+   * Name in the secret store, never a secret
+   */
+  credential_ref: string | null;
+  discovered_at: Timestamp | null;
+  id: Generated<string>;
+  last_error: string | null;
+  name: string;
+  status: Generated<string>;
+  tenant_id: string;
+  transport: Generated<string>;
+  url: string;
+}
+
+export interface McpToolDescriptions {
+  connection_id: string;
+  current: Generated<boolean>;
+  /**
+   * Untrusted data; never a prompt
+   */
+  description: string;
+  description_sha256: string;
+  first_seen_at: Generated<Timestamp>;
+  input_schema: Generated<Json>;
+  last_seen_at: Generated<Timestamp>;
+  /**
+   * The server's own hint
+   */
+  read_only: boolean | null;
+  tenant_id: string;
+  tool_name: string;
+}
+
+export interface McpToolGrants {
+  approval: Generated<string>;
+  client_id: string;
+  connection_id: string;
+  /**
+   * Pinned at review
+   */
+  description_sha256: string;
+  enabled: Generated<boolean>;
+  reviewed_at: Generated<Timestamp>;
+  reviewed_by: string | null;
+  tenant_id: string;
+  tool_name: string;
 }
 
 export interface Outbox {
@@ -317,6 +502,34 @@ export interface Outbox {
   tenant_id: string;
 }
 
+export interface Requirements {
+  conditions: Generated<Json>;
+  contract_types: Generated<string[]>;
+  coordinator_verification: Generated<boolean>;
+  document_type: string;
+  id: Generated<string>;
+  required_checks: Generated<string[]>;
+  requirement_id: string;
+  rule_set_id: string;
+  tenant_id: string;
+  title: string;
+}
+
+export interface RuleSets {
+  content_sha256: string;
+  country: string | null;
+  created_at: Generated<Timestamp>;
+  effective_date: string;
+  id: Generated<string>;
+  layer: string;
+  /**
+   * Client ID, or 'shared'
+   */
+  scope: string;
+  tenant_id: string;
+  version: number;
+}
+
 export interface Sessions {
   created_at: Generated<Timestamp>;
   csrf_token_hash: string;
@@ -328,6 +541,25 @@ export interface Sessions {
   revoked_at: Timestamp | null;
   tenant_id: string;
   user_id: string;
+}
+
+export interface ToolEnablement {
+  client_id: string;
+  enabled: boolean;
+  tenant_id: string;
+  tool_name: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+}
+
+export interface Tools {
+  approval: string;
+  description: string;
+  name: string;
+  risk: string;
+  timeout_s: Numeric;
+  updated_at: Generated<Timestamp>;
+  version: string;
 }
 
 export interface UploadFiles {
@@ -400,6 +632,9 @@ export interface Users {
 
 export interface DB {
   api_approvals: ApiApprovals;
+  api_audit_samples: ApiAuditSamples;
+  api_batch_rows: ApiBatchRows;
+  api_batches: ApiBatches;
   api_case_detail: ApiCaseDetail;
   api_case_documents: ApiCaseDocuments;
   api_case_events: ApiCaseEvents;
@@ -407,16 +642,29 @@ export interface DB {
   api_case_files: ApiCaseFiles;
   api_case_list: ApiCaseList;
   api_case_rtw_checks: ApiCaseRtwChecks;
+  api_case_runs: ApiCaseRuns;
+  api_case_triage_options: ApiCaseTriageOptions;
   api_clients: ApiClients;
   api_knowledge_documents: ApiKnowledgeDocuments;
   api_placements: ApiPlacements;
   api_tools: ApiTools;
   api_users: ApiUsers;
   audit_log: AuditLog;
+  audit_samples: AuditSamples;
+  client_settings_versions: ClientSettingsVersions;
+  clients: Clients;
   inbound_emails: InboundEmails;
+  knowledge_documents: KnowledgeDocuments;
   mailbox_cursors: MailboxCursors;
+  mcp_connections: McpConnections;
+  mcp_tool_descriptions: McpToolDescriptions;
+  mcp_tool_grants: McpToolGrants;
   outbox: Outbox;
+  requirements: Requirements;
+  rule_sets: RuleSets;
   sessions: Sessions;
+  tool_enablement: ToolEnablement;
+  tools: Tools;
   upload_files: UploadFiles;
   uploads: Uploads;
   user_client_assignments: UserClientAssignments;

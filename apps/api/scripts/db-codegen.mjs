@@ -22,6 +22,18 @@ const objects = [
   "outbox",
   "mailbox_cursors",
   "audit_log",
+  // Admin configuration the API writes directly, narrowly granted and audited (ADR-0039).
+  "clients",
+  "client_settings_versions",
+  "rule_sets",
+  "requirements",
+  "tools",
+  "tool_enablement",
+  "mcp_connections",
+  "mcp_tool_grants",
+  "mcp_tool_descriptions",
+  "knowledge_documents",
+  "audit_samples",
 ];
 
 const args = [

@@ -31,3 +31,13 @@ def test_service_role_names_are_fixed_by_the_migrations() -> None:
     assert service_role_passwords(env)["lanyard_api"] == "a"
     with pytest.raises(SettingsMissingError, match="migrations create the role 'lanyard_api'"):
         service_role_passwords({**env, "POSTGRES_API_USER": "api"})
+
+
+def test_the_mcp_role_password_is_optional() -> None:
+    env = {
+        "POSTGRES_API_PASSWORD": "a",
+        "POSTGRES_WORKFLOW_PASSWORD": "b",
+        "POSTGRES_INGESTION_PASSWORD": "c",
+    }
+    assert "lanyard_mcp" not in service_role_passwords(env)
+    assert service_role_passwords({**env, "POSTGRES_MCP_PASSWORD": "d"})["lanyard_mcp"] == "d"

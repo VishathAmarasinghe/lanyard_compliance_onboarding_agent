@@ -244,6 +244,41 @@ def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., E
             )
         ).all()
     roles = {name: (bypass, superuser, login) for name, bypass, superuser, login in rows}
-    assert set(roles) == {"lanyard_api", "lanyard_workflow", "lanyard_ingestion", "lanyard_reader"}
+    assert set(roles) == {
+        "lanyard_api",
+        "lanyard_workflow",
+        "lanyard_ingestion",
+        "lanyard_mcp",
+        "lanyard_reader",
+        "lanyard_signoff",
+    }
     assert all(not bypass and not superuser for bypass, superuser, _ in roles.values())
     assert roles["lanyard_reader"][2] is False  # the view owner cannot log in
+    assert roles["lanyard_signoff"][2] is False  # the sign-off functions' owner cannot log in
+
+
+def _as_mcp(connection: Connection, client: str | None, tenant: str = TENANT) -> None:
+    _as(connection, tenant)
+    if client is not None:
+        connection.execute(text("SELECT set_config('app.mcp_client_id', :c, true)"), {"c": client})
+
+
+def test_the_mcp_role_sees_only_its_clients_cases_and_nothing_else(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """SPEC-19 R19-5: the MCP server's role reads one view, scoped to the caller's client."""
+    with connect("lanyard_mcp").begin() as db:
+        _as_mcp(db, None)
+        assert db.execute(text("SELECT count(*) FROM mcp_cases")).scalar_one() == 0
+        _as_mcp(db, "northbank")
+        rows = db.execute(text("SELECT case_id, pending_approvals FROM mcp_cases")).all()
+        assert [(r.case_id, r.pending_approvals) for r in rows] == [("TB-2026-0003", 1)]
+        _as_mcp(db, "acme")  # another tenant's client, under this tenant
+        assert db.execute(text("SELECT count(*) FROM mcp_cases")).scalar_one() == 0
+    for table in ("cases", "candidates", "users", "approvals"):
+        with (
+            pytest.raises(DBAPIError, match="permission denied"),
+            connect("lanyard_mcp").begin() as db,
+        ):
+            _as_mcp(db, "northbank")
+            db.execute(text(f"SELECT 1 FROM {table} LIMIT 1"))  # noqa: S608
