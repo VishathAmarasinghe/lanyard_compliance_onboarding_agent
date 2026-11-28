@@ -58,6 +58,7 @@ from lanyard_workflow.review.corrections import CorrectionRefusedError, apply_co
 from lanyard_workflow.review.dataset import add_candidate
 from lanyard_workflow.review.decide import DecisionMismatchError, decide_reasons
 from lanyard_workflow.review.route import apply_route, candidate_email, close_case, latest_decision
+from lanyard_workflow.review.scores import score_review
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,14 @@ async def _record_applied(
         "review_applied",
         f"A person's decision ({kind.replace('_', ' ')}) was applied",
         payload={"review_id": str(review_id), "kind": kind, "next": next_node, **extra},
+    )
+    await score_review(
+        conn,
+        case_id=case_id,
+        client_id=case.client_id,
+        review_id=review_id,
+        kind=kind,
+        next_node=next_node,
     )
     return next_node
 

@@ -557,3 +557,42 @@ async def test_a_rules_change_does_not_change_a_running_cases_rule_set(env: Env)
     assert "lumio.nda" in ids and "lumio.nda_v2" not in ids
     assert "lumio.nda_v2" in {r.requirement.requirement_id for r in latest}
     assert state_of(env, "TB-2026-0777") == "waiting_on_candidate"
+
+
+# ------------------------------------------------------------------- Langfuse scores (R21-4)
+
+
+async def test_review_decisions_and_corrections_become_scores_on_the_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC-21 R21-4: each applied review is a `review.decision` score, and a correction also a
+    `review.correction` score, on the latest agent run's observation; never the value itself."""
+    import lanyard_workflow.review.scores as scores
+
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(scores, "send_score", lambda **kw: sent.append(kw) or True)
+    case_id, runner = await kasun_in_review(env)
+    trace, observation = "c" * 32, "d" * 16
+    execute(
+        env,
+        "INSERT INTO agent_runs (id, tenant_id, case_id, case_version, started_at, trace_id, "
+        "observation_id) VALUES (gen_random_uuid(), :t, :c, 1, now(), :trace, :obs)",
+        t=TENANT,
+        c=case_id,
+        trace=trace,
+        obs=observation,
+    )
+    document = rows(env.admin, "SELECT id FROM documents WHERE case_id = :c", c=case_id)[0]
+    await decide(env, runner, case_id, rtw_check_free_correction(document.id, "1997-01-12"))
+    names = [s["name"] for s in sent]
+    assert names == ["review.decision", "review.correction"], sent
+    decision, correction = sent
+    assert decision["value"] == "correct_field"
+    assert correction["value"] == "date_of_birth"
+    for score in sent:
+        assert (score["trace_id"], score["observation_id"]) == (trace, observation)
+        assert "1997" not in json.dumps(score, default=str)
+    # The same review applied again sends the same score IDs, never new ones.
+    assert decision["score_id"] == scores.score_id(
+        uuid.UUID(decision["metadata"]["review_id"]), "review.decision"
+    )
