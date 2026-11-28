@@ -19,5 +19,10 @@ await build({
   target: "node22",
   sourcemap: true,
   external: [...external, ...external.map((name) => `${name}/*`)],
+  // Bundled CommonJS code (the OpenTelemetry SDK from ts-common) calls require() for externals
+  // such as @opentelemetry/api; an ES module has no require, so give the bundle a real one.
+  banner: {
+    js: 'import { createRequire as __lanyardCreateRequire } from "node:module"; const require = __lanyardCreateRequire(import.meta.url);',
+  },
   logLevel: "info",
 });

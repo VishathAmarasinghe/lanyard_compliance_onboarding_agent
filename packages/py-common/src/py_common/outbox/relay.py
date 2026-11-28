@@ -17,10 +17,8 @@ import contextlib
 import json
 import logging
 import signal
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Protocol
 
 from lanyard_contracts.events import Envelope
@@ -28,13 +26,14 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from py_common.db import Database
+from py_common.heartbeat import RELAY, is_fresh
 from py_common.log import configure_logging, log_context
 from py_common.masking import mask
 from py_common.telemetry import init_telemetry
 
 log = logging.getLogger(__name__)
 
-HEARTBEAT_FILE = Path("/tmp/lanyard-relay-heartbeat")  # noqa: S108 - tmpfs in the container
+HEARTBEAT_FILE = RELAY
 MAX_BACKOFF_S = 300
 
 _PENDING = text(
@@ -235,7 +234,4 @@ def main() -> None:
 
 def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
     """For the container health check: the run loop touched the heartbeat recently."""
-    try:
-        return time.time() - HEARTBEAT_FILE.stat().st_mtime < max_age_s
-    except FileNotFoundError:
-        return False
+    return is_fresh(HEARTBEAT_FILE, max_age_s)

@@ -21,6 +21,7 @@ import { PG, pgErrorCode, type Database, type Tx } from "../db/database.js";
 import { sha256Hex, uuidv7 } from "../ids.js";
 import type { KeyValueStore } from "../kv/store.js";
 import { buildEnvelope, writeOutbox } from "../outbox/writer.js";
+import { setAttributes, SPAN, withSpan, workflowAttributes } from "@lanyard/ts-common/telemetry";
 import type { QuarantineWriter } from "../storage/object-store.js";
 import { planFiles, type IntakePlan, type PlannedFile } from "./plan.js";
 import type { EmailOrigin, IncomingFile, ParsedEmail } from "./types.js";
@@ -105,11 +106,37 @@ export class IntakeService {
     );
   }
 
-  /** Store one parsed email and request its scans. Safe to call twice with the same email. */
+  /** Store one parsed email and request its scans. Safe to call twice with the same email.
+   *
+   * One `invoke_workflow` span (step `email_intake`): the root of the case's trace, carried by
+   * every scan request this writes (SPEC-21). */
   async ingestEmail(
     email: ParsedEmail,
     origin: EmailOrigin = { provider: "test" },
   ): Promise<EmailOutcome> {
+    return withSpan(
+      SPAN.workflow,
+      { ...workflowAttributes("email_intake"), "lanyard.intake.provider": origin.provider },
+      async (span) => {
+        const outcome = await this.#ingestEmail(email, origin);
+        setAttributes(span, {
+          "lanyard.intake.status": outcome.status,
+          "lanyard.email_id": outcome.emailId,
+          ...(outcome.status === "accepted"
+            ? {
+                "lanyard.upload_id": outcome.uploadId,
+                "lanyard.intake.scanned": outcome.scanned,
+                "lanyard.intake.rejected": outcome.rejected,
+              }
+            : {}),
+        });
+        return outcome;
+      },
+      { tracerName: "lanyard.api.intake" },
+    );
+  }
+
+  async #ingestEmail(email: ParsedEmail, origin: EmailOrigin): Promise<EmailOutcome> {
     const known = await this.#existingEmail(email.messageId);
     if (known) {
       if (origin.cursor) await this.advanceCursor(origin.cursor.mailbox, origin.cursor.historyId);
@@ -203,6 +230,25 @@ export class IntakeService {
 
   /** A coordinator's (or, for policies, the compliance lead's) manual upload (R06-8). */
   async ingestUpload(request: UploadRequest): Promise<UploadOutcome> {
+    return withSpan(
+      SPAN.workflow,
+      {
+        ...workflowAttributes("upload", request.caseId),
+        "lanyard.upload.purpose": request.purpose,
+      },
+      async (span) => {
+        const outcome = await this.#ingestUpload(request);
+        setAttributes(span, {
+          "lanyard.upload_id": outcome.uploadId,
+          "lanyard.intake.files": outcome.files.length,
+        });
+        return outcome;
+      },
+      { tracerName: "lanyard.api.intake" },
+    );
+  }
+
+  async #ingestUpload(request: UploadRequest): Promise<UploadOutcome> {
     const uploadId = uuidv7();
     const plan = planFiles(request.files, this.settings.limits);
     await this.#store(uploadId, plan.accepted);

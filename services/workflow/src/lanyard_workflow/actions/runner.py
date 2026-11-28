@@ -29,12 +29,14 @@ from typing import Any
 from lanyard_contracts.common import ActionType
 from lanyard_contracts.events import ActionRequestedEnvelope
 from lanyard_contracts.settings import SettingsError, load_client_settings
+from opentelemetry import trace
 from py_common.db import Database
 from py_common.masking import mask
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError, is_permanent
 from py_common.messaging.topology import RETRY_LIMIT
-from py_common.telemetry import tracer
+from py_common.telemetry import action_span, set_attributes
+from py_common.telemetry import metrics as m
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -149,7 +151,6 @@ class ActionRunner:
         self.db = db
         self.adapters = dict(adapters)
         self.coordinator_channel = coordinator_channel
-        self._tracer = tracer("lanyard.actions")
 
     async def handle(self, context: MessageContext) -> None:
         envelope = context.envelope
@@ -167,18 +168,24 @@ class ActionRunner:
             idempotency_key=envelope.idempotency_key,
         )
         case = await load_case_context(context.connection, envelope.case_id)
-        with self._tracer.start_as_current_span(
-            "actions.run", attributes={"lanyard.action": action.type.value}
+        with action_span(
+            action.type.value,
+            idempotency_key=ctx.idempotency_key,
+            case_id=envelope.case_id,
+            tenant_id=envelope.tenant_id,
         ):
             try:
                 await self._run(ctx, adapter, action, case, approval_id=request.approval_id)
             except ActionBusy:
+                m.actions.add(1, {"type": action.type.value, "outcome": "busy"})
                 raise
             except Exception as error:
+                m.actions.add(1, {"type": action.type.value, "outcome": "failed"})
                 last = context.attempt >= RETRY_LIMIT
                 if action.type in ESCALATE and (last or is_permanent(error)):
                     await self._escalate(ctx, action, error)
                 raise
+            m.actions.add(1, {"type": action.type.value, "outcome": "done"})
 
     async def _escalate(self, ctx: ActionContext, action: Any, error: BaseException) -> None:
         """A write to the client's system failed for good: the case goes to a person as a
@@ -330,6 +337,13 @@ class ActionRunner:
         self, conn: AsyncConnection, ctx: ActionContext, action: Any, result: AdapterResult
     ) -> None:
         details = {k: mask(str(v))[:500] for k, v in result.details.items()}
+        set_attributes(
+            trace.get_current_span(),
+            {
+                "lanyard.action.external_id": result.external_id,
+                "lanyard.action.message_id": result.message_id,
+            },
+        )
         await conn.execute(
             text(
                 """

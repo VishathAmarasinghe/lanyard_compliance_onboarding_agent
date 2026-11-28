@@ -211,8 +211,12 @@ class DegradedFlagMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
     async def aafter_model(
         self, state: AgentState[Any], runtime: Runtime[Any]
     ) -> dict[str, Any] | None:
+        # Only a call a fallback model answered: the ledger's other degraded reasons (the
+        # reranker, embeddings, a bundled prompt) reach the run through the harness with their
+        # own text, and must not read as a model fallback.
         ledger = current_run()
-        if state.get("model_degraded") or (ledger is not None and ledger.degraded):
+        fell_back = ledger is not None and any(call.degraded for call in ledger.calls)
+        if state.get("model_degraded") or fell_back:
             recorder = _recorder(runtime)
             if recorder is not None:
                 recorder.mark_degraded("agent: a fallback model was used")

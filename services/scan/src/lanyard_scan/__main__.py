@@ -11,8 +11,6 @@ import asyncio
 import contextlib
 import logging
 import signal
-import time
-from pathlib import Path
 
 from py_common.log import configure_logging
 from py_common.messaging.connection import connect
@@ -23,6 +21,7 @@ from py_common.storage import ObjectStore
 from py_common.telemetry import init_telemetry
 
 from lanyard_scan.clamav import ClamdClient
+from lanyard_scan.heartbeat import HEARTBEAT_FILE
 from lanyard_scan.pipeline import Scanner
 from lanyard_scan.settings import ScanSettings
 from lanyard_scan.settlement import Settlement
@@ -31,7 +30,6 @@ from lanyard_scan.worker import ScanWorker
 log = logging.getLogger("lanyard_scan")
 
 QUEUE = "scan.requested"
-HEARTBEAT_FILE = Path("/tmp/lanyard-scan-heartbeat")  # noqa: S108 - tmpfs in the container
 
 
 async def _heartbeat(stop: asyncio.Event) -> None:
@@ -86,14 +84,6 @@ async def serve() -> None:
 
 def main() -> None:
     asyncio.run(serve())
-
-
-def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
-    """For the container health check: the process is alive and its loop is running."""
-    try:
-        return time.time() - HEARTBEAT_FILE.stat().st_mtime < max_age_s
-    except FileNotFoundError:
-        return False
 
 
 if __name__ == "__main__":

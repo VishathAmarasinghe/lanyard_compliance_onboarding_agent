@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from typing import Protocol
+from typing import Any, Protocol
 
 from lanyard_contracts.events import (
     AnyEnvelope,
@@ -35,7 +35,8 @@ from py_common.log import log_context
 from py_common.messaging.consumer import StatelessContext
 from py_common.messaging.errors import PermanentError
 from py_common.storage import ObjectStore
-from py_common.telemetry import current_traceparent, tracer
+from py_common.telemetry import current_traceparent, scan_span, set_attributes
+from py_common.telemetry import metrics as m
 
 from lanyard_scan.pipeline import Item, Scanner, ScanOutput
 from lanyard_scan.settlement import Marker, Settlement
@@ -75,13 +76,43 @@ class ScanWorker:
         file = request.file
         with (
             log_context(upload_id=str(file.upload_id), file_id=str(file.file_id)),
-            tracer("lanyard.scan").start_as_current_span("scan.file"),
+            scan_span(
+                file_id=str(file.file_id),
+                upload_id=str(file.upload_id),
+                tenant_id=envelope.tenant_id,
+            ) as span,
         ):
             marker = await self._settlement.read(envelope.tenant_id, file.upload_id, file.file_id)
+            replayed = marker is not None
             if marker is None:
                 marker = await self._check(envelope)
+            self._record(span, marker, replayed)
             await self._announce(envelope, marker)
             await self._settle(envelope)
+
+    def _record(self, span: Any, marker: Marker, replayed: bool) -> None:
+        """Verdict, true file type and signature age on the `scan` span (R21-1)."""
+        verdicts = marker.verdicts
+        failed = [v for v in verdicts if isinstance(v, FailedVerdict)]
+        set_attributes(
+            span,
+            {
+                "lanyard.scan.verdict": "failed" if failed else "passed",
+                "lanyard.scan.verdicts": [
+                    v.status if isinstance(v, PassedVerdict) else f"failed:{v.reason.value}"
+                    for v in verdicts
+                ],
+                "lanyard.scan.true_type": [v.true_type for v in verdicts if v.true_type],
+                "lanyard.scan.files": len(verdicts),
+                "lanyard.scan.signature_age_s": getattr(self._scanner, "signature_age_s", None),
+                "lanyard.scan.replayed": replayed,
+            },
+        )
+        if replayed:
+            return
+        for verdict in verdicts:
+            reason = verdict.reason.value if isinstance(verdict, FailedVerdict) else "none"
+            m.scan_verdicts.add(1, {"status": verdict.status, "reason": reason})
 
     async def _check(self, envelope: ScanRequestedEnvelope) -> Marker:
         request = envelope.payload

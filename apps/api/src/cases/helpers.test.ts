@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { HttpProblem } from "../http/problem.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
-import { normaliseMoney } from "./mappers.js";
+import { clip, normaliseMoney, TIMELINE_SUMMARY_MAX } from "./mappers.js";
 import { checkSlug } from "./record.js";
 import { workingDaysBetween } from "./working-days.js";
 
@@ -44,5 +44,15 @@ describe("record helpers", () => {
     expect(normaliseMoney("0.012300")).toBe("0.0123");
     expect(normaliseMoney(null)).toBe("0");
     expect(normaliseMoney("12")).toBe("12");
+  });
+});
+
+describe("timeline summary", () => {
+  it("cuts a stored summary to the contract's limit instead of failing the page", () => {
+    const long = "x".repeat(TIMELINE_SUMMARY_MAX + 500);
+    const cut = clip(long, TIMELINE_SUMMARY_MAX);
+    expect(cut).toHaveLength(TIMELINE_SUMMARY_MAX);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(clip("Checking pass 1 finished", TIMELINE_SUMMARY_MAX)).toBe("Checking pass 1 finished");
   });
 });

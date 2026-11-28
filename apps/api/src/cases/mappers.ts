@@ -68,6 +68,13 @@ export function toCaseSummary(row: CaseListRow, now: Date = new Date()): CaseSum
   return CaseSummarySchema.parse(summaryFields(row, isoDate(now)));
 }
 
+/** `CaseEvent.summary` is a contract `Note`: at most 2000 characters. */
+export const TIMELINE_SUMMARY_MAX = 2000;
+
+/** A stored summary longer than the contract allows is cut, not a failed case page. */
+export const clip = (text: string, max: number): string =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
 const humanise = (type: string): string => {
   const text = type.replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -81,10 +88,17 @@ export interface DetailParts {
   versions: VersionsUsed | null;
 }
 
+/** The case page's trace link (SPEC-21 R21-2): the template with the trace ID in it. */
+export function traceUrl(template: string, traceId: string | null | undefined): string | null {
+  if (!template || !traceId || !/^[0-9a-f]{32}$/.test(traceId)) return null;
+  return template.replaceAll("{trace_id}", traceId);
+}
+
 export function toCaseDetail(
   rows: CaseDetailRows,
   log: FastifyBaseLogger,
   now: Date = new Date(),
+  traceUrlTemplate = "",
 ): DetailParts {
   const { detail: row } = rows;
   const reasons = parseList(ReasonSchema, row.reasons, log, "reasons");
@@ -151,7 +165,7 @@ export function toCaseDetail(
       type: e.type,
       at: iso(e.at),
       actor: e.actor,
-      summary: e.summary || humanise(e.type ?? "event"),
+      summary: clip(e.summary || humanise(e.type ?? "event"), TIMELINE_SUMMARY_MAX),
       state: e.state,
     })),
     versions,
@@ -166,8 +180,8 @@ export function toCaseDetail(
         }
       : null,
     pending_approvals: Number(row.pending_approvals ?? 0),
-    // The trace link arrives with observability (SPEC-21).
-    trace_url: null,
+    // The latest agent run's trace, or the intake's before any run (SPEC-21 R21-2).
+    trace_url: traceUrl(traceUrlTemplate, row.trace_id),
     runs: rows.runs.map((r) => ({
       run_id: r.run_id,
       started_at: iso(r.started_at),

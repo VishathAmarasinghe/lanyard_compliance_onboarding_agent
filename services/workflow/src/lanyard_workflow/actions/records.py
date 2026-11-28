@@ -253,7 +253,8 @@ async def _chunks(conn: AsyncConnection, case_id: str) -> dict[str, RetrievedChu
     raw: Any = (
         await conn.execute(
             text(
-                "SELECT payload -> 'summary' -> 'chunks' FROM case_events WHERE case_id = :id "
+                "SELECT COALESCE(payload -> 'pass_summary', payload -> 'summary') -> 'chunks' "
+                "FROM case_events WHERE case_id = :id "
                 "AND type = 'checking_finished' ORDER BY seq DESC LIMIT 1"
             ),
             {"id": case_id},

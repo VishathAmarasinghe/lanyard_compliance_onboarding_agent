@@ -27,10 +27,13 @@ import enum
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from aio_pika import DeliveryMode, Message
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue, HeadersType
 from lanyard_contracts.events import AnyEnvelope, parse_envelope
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -49,7 +52,8 @@ from py_common.messaging.topology import (
     dead_letter_queue,
     retry_queue,
 )
-from py_common.telemetry import continue_trace
+from py_common.telemetry import continue_trace, start_span
+from py_common.telemetry import metrics as m
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +167,10 @@ class BaseConsumer(abc.ABC):
         except ValidationError as error:
             with log_context(message_id=message.message_id, **self._where()):
                 await self._dead_letter(message, error, attempt)
+            self._count(Outcome.DEAD_LETTERED)
             return Outcome.DEAD_LETTERED
+        wait = (datetime.now(UTC) - envelope.occurred_at).total_seconds()
+        m.message_wait.record(max(wait, 0.0), {"queue": self.queue_name})
 
         with (
             log_context(
@@ -175,14 +182,38 @@ class BaseConsumer(abc.ABC):
                 **self._where(),
             ),
             continue_trace(envelope.traceparent),
+            # One span per delivery, a child of the producer's span: the hop shows in the trace.
+            start_span(
+                f"{self.queue_name} process",
+                {
+                    "messaging.system": "rabbitmq",
+                    "messaging.operation.type": "process",
+                    "messaging.destination.name": self.queue_name,
+                    "messaging.message.id": str(envelope.message_id),
+                    "lanyard.event_type": envelope.type.value,
+                    "lanyard.case_id": envelope.case_id,
+                    "lanyard.attempt": attempt,
+                },
+                kind=SpanKind.CONSUMER,
+                tracer_name="lanyard.messaging",
+            ),
         ):
             try:
                 outcome = await self._handle(envelope, attempt)
             except Exception as error:
-                return await self._fail(message, error, attempt)
+                span = trace.get_current_span()
+                span.record_exception(error)
+                span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+                outcome = await self._fail(message, error, attempt)
+                self._count(outcome)
+                return outcome
             await message.ack()
             log.info("message %s", outcome.value)
+            self._count(outcome)
             return outcome
+
+    def _count(self, outcome: Outcome) -> None:
+        m.messages.add(1, {"queue": self.queue_name, "outcome": outcome.value})
 
     async def _fail(
         self, message: AbstractIncomingMessage, error: Exception, attempt: int

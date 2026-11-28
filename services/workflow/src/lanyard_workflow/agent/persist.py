@@ -34,6 +34,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 EXTRACTION_NAMESPACE = uuid.UUID("c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f")
 CHECKING_FINISHED = "checking_finished"
+# The PassSummary's key in the event payload. `summary` is the one-line timeline text that
+# `append_event` writes; events before 2026-11-28 kept the PassSummary there, so readers fall back
+# to it (`COALESCE(payload -> 'pass_summary', payload -> 'summary')`).
+SUMMARY_PAYLOAD_KEY = "pass_summary"
 
 
 class NoRuleRecord(BaseModel):
@@ -86,10 +90,11 @@ async def record_run(conn: AsyncConnection, facts: CaseFacts, run: AgentRun) -> 
             """
             INSERT INTO agent_runs (id, tenant_id, case_id, case_version, started_at, ended_at,
                                     model_calls, tool_calls, tokens_in, tokens_out, cost_usd,
-                                    duration_ms, degraded, budget_hit, outcome, versions)
+                                    duration_ms, degraded, budget_hit, outcome, versions,
+                                    trace_id, observation_id)
             VALUES (:id, :tenant, :case, :version, :started, :ended, :model_calls, :tool_calls,
                     :tokens_in, :tokens_out, CAST(:cost AS numeric), :duration, :degraded,
-                    :budget, :outcome, CAST(:versions AS jsonb))
+                    :budget, :outcome, CAST(:versions AS jsonb), :trace, :observation)
             ON CONFLICT (id) DO NOTHING
             """
         ),
@@ -110,6 +115,8 @@ async def record_run(conn: AsyncConnection, facts: CaseFacts, run: AgentRun) -> 
             "budget": run.budget_hit,
             "outcome": run.outcome.value,
             "versions": run.versions.model_dump_json(),
+            "trace": run.trace_id,
+            "observation": run.span_id,
         },
     )
 
@@ -262,7 +269,10 @@ async def write_summary(conn: AsyncConnection, case: cases.CaseRow, summary: Pas
         CHECKING_FINISHED,
         f"Checking pass {summary.pass_number} finished: {summary.outcome}, "
         f"proposed {summary.proposal.route.value}",
-        payload={"pass": summary.pass_number, "summary": json.loads(summary.model_dump_json())},
+        payload={
+            "pass": summary.pass_number,
+            SUMMARY_PAYLOAD_KEY: json.loads(summary.model_dump_json()),
+        },
     )
 
 
@@ -271,7 +281,7 @@ async def load_summary(conn: AsyncConnection, case_id: str, pass_number: int) ->
         await conn.execute(
             text(
                 """
-                SELECT payload -> 'summary' FROM case_events
+                SELECT COALESCE(payload -> 'pass_summary', payload -> 'summary') FROM case_events
                  WHERE case_id = :case AND type = :type AND payload ->> 'pass' = :pass
                  ORDER BY seq DESC LIMIT 1
                 """

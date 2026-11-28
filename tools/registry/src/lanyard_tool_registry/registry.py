@@ -29,6 +29,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 from lanyard_contracts.api import ToolInfo, ToolRisk
 from lanyard_contracts.settings import ApprovalMode
+from py_common.telemetry import set_attributes, tool_span
 from pydantic import BaseModel, ValidationError
 
 from lanyard_tool_registry.context import ToolContext
@@ -173,6 +174,16 @@ class ToolRegistry:
             if isinstance(args, spec.input_model)
             else spec.input_model.model_validate(dict(args) if isinstance(args, Mapping) else args)
         )
+        with tool_span(
+            name,
+            version=spec.version,
+            arguments=parsed.model_dump(mode="json"),
+            client_id=ctx.client_id,
+        ) as span:
+            return await self._call(spec, parsed, ctx, span)
+
+    async def _call(self, spec: ToolSpec, parsed: BaseModel, ctx: ToolContext, span: Any) -> Any:
+        name = spec.name
         recorder = ctx.run
         started = time.monotonic()
         outcome = "ok"
@@ -187,6 +198,7 @@ class ToolRegistry:
             raise
         finally:
             duration_ms = int((time.monotonic() - started) * 1000)
+            set_attributes(span, {"lanyard.tool.status": outcome, "lanyard.tool.ms": duration_ms})
             if recorder is not None and hasattr(recorder, "tool_called"):
                 recorder.tool_called(name, spec.version, outcome, duration_ms)
             log.info(

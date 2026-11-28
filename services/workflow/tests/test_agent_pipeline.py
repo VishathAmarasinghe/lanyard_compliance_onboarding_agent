@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +11,10 @@ import pytest
 from agent_harness_kit import kit
 from gate_kit import emergency_with_phone
 from langgraph.checkpoint.memory import InMemorySaver
+from lanyard_contracts.common import ActionType
+from lanyard_contracts.events import parse_envelope
+from lanyard_workflow.actions.adapters.base import AdapterResult
+from lanyard_workflow.actions.runner import ActionRunner
 from lanyard_workflow.checking import CaseParked
 from lanyard_workflow.graph import CaseNodes, build_case_graph
 from lanyard_workflow.intake import document_id, handle_files_ready
@@ -17,6 +22,9 @@ from lanyard_workflow.runner import CaseRunner
 from pipeline_kit import agent_checker, configure_clients
 from py_common.llm.fake import ScriptedFakeChatModel, provider_error, tool_call
 from py_common.messaging.consumer import MessageContext
+from py_common.telemetry import continue_trace, workflow_span
+from py_common.telemetry import genai as g
+from py_common.telemetry.testing import capture_spans
 from workflow_testkit import TENANT, TestFile, Upload, add_upload, rows, scalar
 
 if TYPE_CHECKING:
@@ -95,7 +103,7 @@ async def test_kasun_for_lumio_runs_the_agent_and_reaches_ready_with_its_actions
     conditions = scalar(env.admin, "SELECT conditions FROM decisions WHERE case_id = :c", c=case_id)
     summary = scalar(
         env.admin,
-        "SELECT payload -> 'summary' FROM case_events "
+        "SELECT payload -> 'pass_summary' FROM case_events "
         "WHERE case_id = :c AND type = 'checking_finished'",
         c=case_id,
     )
@@ -284,3 +292,85 @@ async def test_priya_act2_ends_in_needs_review_urgent_with_one_drafted_request(e
     assert approvals[0].payload["draft_id"] == draft
     assert "share code" in approvals[0].payload["action"]["body_text"]
     assert approvals[0].payload["action"]["to"] == ["priya.nair@example.test"]
+
+
+class _Recorded:
+    """A stand-in for any outbound system: answers with an external ID."""
+
+    def __init__(self, action_type: ActionType) -> None:
+        self.action_type = action_type
+
+    async def perform(self, ctx: Any, action: Any, case: Any) -> AdapterResult:
+        return AdapterResult(external_id=f"ext-{self.action_type.value}")
+
+    async def reconcile(self, ctx: Any, action: Any, case: Any) -> AdapterResult | None:
+        return None
+
+
+async def test_kasuns_lumio_case_is_one_trace_with_every_span_type(env: Env) -> None:
+    """SPEC-21 R21-1: from the intake to the last action, Kasun's Lumio case is one trace with
+    `invoke_workflow`, `invoke_agent`, `chat`, `execute_tool`, `retrieval`, `policy_gate` and
+    `action` spans (the `scan` span, in the scan worker, is covered in its own tests), and the
+    trace ID is stored on the run and the case (R21-2; the case view's link is tested in the
+    database package)."""
+    spans = capture_spans()
+    configure_clients(env.admin)
+    upload = add_upload(env.admin, [TestFile("kasun-perera-documents.pdf", pages=3)])
+    with workflow_span("webhook"):  # the API's span, where the trace starts
+        case_id = await settle(env, upload)
+    file_id = upload.verdicts[0].file_id
+    assert upload.email_id is not None
+    checker, _ = agent_checker(
+        env.db, kasun_script(case_id, file_id, upload.email_id), reader=kasun_reader(file_id)
+    )
+    graph = build_case_graph(
+        CaseNodes(env.db, checker=checker, clock=lambda: kit.NOW), InMemorySaver()
+    )
+    case_trace = scalar(env.admin, "SELECT trace_id FROM cases WHERE id = :c", c=case_id)
+    assert case_trace is not None and len(case_trace) == 32
+    # The workflow worker picks the case up from a message carrying the intake's traceparent.
+    with continue_trace(f"00-{case_trace}-{'1' * 16}-01"):
+        await CaseRunner(env.db, graph).run(TENANT, case_id)
+    assert scalar(env.admin, "SELECT state FROM cases WHERE id = :c", c=case_id) == "ready"
+
+    runner = ActionRunner(env.db, {t: _Recorded(t) for t in ActionType})
+    queued = rows(
+        env.admin,
+        "SELECT envelope FROM outbox WHERE case_id = :c AND event_type = 'action.requested'",
+        c=case_id,
+    )
+    assert queued
+    for row in queued:
+        envelope = parse_envelope(json.dumps(row.envelope))
+        assert envelope.traceparent is not None  # stamped by the gate, inside the trace
+        with continue_trace(envelope.traceparent):
+            async with env.db.transaction(TENANT) as conn:
+                await runner.handle(MessageContext(envelope, conn, 0, "action.requested"))
+
+    in_trace = [s for s in spans.get_finished_spans() if f"{s.context.trace_id:032x}" == case_trace]
+    names = {s.name for s in in_trace}
+    expected = set(g.SPAN_TYPES) - {g.SPAN_SCAN}
+    assert expected <= names, expected - names
+    agent = next(s for s in in_trace if s.name == g.SPAN_AGENT)
+    attributes = agent.attributes or {}
+    assert attributes["lanyard.agent.proposed_route"] == "ready"
+    assert attributes["lanyard.agent.degraded"] is False
+    assert attributes["lanyard.agent.model_calls"] == 8
+    gate = next(s for s in in_trace if s.name == g.SPAN_GATE)
+    assert (gate.attributes or {})["lanyard.gate.final_route"] == "ready"
+    retrieval = next(s for s in in_trace if s.name == g.SPAN_RETRIEVAL)
+    assert (retrieval.attributes or {})["lanyard.retrieval.no_rule_found"] is False
+    tools = {
+        (s.attributes or {}).get(g.GEN_AI_TOOL_NAME) for s in in_trace if s.name == g.SPAN_TOOL
+    }
+    assert {"read_document", "search_policy", "propose_route"} <= tools
+    actions = [s for s in in_trace if s.name == g.SPAN_ACTION]
+    assert {(s.attributes or {})["lanyard.action.external_id"] for s in actions} >= {
+        "ext-append_sheet_row"
+    }
+    # R21-2: the run row carries the trace and its observation; the case page links to it.
+    run = rows(
+        env.admin, "SELECT trace_id, observation_id FROM agent_runs WHERE case_id = :c", c=case_id
+    )
+    assert run[0].trace_id == case_trace
+    assert run[0].observation_id == f"{agent.context.span_id:016x}"

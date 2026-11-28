@@ -33,7 +33,7 @@ from lanyard_contracts.intake import FileSource
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError
 from py_common.outbox import write_outbox
-from py_common.telemetry import current_traceparent, tracer
+from py_common.telemetry import current_trace_id, current_traceparent, set_attributes, workflow_span
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -274,7 +274,7 @@ async def handle_files_ready(context: MessageContext) -> None:
     conn = context.connection
     tenant = envelope.tenant_id
     ready = envelope.payload
-    with tracer("lanyard.workflow").start_as_current_span("workflow.files_ready"):
+    with workflow_span("intake", tenant_id=tenant) as span:
         result = await conn.execute(
             text(
                 """
@@ -298,9 +298,23 @@ async def handle_files_ready(context: MessageContext) -> None:
             return
         match = await match_upload(conn, await _facts(conn, upload, envelope.case_id))
         case_id, created = await resolve_case(conn, tenant, match)
+        set_attributes(
+            span,
+            {
+                "lanyard.case_id": case_id,
+                "langfuse.session.id": case_id,
+                "lanyard.case.created": created,
+            },
+        )
         await conn.execute(
             text("UPDATE uploads SET case_id = :case, settled_at = now() WHERE id = :id"),
             {"case": case_id, "id": upload.id},
+        )
+        # The trace that opened the case: the case page links to it until an agent run's trace
+        # replaces it (SPEC-21 R21-2).
+        await conn.execute(
+            text("UPDATE cases SET trace_id = COALESCE(trace_id, :trace) WHERE id = :case"),
+            {"trace": current_trace_id(), "case": case_id},
         )
         for verdict in ready.verdicts:
             if isinstance(verdict, PassedVerdict):

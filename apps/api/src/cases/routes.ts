@@ -35,9 +35,14 @@ const DocumentParams = CaseParams.extend({ docId: z.uuid() });
 export interface CaseRouteOptions {
   db: Database;
   signer: CleanUrlSigner;
+  /** The trace link's URL, with {trace_id} (SPEC-21 R21-2); empty: no link. */
+  traceUrlTemplate?: string;
 }
 
-export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (app, { db, signer }) => {
+export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (
+  app,
+  { db, signer, traceUrlTemplate = "" },
+) => {
   app.get(
     "/cases",
     {
@@ -83,7 +88,7 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (app, {
       );
       // A case of a client the user may not see is indistinguishable from a missing one.
       if (!rows) throw new HttpProblem(404, "No such case.");
-      return toCaseDetail(rows, request.log).detail;
+      return toCaseDetail(rows, request.log, new Date(), traceUrlTemplate).detail;
     },
   );
 
@@ -109,7 +114,7 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (app, {
         getCaseDetail(trx, request.params.id),
       );
       if (!rows) throw new HttpProblem(404, "No such case.");
-      return toCaseRecord(rows, toCaseDetail(rows, request.log));
+      return toCaseRecord(rows, toCaseDetail(rows, request.log, new Date(), traceUrlTemplate));
     },
   );
 

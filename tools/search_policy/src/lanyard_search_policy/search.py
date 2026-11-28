@@ -30,7 +30,6 @@ from typing import Any
 
 from lanyard_contracts.knowledge import PolicyChunkPayload
 from py_common.llm import EmbeddingsUnavailable, current_run
-from py_common.telemetry import tracer
 from py_common.vectors import POLICY_ALIAS_PREFIX
 from pydantic import ValidationError
 from qdrant_client import AsyncQdrantClient, models
@@ -91,7 +90,6 @@ class PolicySearch:
         self._alias_ttl_s = alias_ttl_s
         self._aliases: dict[str, str] = {}
         self._aliases_at = 0.0
-        self._tracer = tracer("lanyard.search_policy")
 
     # ----------------------------------------------------------------------------- public
 
@@ -113,12 +111,7 @@ class PolicySearch:
             raise InvalidQuery("the query is empty")
         if len(text) > MAX_QUERY_CHARS:
             raise InvalidQuery(f"the query is longer than {MAX_QUERY_CHARS} characters")
-        with self._tracer.start_as_current_span(
-            "search_policy.search", attributes={"lanyard.client_id": scope.client_id}
-        ):
-            return await self._search(
-                scope, text, rerank=rerank, use_dense=dense, use_sparse=sparse
-            )
+        return await self._search(scope, text, rerank=rerank, use_dense=dense, use_sparse=sparse)
 
     # ----------------------------------------------------------------------------- steps
 

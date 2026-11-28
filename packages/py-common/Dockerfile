@@ -37,5 +37,5 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lanyard
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
-HEALTHCHECK --interval=15s --timeout=5s --retries=4 CMD ["python", "-m", "py_common.outbox.healthcheck"]
+HEALTHCHECK --interval=15s --timeout=5s --retries=4 CMD ["python", "-m", "py_common.heartbeat", "relay"]
 ENTRYPOINT ["lanyard-relay"]

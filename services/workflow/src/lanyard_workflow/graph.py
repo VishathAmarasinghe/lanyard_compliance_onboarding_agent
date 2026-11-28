@@ -41,7 +41,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 from lanyard_contracts.case import CaseState, Route
 from py_common.db import Database
-from py_common.telemetry import tracer
+from py_common.telemetry import genai, tracer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -130,7 +130,9 @@ class CaseNodes:
     async def checking(self, state: CaseThread) -> CaseThread:
         tenant, case_id = state["tenant_id"], state["case_id"]
         number = state.get("passes", 0) + 1
-        with tracer("lanyard.workflow").start_as_current_span("workflow.checking"):
+        with tracer("lanyard.workflow").start_as_current_span(
+            "workflow.checking", attributes=genai.LANGFUSE_STEP
+        ):
             async with self._db.transaction(tenant) as conn:
                 case = await cases.transition(
                     conn, case_id, CaseState.CHECKING, summary="Checking the documents"
@@ -165,15 +167,14 @@ class CaseNodes:
     async def gate(self, state: CaseThread) -> CaseThread:
         tenant, case_id = state["tenant_id"], state["case_id"]
         number = state.get("passes", 0)
-        with tracer("lanyard.workflow").start_as_current_span("workflow.gate"):
-            async with self._db.transaction(tenant) as conn:
-                route = await apply_gate(
-                    conn,
-                    case_id,
-                    number,
-                    now=self._clock,
-                    coordinator_channel=self._coordinator_channel,
-                )
+        async with self._db.transaction(tenant) as conn:  # `policy_gate` span: apply_gate
+            route = await apply_gate(
+                conn,
+                case_id,
+                number,
+                now=self._clock,
+                coordinator_channel=self._coordinator_channel,
+            )
         return {"route": route.value}
 
     async def _enter(self, state: CaseThread, to: CaseState, summary: str) -> CaseThread:
@@ -262,7 +263,9 @@ class CaseNodes:
     async def decide(self, state: CaseThread) -> CaseThread:
         """Apply a person's decision (SPEC-16 commit 2); its row was recorded before resume."""
         review_id = uuid.UUID(state.get("signal", {})["review_id"])
-        with tracer("lanyard.workflow").start_as_current_span("workflow.review"):
+        with tracer("lanyard.workflow").start_as_current_span(
+            "workflow.review", attributes=genai.LANGFUSE_STEP
+        ):
             async with self._db.transaction(state["tenant_id"]) as conn:
                 next_node = await apply_review(
                     conn,
@@ -278,16 +281,15 @@ class CaseNodes:
         right-to-work check, a corrected value): no document is read again (R16-1, R16-2)."""
         review_id = state.get("signal", {})["review_id"]
         number = state.get("passes", 0)
-        with tracer("lanyard.workflow").start_as_current_span("workflow.regate"):
-            async with self._db.transaction(state["tenant_id"]) as conn:
-                route = await apply_gate(
-                    conn,
-                    state["case_id"],
-                    number,
-                    now=self._clock,
-                    coordinator_channel=self._coordinator_channel,
-                    attempt=f"review:{review_id}",
-                )
+        async with self._db.transaction(state["tenant_id"]) as conn:
+            route = await apply_gate(
+                conn,
+                state["case_id"],
+                number,
+                now=self._clock,
+                coordinator_channel=self._coordinator_channel,
+                attempt=f"review:{review_id}",
+            )
         return {"route": route.value, "next": route.value}
 
     async def timer(self, state: CaseThread) -> CaseThread:

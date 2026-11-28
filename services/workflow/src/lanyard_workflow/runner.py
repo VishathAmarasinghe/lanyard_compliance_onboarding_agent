@@ -19,6 +19,7 @@ from langgraph.types import Command
 from py_common.db import Database
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError, StaleMessage
+from py_common.telemetry import workflow_span
 from sqlalchemy import text
 
 from lanyard_workflow import cases
@@ -42,6 +43,11 @@ class CaseRunner:
     def _config(case_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": case_id}}
 
+    async def _invoke(self, tenant: str, case_id: str, step: str, value: Any) -> None:
+        """One graph run, as an `invoke_workflow` span; transitions are events on it."""
+        with workflow_span(step, case_id=case_id, tenant_id=tenant):
+            await self._graph.ainvoke(value, self._config(case_id))
+
     async def _uncovered(self, tenant: str, case_id: str) -> list[str]:
         async with self._db.transaction(tenant) as conn:
             return await uncovered_uploads(conn, case_id)
@@ -52,18 +58,18 @@ class CaseRunner:
         snapshot = await self._graph.aget_state(config)
         if not snapshot.values:
             start: CaseThread = {"tenant_id": tenant, "case_id": case_id, "passes": 0}
-            await self._graph.ainvoke(start, config)
+            await self._invoke(tenant, case_id, "start", start)
             return True
         if snapshot.next and not snapshot.interrupts:
             # A run that stopped mid-way (a crash): continue from the last checkpoint.
-            await self._graph.ainvoke(None, config)
+            await self._invoke(tenant, case_id, "continue", None)
             return True
         if (
             snapshot.interrupts
             and snapshot.values.get("at") != "closed"
             and await self._uncovered(tenant, case_id)
         ):
-            await self._graph.ainvoke(Command(resume=FILES_ARRIVED), config)
+            await self._invoke(tenant, case_id, "files_arrived", Command(resume=FILES_ARRIVED))
             return True
         return False
 
@@ -83,12 +89,14 @@ class CaseRunner:
                 raise CaseBusy("the case is running elsewhere")
             snapshot = await self._graph.aget_state(config)
             if snapshot.values and snapshot.next and not snapshot.interrupts:
-                await self._graph.ainvoke(None, config)  # finish a crashed run first
+                await self._invoke(tenant, case_id, "continue", None)  # finish a crashed run
                 snapshot = await self._graph.aget_state(config)
             if not snapshot.interrupts:
                 log.warning("case thread is not paused; signal not delivered")
                 return False
-            await self._graph.ainvoke(Command(resume=signal), config)
+            await self._invoke(
+                tenant, case_id, str(signal.get("kind", "signal")), Command(resume=signal)
+            )
             while await self._step(tenant, case_id):
                 pass
         if await self._uncovered(tenant, case_id):

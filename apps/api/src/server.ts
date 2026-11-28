@@ -1,4 +1,6 @@
 // The API process: connect the stores, build the app, listen, and shut down cleanly on SIGTERM.
+import { initTelemetry, shutdownTelemetry } from "@lanyard/ts-common/telemetry";
+
 import { buildApp, type AppDependencies } from "./app.js";
 import { loadConfig } from "./config.js";
 import { Database, poolConfig } from "./db/database.js";
@@ -8,11 +10,20 @@ import { GooglePushVerifier } from "./intake/adapters/gmail/push.js";
 import { GmailRuntime } from "./intake/adapters/gmail/runtime.js";
 import { DatabaseCursorStore, GmailSync } from "./intake/adapters/gmail/sync.js";
 import { ValkeyStore } from "./kv/store.js";
+import { mask } from "./logging/mask.js";
 import { S3ObjectStore } from "./storage/object-store.js";
 import { CaseChangeHub, PostgresCaseListener } from "./stream/notifications.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  // Spans to the collector over OTLP/HTTP, masked first (SPEC-21).
+  initTelemetry({
+    serviceName: "api",
+    mask,
+    endpoint: config.telemetry.otlpEndpoint,
+    environment: config.environment,
+    release: config.telemetry.release,
+  });
   const db = Database.connect(config.postgres);
   const kv = ValkeyStore.connect(config.valkey);
   const quarantine = new S3ObjectStore(config.s3);
@@ -84,7 +95,7 @@ async function main(): Promise<void> {
       await gmail?.stop();
       await app.close();
       await listener.stop();
-      await Promise.allSettled([db.close(), kv.close()]);
+      await Promise.allSettled([db.close(), kv.close(), shutdownTelemetry()]);
       quarantine.close();
     } finally {
       clearTimeout(timer);

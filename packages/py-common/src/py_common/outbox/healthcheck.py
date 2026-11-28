@@ -1,7 +1,8 @@
-"""Container health check: `python -m py_common.outbox.healthcheck` exits 0 while the relay runs."""
+"""Container health check, kept for compatibility: the image runs
+`python -m py_common.heartbeat relay`, which does not import the relay."""
 
 import sys
 
-from py_common.outbox.relay import heartbeat_is_fresh
+from py_common.heartbeat import main
 
-sys.exit(0 if heartbeat_is_fresh() else 1)
+sys.exit(main(["relay"]))

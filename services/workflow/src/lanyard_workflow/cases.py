@@ -15,6 +15,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from lanyard_contracts.case import CASE_CHANGED_CHANNEL, CaseChanged, CaseState
+from opentelemetry import trace
+from py_common.telemetry import set_attributes
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -192,8 +194,28 @@ async def transition(
     from lanyard_workflow.scheduler.timers import schedule_state_timers
 
     await schedule_state_timers(conn, moved, previous=case.state)
+    record_transition(case, to)
     log.info("case moved", extra={"case_id": case_id, "from": case.state.value, "to": to.value})
     return moved
+
+
+def record_transition(case: CaseRow, to: CaseState) -> None:
+    """A state transition as an event on the current `invoke_workflow` span (section 23)."""
+    span = trace.get_current_span()
+    if not span.is_recording():
+        return
+    span.add_event(
+        "lanyard.case.transition",
+        {"lanyard.case.state_from": case.state.value, "lanyard.case.state_to": to.value},
+    )
+    set_attributes(
+        span,
+        {
+            "lanyard.case_id": case.id,
+            "lanyard.client_id": case.client_id,
+            "lanyard.case.state_to": to.value,
+        },
+    )
 
 
 async def client_settings(conn: AsyncConnection, client_id: str | None) -> dict[str, Any]:

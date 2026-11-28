@@ -171,3 +171,26 @@ def test_message_ids_are_stable() -> None:
     assert message_id(TENANT, "case.files_ready", upload) != message_id(
         "rival", "case.files_ready", upload
     )
+
+
+async def test_each_file_is_a_scan_span_in_the_uploads_trace(clamd: FakeClamd) -> None:
+    """SPEC-21 R21-1: `scan` carries the verdict, the true file type and the signature age, and
+    joins the trace the request carried; the events it publishes continue that trace."""
+    from py_common.telemetry import continue_trace, current_traceparent, trace_id_of, workflow_span
+    from py_common.telemetry.testing import capture_spans
+
+    spans = capture_spans()
+    store, publisher = MemoryObjectStore(), RecordingPublisher()
+    scan = worker(store, clamd, publisher)
+    with workflow_span("webhook"):
+        traceparent = current_traceparent()
+    with continue_trace(traceparent):
+        await scan.handle(request(store, uuid.uuid4(), "degree.pdf", pdf_bytes(), 1))
+    (span,) = [s for s in spans.get_finished_spans() if s.name == "scan"]
+    attributes = span.attributes or {}
+    assert f"{span.context.trace_id:032x}" == trace_id_of(traceparent)
+    assert attributes["lanyard.scan.verdict"] == "passed"
+    assert list(attributes["lanyard.scan.true_type"]) == ["application/pdf"]  # type: ignore[arg-type]
+    assert float(attributes["lanyard.scan.signature_age_s"]) >= 0  # type: ignore[arg-type]
+    assert attributes["lanyard.scan.replayed"] is False
+    assert all(trace_id_of(e.traceparent) == trace_id_of(traceparent) for e in publisher.published)

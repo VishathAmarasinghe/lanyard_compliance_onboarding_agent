@@ -4,6 +4,7 @@
 // the change commits. Rows carry `producer = 'api'` (a row-level policy refuses anything else);
 // the SPEC-04 relay publishes them. A repeated idempotency key or message ID inserts nothing.
 import { EnvelopeSchema, type Envelope } from "@lanyard/ts-common/contracts";
+import { currentTraceparent } from "@lanyard/ts-common/telemetry";
 
 import type { Tx } from "../db/database.js";
 import { uuidv7 } from "../ids.js";
@@ -35,7 +36,8 @@ export function buildEnvelope<K extends EnvelopeType>(
     case_id: options.caseId ?? null,
     expected_case_version: options.expectedCaseVersion ?? null,
     occurred_at: (options.occurredAt ?? new Date()).toISOString(),
-    traceparent: options.traceparent ?? null,
+    // The current trace travels with the message, so one case is one trace (SPEC-21).
+    traceparent: options.traceparent === undefined ? currentTraceparent() : options.traceparent,
     idempotency_key: options.idempotencyKey,
     payload,
   });

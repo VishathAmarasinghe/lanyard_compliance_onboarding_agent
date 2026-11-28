@@ -107,6 +107,11 @@ class Scanner:
             max_expansion_ratio=settings.max_expansion_ratio,
         )
 
+    @property
+    def signature_age_s(self) -> float | None:
+        """The last signature age read from clamd, for the `scan` span."""
+        return self._age_s
+
     async def ensure_fresh_signatures(self) -> float:
         """The signature age in seconds; `ScannerUnavailable` when it is over the limit (R07-3)."""
         now = time.monotonic()

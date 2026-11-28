@@ -19,6 +19,9 @@ header `x-rpc-status: error`; the detail never carries personal data.
 handler can trust it to keep an operation for one caller (only the API may switch a policy
 version on or off). `RpcClient` is the Python side of a request, used by the read-only Lanyard
 MCP server for its policy lookup (SPEC-19 R19-5).
+
+Trace context rides in a `traceparent` header, so an admin's test search shows in the same trace
+as the API request that asked it (SPEC-21).
 """
 
 from __future__ import annotations
@@ -39,11 +42,16 @@ from aio_pika.abc import (
     AbstractIncomingMessage,
     AbstractQueue,
 )
+from opentelemetry.trace import SpanKind
+
+from py_common.telemetry.context import continue_trace, current_traceparent
+from py_common.telemetry.spans import start_span
 
 log = logging.getLogger(__name__)
 
 TENANT_HEADER = "x-tenant-id"
 STATUS_HEADER = "x-rpc-status"
+TRACEPARENT_HEADER = "traceparent"
 _TENANT = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 
 EXCHANGE = "lanyard"
@@ -117,8 +125,24 @@ class RpcServer:
         if not _TENANT.match(tenant):
             return "error", _error("bad_request", "the request names no valid tenant")
         token = _sender.set(request.user_id or None)
+        traceparent = headers.get(TRACEPARENT_HEADER)
         try:
-            body = await asyncio.wait_for(self._handler(tenant, request.body), self._timeout_s)
+            with (
+                continue_trace(str(traceparent) if traceparent else None),
+                start_span(
+                    f"{self.queue_name} process",
+                    {
+                        "messaging.system": "rabbitmq",
+                        "messaging.operation.type": "process",
+                        "messaging.destination.name": self.queue_name,
+                        "rpc.system": "lanyard-rpc",
+                        "rpc.method": self.name,
+                    },
+                    kind=SpanKind.SERVER,
+                    tracer_name="lanyard.rpc",
+                ),
+            ):
+                body = await asyncio.wait_for(self._handler(tenant, request.body), self._timeout_s)
         except RpcRequestError as error:
             return "error", _error("bad_request", str(error)[:300])
         except TimeoutError:
@@ -208,7 +232,10 @@ class RpcClient:
                     reply_to=REPLY_TO,
                     expiration=self._timeout_s,
                     delivery_mode=DeliveryMode.NOT_PERSISTENT,
-                    headers={TENANT_HEADER: tenant},
+                    headers={
+                        TENANT_HEADER: tenant,
+                        **({TRACEPARENT_HEADER: tp} if (tp := current_traceparent()) else {}),
+                    },
                     user_id=self._user,
                 ),
                 routing_key=queue,

@@ -25,6 +25,16 @@ const EnvSchema = z.object({
   API_PORT: int(1, 65535).default(4000),
   API_TRUST_PROXY: bool.default(false),
   API_PUBLIC_URL: z.url().default("http://localhost:4000"),
+  // Telemetry (SPEC-21): the collector's OTLP/HTTP address (empty: record, export nothing), and
+  // the case page's trace link, with {trace_id} where the trace goes (empty: no link).
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.union([z.url(), z.literal("")]).default(""),
+  TRACE_URL_TEMPLATE: z
+    .string()
+    .default("")
+    .refine((v) => v === "" || (v.includes("{trace_id}") && /^https?:\/\//.test(v)), {
+      message: "must be an http(s) URL containing {trace_id}",
+    }),
+  LANYARD_RELEASE: z.string().optional(),
 
   POSTGRES_HOST: z.string().default("127.0.0.1"),
   POSTGRES_PORT: int(1, 65535).optional(),
@@ -109,6 +119,7 @@ export interface Config {
   port: number;
   trustProxy: boolean;
   publicUrl: string;
+  telemetry: { otlpEndpoint: string; traceUrlTemplate: string; release: string | undefined };
   postgres: {
     host: string;
     port: number;
@@ -205,6 +216,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     port: env.API_PORT,
     trustProxy: env.API_TRUST_PROXY,
     publicUrl: env.API_PUBLIC_URL,
+    telemetry: {
+      otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+      traceUrlTemplate: env.TRACE_URL_TEMPLATE,
+      release: env.LANYARD_RELEASE,
+    },
     postgres: {
       host: env.POSTGRES_HOST,
       port: env.POSTGRES_PORT ?? env.POSTGRES_HOST_PORT,

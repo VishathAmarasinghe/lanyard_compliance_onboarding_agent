@@ -23,7 +23,7 @@ from types import MappingProxyType
 from typing import Any, TextIO
 
 from py_common.masking import mask, mask_value
-from py_common.telemetry import current_trace_ids
+from py_common.telemetry.context import current_trace_ids
 
 _context: ContextVar[Mapping[str, Any]] = ContextVar(
     "lanyard_log_context", default=MappingProxyType({})
@@ -78,7 +78,9 @@ def configure_logging(service: str, level: str = "INFO", stream: TextIO | None =
     handler = logging.StreamHandler(stream or sys.stdout)
     handler.setFormatter(JsonFormatter(service))
     root = logging.getLogger()
-    root.handlers[:] = [handler]
+    # Keep handlers that must survive reconfiguration (telemetry's log shipping).
+    kept = [h for h in root.handlers if getattr(h, "keep_on_reconfigure", False)]
+    root.handlers[:] = [handler, *kept]
     root.setLevel(level.upper())
     for noisy in ("aiormq", "aio_pika", "botocore", "urllib3"):
         logging.getLogger(noisy).setLevel(max(logging.WARNING, root.level))

@@ -28,6 +28,7 @@ from lanyard_agent_tools import CaseFacts, ToolServices
 from lanyard_contracts.case import Reason, Route
 from lanyard_contracts.proposal import ProposedRoute
 from py_common.db import Database
+from py_common.telemetry import metrics as m
 from sqlalchemy import text
 
 from lanyard_workflow import cases
@@ -264,6 +265,8 @@ class AgentChecker:
                     "case parked as model unavailable for too long",
                     extra={"alert": "model_unavailable", "case_id": facts.case_id},
                 )
+                # The Grafana alert "case parked as model unavailable" fires on this (R21-5).
+                m.model_unavailable_alerts.add(1, {"client_id": facts.client_id})
                 await cases.append_event(
                     conn,
                     case,

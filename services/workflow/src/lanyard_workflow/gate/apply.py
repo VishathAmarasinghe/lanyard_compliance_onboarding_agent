@@ -26,6 +26,9 @@ from typing import Any
 from lanyard_agent_tools.facts import EmailTemplate
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Route
 from lanyard_contracts.common import EmailPurpose
+from opentelemetry import trace
+from py_common.telemetry import gate_span, set_attributes
+from py_common.telemetry import metrics as m
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -241,7 +244,68 @@ async def apply_gate(
     coordinator_channel: str,
     attempt: str | None = None,
 ) -> Route:
-    """Decide, record, move the case and write its actions; returns the final route."""
+    """Decide, record, move the case and write its actions; returns the final route.
+
+    The whole decision is one `policy_gate` span: proposed and final route, and the conditions
+    that changed it (architecture section 23)."""
+    with gate_span(case_id=case_id):
+        return await _apply_gate(
+            conn,
+            case_id,
+            pass_number,
+            now=now,
+            coordinator_channel=coordinator_channel,
+            attempt=attempt,
+        )
+
+
+def _record_gate(decision: GateDecision, client_id: str | None, degraded: bool) -> None:
+    span = trace.get_current_span()
+    set_attributes(
+        span,
+        {
+            "lanyard.client_id": client_id,
+            "lanyard.gate.proposed_route": decision.proposed.value,
+            "lanyard.gate.final_route": decision.route.value,
+            "lanyard.gate.changed": decision.changed,
+            "lanyard.gate.conditions": decision.condition_codes(),
+            "lanyard.gate.frozen": decision.frozen,
+            "lanyard.gate.degraded": degraded,
+            "lanyard.gate.version": GATE_VERSION,
+        },
+    )
+    m.gate_decisions.add(
+        1,
+        {
+            "client_id": client_id or "none",
+            "proposed": decision.proposed.value,
+            "final": decision.route.value,
+            "changed": str(decision.changed).lower(),
+        },
+    )
+
+
+async def _record_case_cost(conn: AsyncConnection, case_id: str, client_id: str | None) -> None:
+    """The case's model cost so far, behind the dashboard's cost per case and client (R21-2)."""
+    cost = (
+        await conn.execute(
+            text("SELECT COALESCE(sum(cost_usd), 0) FROM agent_runs WHERE case_id = :case"),
+            {"case": case_id},
+        )
+    ).scalar_one()
+    set_attributes(trace.get_current_span(), {"lanyard.case.cost_usd": float(cost)})
+    m.case_cost.record(float(cost), {"client_id": client_id or "none"})
+
+
+async def _apply_gate(
+    conn: AsyncConnection,
+    case_id: str,
+    pass_number: int,
+    *,
+    now: Callable[[], datetime],
+    coordinator_channel: str,
+    attempt: str | None,
+) -> Route:
     case = await cases.get_case(conn, case_id, lock=True)
     if case is None:
         raise LookupError(f"no case {case_id}")
@@ -255,6 +319,8 @@ async def apply_gate(
     current = now()
     inputs = await load_gate_inputs(conn, case, summary, today=current.date())
     decision = decide(inputs)
+    _record_gate(decision, case.client_id, bool(inputs.degraded_reasons))
+    await _record_case_cost(conn, case_id, case.client_id)
     versions = await _run_versions(conn, summary.run_id)
     await conn.execute(
         text(

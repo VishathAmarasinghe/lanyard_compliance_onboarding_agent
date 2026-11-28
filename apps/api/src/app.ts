@@ -25,6 +25,7 @@ import type { Database } from "./db/database.js";
 import { healthRoutes, type ReadinessCheck } from "./health/routes.js";
 import { idempotencyPlugin } from "./http/idempotency.js";
 import { registerProblemHandlers } from "./http/problem.js";
+import { tracingPlugin } from "./http/tracing.js";
 import { reviewRoutes } from "./review/routes.js";
 import { uuidv7 } from "./ids.js";
 import type { PushVerifier } from "./intake/adapters/gmail/push.js";
@@ -84,6 +85,8 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     return503OnClosing: true,
   }).withTypeProvider<ZodTypeProvider>();
 
+  // Before any route: every handler runs inside its request's span (SPEC-21).
+  await app.register(tracingPlugin);
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerProblemHandlers(app);
@@ -169,7 +172,11 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     async (v1) => {
       const cookies = { secure: config.auth.cookieSecure };
       await v1.register(authRoutes, { auth, cookies });
-      await v1.register(caseRoutes, { db: deps.db, signer });
+      await v1.register(caseRoutes, {
+        db: deps.db,
+        signer,
+        traceUrlTemplate: config.telemetry.traceUrlTemplate,
+      });
       await v1.register(reviewRoutes, { db: deps.db });
       await v1.register(batchRoutes, { db: deps.db });
       await v1.register(adminRoutes, { db: deps.db, rpc });

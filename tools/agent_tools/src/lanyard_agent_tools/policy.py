@@ -12,6 +12,7 @@ from datetime import date
 from lanyard_contracts.api import ToolRisk
 from lanyard_contracts.settings import ApprovalMode
 from lanyard_search_policy import InvalidQuery, ScopeError, SearchScope, SearchUnavailable
+from lanyard_search_policy.telemetry import record_result, retrieval
 from lanyard_tool_registry import RetryPolicy, ToolContext, ToolError, ToolUnavailable
 from pydantic import BaseModel, Field
 
@@ -88,7 +89,10 @@ async def search_policy(args: SearchInput, ctx: ToolContext) -> SearchOutput:
             country=ctx.country,
             contract_type=ctx.contract_type,
         )
-        result = await services.search.search(scope, query)
+        top_k = getattr(getattr(services.search, "settings", None), "top_k", None)
+        with retrieval(scope, top_k=top_k) as span:
+            result = await services.search.search(scope, query)
+            record_result(span, result, client_id=ctx.client_id)
     except (InvalidQuery, ScopeError) as error:
         raise ToolError(str(error)) from None
     except SearchUnavailable as error:

@@ -10,10 +10,15 @@ records role, provider, snapshot, prompt name and version (when the caller passe
 run config's metadata), tokens, cost and latency, and adds them to the current run. The run is a
 context variable, so concurrent runs in one process never mix their totals. Content never
 reaches the ledger or the log line, only counts.
+
+Each call is also a `chat` span (architecture section 23: snapshot, prompt name and version,
+tokens, cost, latency) under the caller's current span, and adds to the cost and token metrics
+behind the dashboard's cost per client (SPEC-21 R21-1, R21-2).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Iterator, Mapping
@@ -28,8 +33,12 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from lanyard_contracts.case import CostSummary
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from py_common.llm.config import Price
+from py_common.telemetry import genai as g
+from py_common.telemetry import metrics as m
+from py_common.telemetry.spans import clean_attributes, tracer
 
 log = logging.getLogger(__name__)
 
@@ -80,11 +89,16 @@ def _or(value: Decimal | None, default: Decimal) -> Decimal:
     return value if value is not None else default
 
 
-def cost_of(usage: TokenUsage, price: Price) -> Decimal:
-    """USD for one call. `input_tokens` includes cached reads and cache writes (LangChain)."""
+def split_input(usage: TokenUsage) -> tuple[int, int, int]:
+    """(fresh, cache read, cache write): `input_tokens` includes both cache forms (LangChain)."""
     cache_read = min(usage.cache_read_tokens, usage.input_tokens)
     cache_write = min(usage.cache_write_tokens, usage.input_tokens - cache_read)
-    fresh = usage.input_tokens - cache_read - cache_write
+    return usage.input_tokens - cache_read - cache_write, cache_read, cache_write
+
+
+def cost_of(usage: TokenUsage, price: Price) -> Decimal:
+    """USD for one call."""
+    fresh, cache_read, cache_write = split_input(usage)
     total = (
         Decimal(fresh) * price.input
         + Decimal(cache_read) * _or(price.cached_input, price.input)
@@ -121,6 +135,7 @@ class RunLedger:
     degraded_reasons: list[str] = field(default_factory=list)
     snapshots: dict[str, str] = field(default_factory=dict)
     prompt_versions: dict[str, int] = field(default_factory=dict)
+    client_id: str | None = None
 
     @property
     def degraded(self) -> bool:
@@ -192,6 +207,28 @@ class _Started:
     at: float
     metadata: Mapping[str, Any]
     run: RunLedger | None
+    span: Span | None = None
+
+
+def _start_chat_span(metadata: Mapping[str, Any], run: RunLedger | None) -> Span:
+    """A `chat` span under the caller's current span; ended by `on_llm_end` or `on_llm_error`."""
+    version = _as_version(metadata.get(META_PROMPT_VERSION))
+    attributes = {
+        g.SPAN_TYPE: g.SPAN_CHAT,
+        g.GEN_AI_OPERATION_NAME: g.OP_CHAT,
+        g.GEN_AI_PROVIDER_NAME: metadata.get(META_PROVIDER),
+        g.GEN_AI_REQUEST_MODEL: metadata.get(META_MODEL),
+        "lanyard.llm.role": metadata.get(META_ROLE),
+        "lanyard.llm.attempt": metadata.get(META_ATTEMPT),
+        "lanyard.prompt.name": metadata.get(META_PROMPT_NAME),
+        "lanyard.prompt.version": version,
+        g.LF_PROMPT_NAME: metadata.get(META_PROMPT_NAME),
+        g.LF_PROMPT_VERSION: version,
+        g.CLIENT_ID: run.client_id if run is not None else None,
+    }
+    return tracer("lanyard.llm").start_span(
+        g.SPAN_CHAT, kind=SpanKind.CLIENT, attributes=clean_attributes(attributes)
+    )
 
 
 class UsageCallback(BaseCallbackHandler):
@@ -214,7 +251,8 @@ class UsageCallback(BaseCallbackHandler):
         metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        self._started[run_id] = _Started(time.monotonic(), dict(metadata or {}), _current.get())
+        meta, run = dict(metadata or {}), _current.get()
+        self._started[run_id] = _Started(time.monotonic(), meta, run, _start_chat_span(meta, run))
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         started = self._started.pop(run_id, None)
@@ -239,6 +277,7 @@ class UsageCallback(BaseCallbackHandler):
         )
         if started.run is not None:
             started.run.add(call)
+        _finish_chat(started, call, message)
         log.info(
             "model call",
             extra={
@@ -257,7 +296,60 @@ class UsageCallback(BaseCallbackHandler):
         )
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
-        self._started.pop(run_id, None)
+        started = self._started.pop(run_id, None)
+        if started is not None and started.span is not None:
+            started.span.record_exception(error)
+            started.span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+            started.span.end()
+
+
+def _finish_chat(started: _Started, call: ModelCall, message: AIMessage | None) -> None:
+    labels = {
+        "role": call.role or "unknown",
+        "provider": call.provider or "unknown",
+        "model": call.model or "unknown",
+        "attempt": call.attempt or "primary",
+        "client_id": (started.run.client_id if started.run else None) or "none",
+    }
+    m.llm_calls.add(1, labels)
+    m.llm_tokens.add(call.usage.input_tokens, {**labels, "direction": "input"})
+    m.llm_tokens.add(call.usage.output_tokens, {**labels, "direction": "output"})
+    m.llm_cost.add(float(call.cost_usd), labels)
+    span = started.span
+    if span is None:
+        return
+    response_model = None
+    if message is not None:
+        response_model = (message.response_metadata or {}).get("model_name") or (
+            message.response_metadata or {}
+        ).get("model")
+    span.set_attributes(
+        clean_attributes(
+            {
+                g.GEN_AI_RESPONSE_MODEL: response_model,
+                g.GEN_AI_USAGE_INPUT_TOKENS: call.usage.input_tokens,
+                g.GEN_AI_USAGE_OUTPUT_TOKENS: call.usage.output_tokens,
+                "lanyard.llm.cache_read_tokens": call.usage.cache_read_tokens,
+                "lanyard.llm.cost_usd": float(call.cost_usd),
+                "lanyard.llm.latency_ms": call.latency_ms,
+                # The ledger's own numbers, so Langfuse shows what the run was charged.
+                g.LF_USAGE_DETAILS: json.dumps(_usage_details(call.usage)),
+                g.LF_COST_DETAILS: json.dumps({"total": float(call.cost_usd)}),
+            }
+        )
+    )
+    span.end()
+
+
+def _usage_details(usage: TokenUsage) -> dict[str, int]:
+    """Langfuse usage keys; it sums them for the total, which is the call's input plus output."""
+    fresh, cache_read, cache_write = split_input(usage)
+    details = {"input": fresh, "output": usage.output_tokens}
+    if cache_read:
+        details["input_cache_read"] = cache_read
+    if cache_write:
+        details["input_cache_creation"] = cache_write
+    return details
 
 
 def _as_version(value: object) -> int | None:

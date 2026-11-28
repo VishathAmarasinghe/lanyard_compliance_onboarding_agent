@@ -6,6 +6,7 @@
 // expiration equal to the timeout, so a request nobody took in time is dropped by the broker.
 // One connection and one channel are shared; they are opened on first use and again after a
 // failure. Replies are JSON; a worker's error reply becomes a problem response.
+import { currentTraceparent } from "@lanyard/ts-common/telemetry";
 import { randomUUID } from "node:crypto";
 
 import amqp, { type Channel, type ChannelModel, type ConsumeMessage } from "amqplib";
@@ -121,13 +122,18 @@ export class AmqpRpcClient implements RpcClient {
       }, timeout);
       this.#pending.set(id, { resolve, reject, timer });
     });
+    const traceparent = currentTraceparent();
     channel.publish(EXCHANGE, queue, Buffer.from(JSON.stringify(body)), {
       replyTo: REPLY_TO,
       correlationId: id,
       contentType: "application/json",
       expiration: String(timeout),
       persistent: false,
-      headers: { "x-tenant-id": tenantId },
+      headers: {
+        "x-tenant-id": tenantId,
+        // The worker continues this request's trace (SPEC-21).
+        ...(traceparent ? { traceparent } : {}),
+      },
       // RabbitMQ checks user_id against this connection's user, so a worker can trust it: only
       // the API may switch a policy version on or off (rpc.knowledge `activate`).
       userId: this.#config.username,
