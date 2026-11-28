@@ -1,0 +1,33 @@
+# Lanyard as a read-only MCP server (SPEC-19 R19-5, scope A8): case status, cases needing review
+# and policy lookup over streamable HTTP, scoped to one client by the caller's bearer token. It has
+# no write tools; its database role reads one client-scoped view and nothing else.
+
+[project]
+name = "lanyard-mcp-server"
+version = "0.1.0"
+description = "Read-only Lanyard MCP server: case status, review queue and policy lookup per client"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-contracts",
+    "lanyard-py-common",
+    "mcp>=2.3.0,<3",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "starlette>=0.47,<2",
+    "uvicorn>=0.35,<1",
+]
+
+[project.scripts]
+lanyard-mcp-server = "lanyard_mcp_server.__main__:main"
+
+[tool.uv.sources]
+lanyard-contracts = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_mcp_server"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

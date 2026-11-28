@@ -1,6 +1,7 @@
 """The ingestion worker: `python -m lanyard_ingestion [serve|demo|entities]`.
 
-- `serve` (the default, the container's command) consumes `ingest.requested`.
+- `serve` (the default, the container's command) consumes `ingest.requested` and answers the
+  admin test search and activation on `rpc.knowledge` (SPEC-20 R20-3, R20-4).
 - `demo` indexes `data/policies/` and the entity lists (`make ingest-demo`).
 - `entities` rebuilds `entities__clients` and `entities__institutions`.
 
@@ -17,25 +18,27 @@ import contextlib
 import logging
 import signal
 import sys
-import time
 from pathlib import Path
 
 from py_common.llm.errors import EmbeddingModelMismatch
 from py_common.log import configure_logging
 from py_common.messaging.connection import connect
 from py_common.messaging.consumer import Consumer
+from py_common.messaging.rpc import RpcServer
 from py_common.settings import ServiceSettings, rabbitmq_url
 from py_common.storage import ObjectStore
 from py_common.telemetry import init_telemetry
 
 from lanyard_ingestion.demo import default_policies_dir, ingest_demo
+from lanyard_ingestion.healthcheck import HEARTBEAT_FILE
 from lanyard_ingestion.runtime import open_runtime
+from lanyard_ingestion.search_rpc import QUEUE as KNOWLEDGE_QUEUE
+from lanyard_ingestion.search_rpc import open_knowledge_rpc
 from lanyard_ingestion.worker import IngestWorker
 
 log = logging.getLogger("lanyard_ingestion")
 
 QUEUE = "ingest.requested"
-HEARTBEAT_FILE = Path("/tmp/lanyard-ingestion-heartbeat")  # noqa: S108 - tmpfs in the container
 EXIT_MISMATCH = 3
 
 
@@ -74,8 +77,19 @@ async def serve() -> None:
                 channel=channel,
             )
             await consumer.start(prefetch=runtime.settings.prefetch)
-            log.info("ingestion worker started", extra={"queue": QUEUE})
-            await stop.wait()
+            # Admin requests (test search, activation; R20-3, R20-4) answer on their own channel,
+            # so a long ingestion never blocks them.
+            async with contextlib.AsyncExitStack() as stack:
+                rpc = RpcServer(
+                    name="ingestion.knowledge",
+                    queue=KNOWLEDGE_QUEUE,
+                    handler=await open_knowledge_rpc(runtime, stack),
+                    channel=await connection.channel(),
+                )
+                await rpc.start(prefetch=4)
+                log.info("ingestion worker started", extra={"queue": QUEUE, "rpc": KNOWLEDGE_QUEUE})
+                await stop.wait()
+                await rpc.stop()
             await consumer.stop()
         finally:
             await connection.close()
@@ -120,14 +134,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lanyard-ingestion: refusing to start: {error}", file=sys.stderr)
         return EXIT_MISMATCH
     return 0
-
-
-def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
-    """For the container health check: the process is alive and its loop is running."""
-    try:
-        return time.time() - HEARTBEAT_FILE.stat().st_mtime < max_age_s
-    except FileNotFoundError:
-        return False
 
 
 if __name__ == "__main__":

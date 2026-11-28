@@ -11,6 +11,7 @@ license = "MIT"
 dependencies = [
     "lanyard-contracts",
     "lanyard-py-common",
+    "lanyard-search-policy",
     "docling>=2.154.0,<3",
     "fastembed>=0.9.1,<0.10",
     "langchain>=1.5.2,<2",
@@ -31,6 +32,7 @@ lanyard-ingestion = "lanyard_ingestion.__main__:cli"
 [tool.uv.sources]
 lanyard-contracts = { workspace = true }
 lanyard-py-common = { workspace = true }
+lanyard-search-policy = { workspace = true }
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
