@@ -1,10 +1,12 @@
-// GET /cases, GET /cases/{id}, GET /cases/{id}/record (architecture section 18, SPEC-05).
+// GET /cases, GET /cases/{id}, GET /cases/{id}/record (architecture section 18, SPEC-05), and
+// GET /cases/{id}/documents/{docId}/url: a short-lived signed link to a clean file (R17-1).
 import {
   CaseDetailSchema,
   CaseListQuerySchema,
   CaseListResponseSchema,
   CaseRecordSchema,
   ProblemSchema,
+  SignedUrlResponseSchema,
 } from "@lanyard/ts-common/contracts";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -12,6 +14,7 @@ import { z } from "zod";
 import { authOf, requireRole, STAFF } from "../auth/plugin.js";
 import type { Database } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
+import type { CleanUrlSigner } from "../storage/signer.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
 import { toCaseDetail, toCaseSummary } from "./mappers.js";
 import { toCaseRecord } from "./record.js";
@@ -27,7 +30,14 @@ const CaseParams = z.strictObject({
   id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
 });
 
-export const caseRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, { db }) => {
+const DocumentParams = CaseParams.extend({ docId: z.uuid() });
+
+export interface CaseRouteOptions {
+  db: Database;
+  signer: CleanUrlSigner;
+}
+
+export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (app, { db, signer }) => {
   app.get(
     "/cases",
     {
@@ -100,6 +110,36 @@ export const caseRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       );
       if (!rows) throw new HttpProblem(404, "No such case.");
       return toCaseRecord(rows, toCaseDetail(rows, request.log));
+    },
+  );
+
+  app.get(
+    "/cases/:id/documents/:docId/url",
+    {
+      preValidation: requireRole(...STAFF),
+      schema: {
+        tags: ["cases"],
+        summary: "A short-lived signed link to a document's clean copy (the viewer loads it)",
+        params: DocumentParams,
+        response: { 200: SignedUrlResponseSchema, 401: ProblemSchema, 404: ProblemSchema },
+      },
+    },
+    async (request) => {
+      const auth = authOf(request);
+      const document = await db.transaction(
+        { tenantId: auth.tenantId, userId: auth.userId },
+        (trx) =>
+          trx
+            .selectFrom("api_case_documents")
+            .select(["clean_key", "filename"])
+            .where("case_id", "=", request.params.id)
+            .where("document_id", "=", request.params.docId)
+            .executeTakeFirst(),
+      );
+      // Another client's case, a deleted file, a file that never passed: all look the same.
+      if (!document?.clean_key) throw new HttpProblem(404, "No such document.");
+      const link = await signer.sign(document.clean_key, document.filename);
+      return { url: link.url, expires_at: link.expiresAt.toISOString() };
     },
   );
 };

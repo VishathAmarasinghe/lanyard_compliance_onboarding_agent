@@ -168,6 +168,29 @@ export function toCaseDetail(
     pending_approvals: Number(row.pending_approvals ?? 0),
     // The trace link arrives with observability (SPEC-21).
     trace_url: null,
+    runs: rows.runs.map((r) => ({
+      run_id: r.run_id,
+      started_at: iso(r.started_at),
+      outcome: r.outcome,
+      degraded: r.degraded ?? false,
+      budget_hit: r.budget_hit,
+      model_calls: Number(r.model_calls ?? 0),
+      tool_calls: Number(r.tool_calls ?? 0),
+      tokens_in: Number(r.tokens_in ?? 0),
+      tokens_out: Number(r.tokens_out ?? 0),
+      cost_usd: normaliseMoney(r.cost_usd),
+      duration_ms: Number(r.duration_ms ?? 0),
+    })),
+    triage_options: rows.triageOptions.map((o) => ({
+      placement_id: o.placement_id,
+      client_id: o.client_id,
+      client_name: o.client_name,
+      role: o.role,
+      start_date: o.start_date,
+    })),
+    final_route: row.final_route,
+    closed_reason: row.closed_reason,
+    rule_set_version: row.rule_set_version,
   });
   return { detail, reasons, items, extractions, versions };
 }

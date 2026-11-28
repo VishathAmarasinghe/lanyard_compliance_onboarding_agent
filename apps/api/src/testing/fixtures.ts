@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { hash } from "@node-rs/argon2";
 import pg from "pg";
 
-import { buildApp, type App } from "../app.js";
+import { buildApp, type App, type AppDependencies } from "../app.js";
 import { loadConfig, type Config } from "../config.js";
 import { Database, poolConfig } from "../db/database.js";
 import { ValkeyStore } from "../kv/store.js";
@@ -44,6 +44,19 @@ export function adminPool(): pg.Pool {
 }
 
 const TENANT_TABLES = [
+  "audit_samples",
+  "dataset_candidates",
+  "reviews",
+  "approvals",
+  "signoff_tokens",
+  "batch_rows",
+  "batches",
+  "mcp_tool_grants",
+  "mcp_tool_descriptions",
+  "mcp_connections",
+  "tool_enablement",
+  "requirements",
+  "rule_sets",
   "outbox",
   "inbox",
   "case_events",
@@ -226,6 +239,7 @@ export interface TestApp extends App {
 export async function startApp(
   tenant: TestTenant,
   env: Record<string, string> = {},
+  extra: Pick<AppDependencies, "rpc" | "signer" | "signoffSecret"> = {},
 ): Promise<TestApp> {
   const config = loadConfig({
     ...process.env,
@@ -238,7 +252,15 @@ export async function startApp(
   const kv = ValkeyStore.connect(config.valkey);
   const quarantine = new S3ObjectStore(config.s3);
   const hub = new CaseChangeHub();
-  const built = await buildApp({ config, db, kv, quarantine, caseChanges: hub, logger: false });
+  const built = await buildApp({
+    config,
+    db,
+    kv,
+    quarantine,
+    caseChanges: hub,
+    logger: false,
+    ...extra,
+  });
   const listener = new PostgresCaseListener(
     poolConfig(config.postgres, "lanyard-api-it"),
     hub,

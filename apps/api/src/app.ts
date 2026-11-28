@@ -14,15 +14,18 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 
+import { adminRoutes } from "./admin/routes.js";
 import { authPlugin } from "./auth/plugin.js";
 import { authRoutes } from "./auth/routes.js";
 import { AuthService } from "./auth/service.js";
+import { batchRoutes } from "./batches/routes.js";
 import { caseRoutes } from "./cases/routes.js";
 import type { Config } from "./config.js";
 import type { Database } from "./db/database.js";
 import { healthRoutes, type ReadinessCheck } from "./health/routes.js";
 import { idempotencyPlugin } from "./http/idempotency.js";
 import { registerProblemHandlers } from "./http/problem.js";
+import { reviewRoutes } from "./review/routes.js";
 import { uuidv7 } from "./ids.js";
 import type { PushVerifier } from "./intake/adapters/gmail/push.js";
 import type { GmailSync } from "./intake/adapters/gmail/sync.js";
@@ -30,7 +33,11 @@ import { intakeRoutes } from "./intake/routes.js";
 import { IntakeService } from "./intake/service.js";
 import type { KeyValueStore } from "./kv/store.js";
 import { loggerOptions } from "./logging/logger.js";
+import { AmqpRpcClient, type RpcClient } from "./rpc/client.js";
+import { resolveSecret } from "./secrets.js";
+import { signoffRoutes } from "./signoff/routes.js";
 import type { QuarantineWriter } from "./storage/object-store.js";
+import { S3CleanUrlSigner, type CleanUrlSigner } from "./storage/signer.js";
 import type { CaseChangeSource } from "./stream/notifications.js";
 import { streamRoutes } from "./stream/routes.js";
 
@@ -46,6 +53,12 @@ export interface AppDependencies {
   pushVerifier?: PushVerifier;
   readiness?: Record<string, ReadinessCheck>;
   logger?: boolean;
+  /** Signs short-lived links to clean files (SPEC-17); built from the settings by default. */
+  signer?: CleanUrlSigner;
+  /** Request and reply to workers (ADR-0040); built from the settings by default. */
+  rpc?: RpcClient;
+  /** The sign-off link secret (SPEC-18); resolved from its reference by default. */
+  signoffSecret?: () => Promise<string>;
 }
 
 export interface App {
@@ -53,6 +66,7 @@ export interface App {
   auth: AuthService;
   intake: IntakeService;
   gmailSync: GmailSync | null;
+  rpc: RpcClient;
 }
 
 const DOCS_PREFIX = "/v1/docs";
@@ -91,7 +105,9 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
       openapi: "3.1.0",
       info: {
         title: "Lanyard API",
-        description: "The edge of Lanyard: email intake, uploads, login and case reads.",
+        description:
+          "The edge of Lanyard: email intake, uploads, login, cases, review, approvals, " +
+          "client sign-off, roster batches and admin.",
         version: "0.1.0",
       },
       components: {
@@ -133,11 +149,35 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     },
   });
 
+  const signer = deps.signer ?? new S3CleanUrlSigner(config.s3);
+  const rpc = deps.rpc ?? new AmqpRpcClient(config.rabbitmq);
+  app.addHook("onClose", async () => rpc.close());
+  let secret: Promise<string> | null = null;
+  const signoffSecret =
+    deps.signoffSecret ??
+    (() => {
+      secret ??= resolveSecret(config.signoff.secretRef, config.secretsDir).catch(
+        (error: unknown) => {
+          secret = null;
+          throw error;
+        },
+      );
+      return secret;
+    });
+
   await app.register(
     async (v1) => {
       const cookies = { secure: config.auth.cookieSecure };
       await v1.register(authRoutes, { auth, cookies });
-      await v1.register(caseRoutes, { db: deps.db });
+      await v1.register(caseRoutes, { db: deps.db, signer });
+      await v1.register(reviewRoutes, { db: deps.db });
+      await v1.register(batchRoutes, { db: deps.db });
+      await v1.register(adminRoutes, { db: deps.db, rpc });
+      await v1.register(signoffRoutes, {
+        db: deps.db,
+        tenantId: config.tenantId,
+        secret: signoffSecret,
+      });
       await v1.register(streamRoutes, { source: deps.caseChanges, auth });
       await v1.register(intakeRoutes, {
         db: deps.db,
@@ -155,5 +195,5 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     { prefix: "/v1" },
   );
 
-  return { app, auth, intake, gmailSync };
+  return { app, auth, intake, gmailSync, rpc };
 }

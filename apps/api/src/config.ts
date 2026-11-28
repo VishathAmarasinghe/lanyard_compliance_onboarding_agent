@@ -45,6 +45,19 @@ const EnvSchema = z.object({
   S3_BUCKET_CLEAN: z.string().default("clean"),
   S3_API_ACCESS_KEY: z.string().min(1),
   S3_API_SECRET_KEY: z.string().min(1),
+  /** The storage address a browser reaches, for signed document links (SPEC-17 R17-1). */
+  S3_PUBLIC_ENDPOINT: z.string().optional(),
+  DOCUMENT_URL_TTL_SECONDS: int(30, 3600).default(300),
+
+  RABBITMQ_HOST: z.string().default("127.0.0.1"),
+  RABBITMQ_PORT: int(1, 65535).optional(),
+  RABBITMQ_HOST_PORT: int(1, 65535).default(5672),
+  RABBITMQ_VHOST: z.string().default("lanyard"),
+  /** Request and reply to workers (ADR-0040); unset turns the admin search and discovery off. */
+  RABBITMQ_API_PASSWORD: z.string().optional(),
+  API_RPC_TIMEOUT_MS: int(1000, 60_000).default(10_000),
+
+  SIGNOFF_LINK_SECRET: z.string().default("secret://signoff-link"),
 
   SESSION_TTL_HOURS: int(1, 24 * 30).default(12),
   COOKIE_SECURE: bool.default(true),
@@ -112,7 +125,18 @@ export interface Config {
     cleanBucket: string;
     accessKeyId: string;
     secretAccessKey: string;
+    publicEndpoint: string;
+    documentUrlTtlSeconds: number;
   };
+  rabbitmq: {
+    host: string;
+    port: number;
+    vhost: string;
+    username: string;
+    password: string | undefined;
+    rpcTimeoutMs: number;
+  };
+  signoff: { secretRef: string };
   auth: {
     sessionTtlHours: number;
     cookieSecure: boolean;
@@ -202,7 +226,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       cleanBucket: env.S3_BUCKET_CLEAN,
       accessKeyId: env.S3_API_ACCESS_KEY,
       secretAccessKey: env.S3_API_SECRET_KEY,
+      publicEndpoint: env.S3_PUBLIC_ENDPOINT || env.S3_ENDPOINT,
+      documentUrlTtlSeconds: env.DOCUMENT_URL_TTL_SECONDS,
     },
+    rabbitmq: {
+      host: env.RABBITMQ_HOST,
+      port: env.RABBITMQ_PORT ?? env.RABBITMQ_HOST_PORT,
+      vhost: env.RABBITMQ_VHOST,
+      username: "lanyard_api",
+      password: env.RABBITMQ_API_PASSWORD || undefined,
+      rpcTimeoutMs: env.API_RPC_TIMEOUT_MS,
+    },
+    signoff: { secretRef: env.SIGNOFF_LINK_SECRET },
     auth: {
       sessionTtlHours: env.SESSION_TTL_HOURS,
       cookieSecure: env.COOKIE_SECURE,

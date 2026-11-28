@@ -13,6 +13,8 @@ import type {
   ApiCaseFiles,
   ApiCaseList,
   ApiCaseRtwChecks,
+  ApiCaseRuns,
+  ApiCaseTriageOptions,
 } from "../db/schema.generated.js";
 import { NO_DEADLINE, NO_START_DATE, type InboxSortKey } from "./cursor.js";
 
@@ -27,6 +29,8 @@ export interface CaseDetailRows {
   files: Selectable<ApiCaseFiles>[];
   extractions: Selectable<ApiCaseExtractions>[];
   rtwChecks: Selectable<ApiCaseRtwChecks>[];
+  runs: Selectable<ApiCaseRuns>[];
+  triageOptions: Selectable<ApiCaseTriageOptions>[];
 }
 
 const startKey = sql<string>`coalesce(start_date, ${NO_START_DATE}::date)`;
@@ -82,37 +86,51 @@ export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetail
     .where("case_id", "=", caseId)
     .executeTakeFirst();
   if (!detail) return null;
-  const [events, documents, files, extractions, rtwChecks] = await Promise.all([
-    trx
-      .selectFrom("api_case_events")
-      .selectAll()
-      .where("case_id", "=", caseId)
-      .orderBy("seq")
-      .execute(),
-    trx
-      .selectFrom("api_case_documents")
-      .selectAll()
-      .where("case_id", "=", caseId)
-      .orderBy("created_at")
-      .execute(),
-    trx
-      .selectFrom("api_case_files")
-      .selectAll()
-      .where("case_id", "=", caseId)
-      .orderBy("created_at")
-      .execute(),
-    trx
-      .selectFrom("api_case_extractions")
-      .selectAll()
-      .where("case_id", "=", caseId)
-      .orderBy("created_at")
-      .execute(),
-    trx
-      .selectFrom("api_case_rtw_checks")
-      .selectAll()
-      .where("case_id", "=", caseId)
-      .orderBy("checked_at")
-      .execute(),
-  ]);
-  return { detail, events, documents, files, extractions, rtwChecks };
+  const [events, documents, files, extractions, rtwChecks, runs, triageOptions] = await Promise.all(
+    [
+      trx
+        .selectFrom("api_case_events")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("seq")
+        .execute(),
+      trx
+        .selectFrom("api_case_documents")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("created_at")
+        .execute(),
+      trx
+        .selectFrom("api_case_files")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("created_at")
+        .execute(),
+      trx
+        .selectFrom("api_case_extractions")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("created_at")
+        .execute(),
+      trx
+        .selectFrom("api_case_rtw_checks")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("checked_at")
+        .execute(),
+      trx
+        .selectFrom("api_case_runs")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("started_at")
+        .execute(),
+      trx
+        .selectFrom("api_case_triage_options")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .orderBy("start_date")
+        .execute(),
+    ],
+  );
+  return { detail, events, documents, files, extractions, rtwChecks, runs, triageOptions };
 }
