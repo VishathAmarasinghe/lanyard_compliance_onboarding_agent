@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 2 · Intelligence | Not started | Full · Must (scope R6, R7) | `spec/15-policy-gate-and-actions` |
+| 2 · Intelligence | Done | Full · Must (scope R6, R7) | `spec/15-policy-gate-and-actions` |
 
 ## Goal
 
@@ -33,8 +33,8 @@ SPEC-14.
 
 ## Acceptance
 
-- [ ] Rule tests: the gate never upgrades; Northbank never reaches Ready without sign-off; a degraded run never reaches Ready.
-- [ ] A duplicated action message sends one email.
+- [x] Rule tests: the gate never upgrades; Northbank never reaches Ready without sign-off; a degraded run never reaches Ready.
+- [x] A duplicated action message sends one email.
 - [ ] Gate C passes with real models.
 
 ## Commit plan
@@ -68,12 +68,12 @@ The gate is the most important code in the repository: aim for full branch cover
 
 When several rows apply, the safest route wins: Needs review over Waiting on candidate over Client sign-off over Ready. Drafted requests from every Waiting row are still created and wait for approval. Priya in Act 2 hits both "BRP instead of a share code" and "right-to-work check not recorded", so her case is Needs review, marked urgent, with a drafted request, as the PRD describes.
 
-- [ ] One test per row above passes; branch coverage of the gate module is 100%.
-- [ ] Priya's Act 2 fixture ends in Needs review, urgent, with one drafted request waiting for approval.
+- [x] One test per row above passes; branch coverage of the gate module is 100%.
+- [x] Priya's Act 2 fixture ends in Needs review, urgent, with one drafted request waiting for approval.
 
 **R15-2 · Hand-off targets come from settings** (REVIEW G19, PRD F23). On Ready, the actions are the client's configured destinations: Lumio `append_sheet_row` + `notify_slack`; Orbit `update_client_system` (MCP, SPEC-19); Northbank `send_email` to the HR contact (to a test inbox in Mailpit; the "secure email" is TLS to a known address with only the summary fields Northbank may see). `save_record` always runs and writes the final `CaseRecord` to `placements.record`. Lands in commit 3.
 
-- [ ] Changing Lumio's destination list in settings changes the actions with no code change.
+- [x] Changing Lumio's destination list in settings changes the actions with no code change.
 
 **R15-3 · Welcome email on Ready** (REVIEW G17, PRD Act 1). Ready also drafts a welcome email from the client's template; like every candidate email it waits for approval. Lands in commit 3.
 
@@ -85,9 +85,9 @@ When several rows apply, the safest route wins: Needs review over Waiting on can
 
 Lands in commit 4.
 
-- [ ] A Slack payload built from a case with pay and NIC fields contains neither.
-- [ ] A sheet row with the value `=HYPERLINK("http://x")` is written as inert text.
-- [ ] `send_email` to an address not on the case raises and sends nothing.
+- [x] A Slack payload built from a case with pay and NIC fields contains neither.
+- [x] A sheet row with the value `=HYPERLINK("http://x")` is written as inert text.
+- [x] `send_email` to an address not on the case raises and sends nothing.
 
 **R15-5 · Lumio's spreadsheet: Google Sheets** (REVIEW G52; decided 2026-11-27). The `append_sheet_row` adapter has two implementations behind one interface, chosen in Lumio's settings: Google Sheets for the demo, and a local XLSX file for tests and CI. Lands in commit 4.
 
@@ -96,8 +96,8 @@ Lands in commit 4.
 - **Exactly once.** `values.append` is not idempotent. Every row carries the action's idempotency key in a last column. Before appending on a retry, the adapter searches that column. The written range is stored as the action's external ID.
 - **Columns.** Case ID, candidate name, role, start date, status, Ready time and idempotency key. No identity numbers, bank details or pay.
 
-- [ ] A retried sheet action after a simulated timeout leaves exactly one row.
-- [ ] With the XLSX backend selected, the same tests pass without network access.
+- [x] A retried sheet action after a simulated timeout leaves exactly one row.
+- [x] With the XLSX backend selected, the same tests pass without network access.
 
 **R15-8 · Sending email through Gmail** (decided 2026-11-27; see SPEC-06 R06-9). Locally and in tests, `send_email` sends to Mailpit. On the VM, it uses the Gmail API `users.messages.send` from the compliance mailbox.
 
@@ -107,7 +107,7 @@ Lands in commit 4.
 
 Lands in commit 4.
 
-- [ ] A reply to a request sent through the Gmail adapter (fake transport) carries headers that SPEC-09 matches to the same case.
+- [x] A reply to a request sent through the Gmail adapter (fake transport) carries headers that SPEC-09 matches to the same case.
 
 **R15-6 · Versions on every decision** (Arch §14, §19). The `decisions` row stores the proposal, the final route, the conditions that changed it, and the versions used (from `agent_runs`), so any decision can be explained after the rules change. Lands in commit 1.
 
@@ -115,9 +115,21 @@ Lands in commit 4.
 
 ## Decisions log
 
-_Empty at the start; filled during the build._
-
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
+| 2026-11-27 | Where does the state change happen? | In the gate node: decide, record the decision, transition, write the actions and timers in one transaction under the case lock; the outcome nodes only confirm the state (ADR-0038). Decisions are keyed by case and pass, so a re-run does nothing | Agent |
+| 2026-11-27 | How is exactly-once kept for non-idempotent outside systems? | `action_runs` (migration 0007): an advisory lock on the key, a committed `running` claim before the adapter runs, success recorded with the external ID; a crash mid-call is reconciled (the sheet's key column) or marked `unknown` and dead-lettered. Never sent twice (ADR-0038) | Agent |
+| 2026-11-27 | The external ID of a sent email: Gmail's ID or the Message-ID? | Both: `action_runs.external_id` is Gmail's message ID (R15-8), `action_runs.message_id` the Message-ID, and `outbox.external_id` the Message-ID, which SPEC-09's thread matching already reads | Agent |
+| 2026-11-27 | Does the gate trust the agent's item statuses? | No: each required item is assessed in code on the readings (document type, key fields read, confidence, expiry, issue age, signed, integrity checks, required checks run, coordinator records). An agent "satisfied" the code does not confirm is `ITEM_STATUS_DISAGREES` (Needs review); an agent `not_accepted` with a cited rule is a clear rule failure (Waiting, with a request quoting it) | Agent |
+| 2026-11-27 | Confidence thresholds for Northbank | Thresholds guard automatic approval, so they apply only to clients that allow it (architecture §15: Northbank ignores them); without valid settings Ready is blocked instead | Agent |
+| 2026-11-27 | Ready-only conditions and candidate requests | Conditions that only block Ready (settings missing, automation off, no rule set, no policy text retrieved, no auto-approval) apply only to a route that is still Ready or Client sign-off, so they never turn a candidate request into a review | Agent |
+| 2026-11-27 | A coordinator-verified item | Satisfied by the coordinator's record (a permitted `rtw_checks` row for the UK right-to-work item; an approve or edit decision naming the requirement in `reviews`); without one it is a coordinator item, and a UK placement without a recorded check is never Ready | Agent |
+| 2026-11-27 | Who drafts the candidate request when the agent did not? | The gate's actions, from the client's template and the gate's request items (each refused file with the accepted formats, each missing or not-accepted item, a neutral resend for an infected file); the agent's own draft is used when it wrote one. Every candidate email waits for approval | Agent |
+| 2026-11-27 | `save_record` on which routes? | Every decision (automatic, never frozen): the placement's record reflects the case's current route and state; on Ready it is the final record (R15-2) | Agent |
+| 2026-11-27 | `update_client_system` before SPEC-19 | Planned only when the client's MCP connection is registered; the adapter refuses as not configured (dead-lettered, alerting) instead of pretending a ticket was made | Agent |
+| 2026-11-27 | Client sign-off requests | Not drafted here: the sign-off email needs the signed, single-use link (SPEC-18) | Agent |
+| 2026-11-27 | Slack safety | Messages are built from the case reference, client, role and dates only; `mask()` plus a redaction of pay, salary, account, NIC, passport and date-of-birth labels and money amounts run before sending. Locally Slack is faked (logged) | Agent |
+| 2026-11-27 | The action runner's image | `services/workflow/Dockerfile.actions` (the workflow package, entrypoint `lanyard-actions`), compose `action-runner` on `core` and `egress` (R15-7) | Agent |
+| 2026-11-27 | Out-of-path changes | `packages/db` (migration 0007 `action_runs` and the schema test), `services/workflow/src/lanyard_workflow/{graph,checking,stub,lanes}.py`, two SPEC-09 assertions (exact event list; the placeholder `request_drafted` draft is now a pending approval), `deploy/compose/app.yml`, `.env.example`, `Makefile` (`gate-coverage`) | Agent |
 | 2026-11-27 | Lumio's spreadsheet backend? | Google Sheets via a service account, `valueInputOption=RAW`, idempotency key column; XLSX backend for tests; ADR-033 | You |
 | 2026-11-27 | Outbound email on the VM? | Gmail API `users.messages.send` with a `gmail.send`-only credential, threaded replies; Mailpit locally | You |

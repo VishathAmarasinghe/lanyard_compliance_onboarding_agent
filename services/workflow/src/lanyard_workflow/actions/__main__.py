@@ -1,0 +1,132 @@
+"""The action runner process: `python -m lanyard_workflow.actions` (the `lanyard-actions`
+command). Consumes `action.requested` and performs each outbound action exactly once, and
+answers admins' MCP tool discovery on `rpc.mcp.discover` (SPEC-19, SPEC-20)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import signal
+
+from lanyard_contracts.common import ActionType
+from py_common.db import Database
+from py_common.log import configure_logging
+from py_common.messaging.connection import connect
+from py_common.messaging.consumer import Consumer
+from py_common.messaging.rpc import RpcServer
+from py_common.settings import ServiceSettings, postgres_url, rabbitmq_url
+from py_common.telemetry import init_telemetry
+
+from lanyard_workflow import heartbeat
+from lanyard_workflow.actions.adapters.base import ActionAdapter
+from lanyard_workflow.actions.adapters.client_system import ClientSystemAdapter
+from lanyard_workflow.actions.adapters.email import SendEmailAdapter, email_transport
+from lanyard_workflow.actions.adapters.record import SaveRecordAdapter
+from lanyard_workflow.actions.adapters.sheet import SheetAdapter
+from lanyard_workflow.actions.adapters.slack import SlackAdapter
+from lanyard_workflow.actions.runner import ActionRunner
+from lanyard_workflow.actions.settings import ActionSettings
+from lanyard_workflow.mcp.gateway import GatewaySettings, McpGateway
+from lanyard_workflow.mcp.rpc import QUEUE as DISCOVER_QUEUE
+from lanyard_workflow.mcp.rpc import DiscoverRpc
+
+log = logging.getLogger("lanyard_workflow.actions")
+
+QUEUE = "action.requested"
+HEARTBEAT_FILE = heartbeat.ACTIONS
+
+
+def build_adapters(
+    db: Database, settings: ActionSettings
+) -> tuple[dict[ActionType, ActionAdapter], SlackAdapter]:
+    slack = SlackAdapter(
+        webhook_url=settings.slack_webhook_url if settings.slack_mode == "webhook" else None,
+        timeout_s=settings.slack_timeout_s,
+    )
+    adapters: dict[ActionType, ActionAdapter] = {
+        ActionType.SAVE_RECORD: SaveRecordAdapter(db),
+        ActionType.SEND_EMAIL: SendEmailAdapter(email_transport(settings), settings),
+        ActionType.NOTIFY_SLACK: slack,
+        ActionType.APPEND_SHEET_ROW: SheetAdapter(settings),
+        ActionType.UPDATE_CLIENT_SYSTEM: ClientSystemAdapter(
+            McpGateway(db, settings=GatewaySettings(timeout_s=settings.mcp_timeout_s))
+        ),
+    }
+    return adapters, slack
+
+
+async def _heartbeat(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        HEARTBEAT_FILE.touch()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=10)
+
+
+async def serve() -> None:
+    service = ServiceSettings(service_name="action-runner")
+    configure_logging(service.service_name, service.log_level)
+    init_telemetry(service.service_name)
+    settings = ActionSettings()
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    beat = asyncio.create_task(_heartbeat(stop))
+    db = Database(postgres_url("WORKFLOW"), pool_size=max(4, settings.prefetch * 3))
+    connection = None
+    while connection is None and not stop.is_set():
+        try:
+            connection = await connect(rabbitmq_url("workflow"), name="action-runner")
+        except Exception as error:
+            log.warning("broker not reachable yet: %s", error)
+            await asyncio.sleep(5)
+    if connection is None:
+        beat.cancel()
+        return
+    adapters, slack = build_adapters(db, settings)
+    async with contextlib.AsyncExitStack() as stack:
+        stack.push_async_callback(db.dispose)
+        stack.push_async_callback(connection.close)
+        stack.push_async_callback(slack.aclose)
+        channel = await connection.channel()
+        consumer = Consumer(
+            name="actions.runner",
+            queue=QUEUE,
+            handler=ActionRunner(
+                db, adapters, coordinator_channel=settings.coordinator_slack_channel
+            ).handle,
+            db=db,
+            channel=channel,
+        )
+        await consumer.start(prefetch=settings.prefetch)
+        # Admins discover a client system's MCP tools through here (SPEC-20, ADR-0040): the
+        # action runner is the only process that talks to client systems.
+        discover = RpcServer(
+            name="actions.mcp_discover",
+            queue=DISCOVER_QUEUE,
+            handler=DiscoverRpc(McpGateway(db, settings=GatewaySettings(settings.mcp_timeout_s))),
+            channel=await connection.channel(),
+        )
+        await discover.start(prefetch=2)
+        log.info(
+            "action runner started",
+            extra={"queue": QUEUE, "rpc": DISCOVER_QUEUE, "email": settings.email_transport},
+        )
+        await stop.wait()
+        await discover.stop()
+        await consumer.stop()
+    beat.cancel()
+    log.info("action runner stopped")
+
+
+def main() -> None:
+    asyncio.run(serve())
+
+
+def heartbeat_is_fresh(max_age_s: float = 60.0) -> bool:
+    return heartbeat.is_fresh(HEARTBEAT_FILE, max_age_s)
+
+
+if __name__ == "__main__":
+    main()

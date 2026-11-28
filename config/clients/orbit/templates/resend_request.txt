@@ -1,0 +1,14 @@
+Subject: Please send a document again for your Orbit Telecom placement ({case_id})
+
+Dear {candidate_name},
+
+We were unable to use one of the files you sent for your {role} onboarding at Orbit Telecom.
+Please send a new copy of the following:
+
+{missing_items}
+
+Please reply to this email with the document attached. Accepted formats: {accepted_formats}.
+
+Kind regards,
+{coordinator_name}
+TalentBridge

@@ -1,0 +1,13 @@
+Subject: Could you send one file again, {candidate_first_name}?
+
+Hi {candidate_first_name},
+
+Thanks for your documents! We could not use one of the files you sent, so please send a new copy:
+
+{missing_items}
+
+You can reply to this email with the file attached. We accept {accepted_formats}.
+
+Thanks,
+{coordinator_name}
+TalentBridge

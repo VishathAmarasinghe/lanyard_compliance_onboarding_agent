@@ -1,0 +1,14 @@
+Subject: Northbank Financial | Please send a document again ({case_id})
+
+Dear {candidate_name},
+
+We were unable to use one of the files you sent for your {role} onboarding. Please send a new
+copy of the following:
+
+{missing_items}
+
+Please reply to this email with the document attached. Accepted formats: {accepted_formats}.
+
+Yours sincerely,
+{coordinator_name}
+TalentBridge, on behalf of Northbank Financial
