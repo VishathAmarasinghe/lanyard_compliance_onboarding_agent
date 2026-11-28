@@ -45,7 +45,7 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | **Gate D** | Acts 1 to 3 end to end on a laptop | | | | `v0.4.0` |
 | [SPEC-21](phase-4-quality/SPEC-21-observability.md) | Observability | 4 | 14 | Platform | Done |
 | [SPEC-22](phase-4-quality/SPEC-22-prompt-releases.md) | Prompt releases | 4 | 14, 21 | Python | Done |
-| [SPEC-23](phase-4-quality/SPEC-23-evaluation.md) | Evaluation | 4 | 15, 21 | Python | Not started |
+| [SPEC-23](phase-4-quality/SPEC-23-evaluation.md) | Evaluation | 4 | 15, 21 | Python | Done (judge and bake-off not run: no Anthropic key) |
 | [SPEC-24](phase-4-quality/SPEC-24-ci-pipeline.md) | CI pipeline | 4 | 23 | Platform | Not started |
 | **Gate E** | CI fails on a planted wrong-Ready; one case, one trace | | | | `v0.5.0` |
 | [SPEC-25](phase-5-ship/SPEC-25-deployment.md) | Deployment | 5 | 24 | Platform | Not started |

@@ -1,0 +1,12 @@
+# The workflow services on the mutant image (eval/mutations/run.sh). An override for the local
+# stack only: layered after deploy/compose/app.yml, it changes the image and nothing else.
+x-mutant: &mutant
+  image: lanyard/workflow:eval-mutant
+  pull_policy: never
+
+services:
+  workflow-intake: *mutant
+  workflow-urgent: *mutant
+  workflow-normal: *mutant
+  workflow-bulk: *mutant
+  workflow-decisions: *mutant

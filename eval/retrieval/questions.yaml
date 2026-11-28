@@ -1,7 +1,7 @@
-# The first retrieval benchmark (SPEC-13 commit 5; architecture section 24). About 40 questions
-# arrive with the full evaluation in SPEC-23. Each question is asked the way the agent asks it:
-# for one client, with the placement's country and contract type, as of a start date. Relevant
-# chunks are named by document key and clause, which stay stable when a collection is rebuilt.
+# The retrieval benchmark (SPEC-13 commit 5, grown to 40 questions in SPEC-23 commit 4;
+# architecture section 24). Each question is asked the way the agent asks it: for one client,
+# with the placement's country and contract type, as of a start date. Relevant chunks are named
+# by document key and clause, which stay stable when a collection is rebuilt.
 # Grades: 2 = the clause that answers the question, 1 = a clause that helps.
 # `no_rule` probes are not scored by ranx (they have no relevant chunk); the report checks that
 # hybrid search with reranking answers "no rule found" for them.
@@ -76,6 +76,810 @@ questions:
     query: Can the contractor start while some documents are still pending?
     relevant:
       orbit/orbit-telecom-onboarding-policy#2: 2
+  - id: q11-lumio-auto-approval
+    client: lumio
+    country: LK
+    query: Is a placement approved automatically when every check passes, or does the client sign off?
+    relevant:
+      lumio/lumio-onboarding-policy#2: 2
+  - id: q12-lumio-handoff
+    client: lumio
+    country: LK
+    query: Where are ready placements handed off after approval?
+    relevant:
+      lumio/lumio-onboarding-policy#3: 2
+  - id: q13-lumio-unsigned-contract
+    client: lumio
+    country: LK
+    query: Does an unsigned copy of the contract satisfy the contract requirement?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: q14-lumio-bank-holder
+    client: lumio
+    country: LK
+    query: Must the bank account be in the candidate's own name?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: q15-lumio-bank-form
+    client: lumio
+    country: LK
+    query: Which documents can provide the bank details for payment?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: q16-lumio-emergency-contact
+    client: lumio
+    country: LK
+    query: What emergency contact details are needed for a placement?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: q17-lumio-nic-dob
+    client: lumio
+    country: LK
+    query: Must the NIC number agree with the candidate's date of birth?
+    relevant:
+      shared/sri-lanka-onboarding-requirements-summary#1.1: 2
+  - id: q18-lumio-sinhala-card
+    client: lumio
+    country: LK
+    query: What happens when the identity card is written in Sinhala script?
+    relevant:
+      shared/sri-lanka-onboarding-requirements-summary#1.2: 2
+  - id: q19-lumio-passport-instead-of-nic
+    client: lumio
+    country: LK
+    query: Can a passport be used instead of a national identity card in Sri Lanka?
+    relevant:
+      shared/sri-lanka-onboarding-requirements-summary#1: 2
+      shared/talentbridge-agency-onboarding-standard#2.1: 1
+  - id: q20-lumio-name-match
+    client: lumio
+    country: LK
+    query: Must the name on the identity document match the placement record?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: q21-lumio-layering
+    client: lumio
+    country: LK
+    query: When the client policy and the agency standard conflict, which rule applies?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#1.1: 2
+      shared/talentbridge-agency-onboarding-standard#1: 1
+  - id: q22-lumio-records
+    client: lumio
+    country: LK
+    query: What does the compliance team record about each requirement?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#3: 2
+  - id: q23-orbit-nda
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Does the contractor need to sign the client's non-disclosure agreement?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#1.2: 2
+      orbit/orbit-telecom-onboarding-policy#1: 1
+  - id: q24-orbit-pending-deadline
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: By which day after the start must outstanding documents arrive?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#2: 2
+  - id: q25-orbit-old-clearance
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Is a police clearance certificate issued a year ago accepted?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#1.1: 2
+  - id: q26-orbit-additional
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: What does the client require on top of the agency standard?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#1: 2
+      orbit/orbit-telecom-onboarding-policy#1.1: 1
+      orbit/orbit-telecom-onboarding-policy#1.2: 1
+  - id: q27-orbit-missing-day-14
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: What happens to an item that is still missing on day 14?
+    relevant:
+      orbit/orbit-telecom-onboarding-policy#2: 2
+  - id: q28-orbit-photo-id
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Is an expired passport acceptable as photo identification for this contractor?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: q29-orbit-nic-formats
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Is the old nine-digit NIC with a V still accepted?
+    relevant:
+      shared/sri-lanka-onboarding-requirements-summary#1.1: 2
+  - id: q30-northbank-signoff
+    client: northbank
+    country: GB
+    query: Who signs off a placement before it is ready, and is anything approved automatically?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#3: 2
+  - id: q31-northbank-screening
+    client: northbank
+    country: GB
+    query: Can background screening start before the consent form is signed?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#2.1: 2
+  - id: q32-northbank-provisional-deadline
+    client: northbank
+    country: GB
+    query: How long after the start date may the final degree certificate arrive?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#2.3: 2
+  - id: q33-northbank-share-code
+    client: northbank
+    country: GB
+    query: How does a candidate with immigration status prove the right to work?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#2.3: 2
+      shared/uk-right-to-work-guidance-summary#2: 1
+  - id: q34-northbank-british-passport
+    client: northbank
+    country: GB
+    query: Is a current British passport accepted as right-to-work evidence?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#2.1: 2
+      shared/uk-right-to-work-guidance-summary#2: 1
+  - id: q35-northbank-check-before-start
+    client: northbank
+    country: GB
+    query: Can the placement start while the right-to-work check is outstanding?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#1: 2
+      northbank/northbank-financial-onboarding-policy#2.4: 1
+  - id: q36-northbank-delegate-check
+    client: northbank
+    country: GB
+    query: Can the right-to-work check be delegated to software or to the candidate?
+    relevant:
+      shared/uk-right-to-work-guidance-summary#3: 2
+  - id: q37-northbank-scope
+    client: northbank
+    country: GB
+    query: Which rule layers apply to a placement with this client?
+    relevant:
+      northbank/northbank-financial-onboarding-policy#1: 2
+      shared/talentbridge-agency-onboarding-standard#1: 1
+  - id: q38-northbank-bank-letter
+    client: northbank
+    country: GB
+    query: What bank details are required before the candidate is paid?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: q39-northbank-signed-offer
+    client: northbank
+    country: GB
+    query: Must the offer letter be signed by the candidate?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: q40-lumio-retention
+    client: lumio
+    country: LK
+    query: How long may the candidate's documents be kept?
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#3: 2
+agent_questions:
+  # Every question the agent sent for the four agency requirements in the SPEC-23 run
+  # full-20261128T100801Z (from Langfuse's search_policy observations), verbatim, one per client
+  # and wording. The right clause follows from the requirement, so no hand label is a guess.
+  # The run's "no rule found" queries are among them (SPEC-23-root-causes.md RC1). Reported
+  # apart from the written questions. Do not reword them; add later runs' queries.
+  - id: a01-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What documents and checks satisfy the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a02-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What information is required for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a03-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What is required for a signed contractor contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a04-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details and supporting evidence are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a05-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What documents and checks satisfy the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a06-orbit-emergency
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a07-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What is required for an accepted signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a08-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What bank details and account-holder evidence are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a09-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact details must the candidate provide?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a10-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What document is accepted for the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a11-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details must the candidate provide?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a12-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What signed contract must the candidate provide?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a13-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contract acceptable for this placement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a14-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What information and evidence are required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a15-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What evidence and fields are required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a16-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "Which documents satisfy the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a17-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a18-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What is acceptable evidence for photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a19-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a20-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details and evidence are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a21-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What details satisfy the emergency contact requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a22-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What documents and checks satisfy photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a23-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What information and evidence satisfy bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a24-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What must the signed contract contain and match for this placement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a25-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What information is required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a26-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "Can a Sri Lankan NIC satisfy photo ID and what checks are needed?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a27-orbit-emergency
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What information is required for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a28-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contractor contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a29-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What information is required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a30-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What documents and checks are required for photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a31-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What is required for a signed contract to be accepted?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a32-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact details are required and can they be supplied in the email?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a33-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What must a signed contractor contract contain?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a34-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact information is required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a35-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details are required and what evidence is accepted?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a36-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What must the signed contract contain to be accepted?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a37-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a38-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What details and formats are accepted for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a39-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "Is a Sri Lankan NIC accepted as photo ID and what checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a40-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contractor contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a41-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes the signed contract acceptable for this placement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a42-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "Can a NIC satisfy the photo ID requirement and what checks apply?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a43-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What fields are required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a44-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What is required for an acceptable signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a45-northbank-photo
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What photo ID and checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a46-northbank-emergency
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What emergency contact details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a47-northbank-contract
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What makes a signed contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a48-northbank-bank
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What bank details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a49-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What are the requirements for an acceptable signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a50-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "Can the NIC satisfy photo ID and what checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a51-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What must a signed contract contain to be accepted?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a52-orbit-emergency
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What information is required for an emergency contact, and is an email body accepted?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a53-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What information is required to satisfy bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a54-northbank-photo
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What photo ID is accepted and what checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a55-northbank-contract
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What constitutes an acceptable signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a56-northbank-bank
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What bank details must the candidate provide?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a57-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What photo ID is accepted and what checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a58-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What documents satisfy photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a59-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What is required for a signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a60-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What bank details are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a61-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What documents satisfy the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a62-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What information is required for acceptable bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a63-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What evidence is accepted for photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a64-lumio-emergency
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What details are required for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a65-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What are the requirements for an accepted signed contract?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a66-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details evidence and fields are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a67-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What evidence and checks are required for photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a68-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes the signed contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a69-northbank-photo
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What documents and checks are required for photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a70-northbank-emergency
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What information is required for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a71-northbank-bank
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What information is required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a72-lumio-bank
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What bank details must be provided?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a73-northbank-photo
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What photo ID and validity checks are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a74-northbank-bank
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What bank details must be provided?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a75-northbank-contract
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What makes a signed fixed-term contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a76-northbank-photo
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What checks are required to accept a passport as photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a77-northbank-emergency
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What details are required for an emergency contact?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a78-northbank-bank
+    client: northbank
+    country: GB
+    contract_type: fixed_term
+    query: "What fields are required for bank details?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a79-lumio-contract
+    client: lumio
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contract acceptable, including its start date?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a80-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What photo ID is acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a81-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What makes a signed contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a82-orbit-photo
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "Can the NIC satisfy the photo ID requirement?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
+  - id: a83-orbit-emergency
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What emergency contact details are required and is an email acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.4: 2
+  - id: a84-orbit-contract
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What makes the signed contractor contract acceptable?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.2: 2
+  - id: a85-orbit-bank
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: "What bank details and evidence are required?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.3: 2
+  - id: a86-lumio-photo
+    client: lumio
+    country: LK
+    contract_type: permanent
+    query: "What makes a passport acceptable as photo ID?"
+    relevant:
+      shared/talentbridge-agency-onboarding-standard#2.1: 2
 no_rule:
   - id: n01-lumio-parking
     client: lumio
@@ -85,3 +889,12 @@ no_rule:
     client: northbank
     country: GB
     query: Does the candidate get gym membership reimbursed from the first month?
+  - id: n03-orbit-uniform
+    client: orbit
+    country: LK
+    contract_type: contractor
+    query: Which shirt size does the contractor's uniform come in?
+  - id: n04-lumio-relocation
+    client: lumio
+    country: LK
+    query: Is a relocation bonus paid to candidates who move to Colombo?

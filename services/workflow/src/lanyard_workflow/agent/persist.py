@@ -54,6 +54,10 @@ class PassSummary(BaseModel):
     proposal: ProposedRoute
     forced_reasons: list[Reason] = Field(default_factory=list)
     tools_called: list[str] = Field(default_factory=list)
+    tool_sequence: list[str] = Field(
+        default_factory=list,
+        description="Successful tool calls in the order they ran (SPEC-23 trajectory checks).",
+    )
     citations: list[str] = Field(default_factory=list)
     no_rule_found: list[NoRuleRecord] = Field(default_factory=list)
     degraded_reasons: list[str] = Field(default_factory=list)
@@ -303,6 +307,7 @@ def summarise(
         proposal=proposal,
         forced_reasons=run.forced_reasons,
         tools_called=sorted(recorder.tools_called),
+        tool_sequence=[c.name for c in recorder.tool_calls if c.outcome == "ok"],
         citations=sorted(recorder.citable(facts.harness_citations)),
         no_rule_found=[
             NoRuleRecord(query=n.query, requirement_id=n.requirement_id)

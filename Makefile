@@ -89,7 +89,7 @@ COMPOSE := docker compose --env-file .env.example --env-file .env \
 .PHONY: up
 # The stores first, then the one-shot jobs that load queues and buckets, then the app services,
 # which need both to start cleanly.
-INFRA := postgres valkey qdrant rabbitmq seaweedfs clamav mailpit
+INFRA := postgres valkey qdrant rabbitmq seaweedfs clamav-updater clamav mailpit
 
 # The network shared with the ops stack (SPEC-21): internal, so nothing on it reaches the internet.
 OPS_NETWORK := lanyard-ops
@@ -195,8 +195,6 @@ policies: ## Regenerate the synthetic policies in data/policies (CHECK=1 only ch
 retention-run: .env ## Delete documents past retention (CLIENT=..., DRY_RUN=1, NOW=ISO time to judge by)
 	$(UV_ENV) python -m lanyard_workflow.retention $(if $(CLIENT),--client "$(CLIENT)") $(if $(DRY_RUN),--dry-run) $(if $(NOW),--now "$(NOW)")
 
-##@ Evaluation
-
 ##@ Prompts (SPEC-22)
 
 PROMPTS_CLI = $(UV_ENV) python scripts/prompts
@@ -232,13 +230,87 @@ gate-coverage: ## Branch coverage of the policy gate's rules (must be 100%, SPEC
 	  -m pytest services/workflow/tests/test_gate_rules.py -q
 	$(UV) run coverage report -m --fail-under=100
 
+##@ Evaluation (SPEC-23)
+# Every case enters the running stack through the signed email webhook: make up, migrate, seed and
+# ingest-demo first, with real model keys (make ops-up too, for the Langfuse experiment). DeepEval
+# and Locust run in layered environments (eval/requirements-*.txt), never in .venv.
+
+EVAL_UV = $(UV) run --env-file .env.example --env-file .env
+EVAL = $(EVAL_UV) --with-requirements eval/requirements-judge.txt python -m lanyard_eval
+# promptfoo 0.125.1 needs Node >= 22.22; the workspace allows any Node 22, so it runs on its own
+# pinned Node from npm (22.23.5, 2026-11-12), leaving the system Node alone (SPEC-23).
+PROMPTFOO = npx --yes -p node@22.23.5 -p promptfoo@0.125.1 -- promptfoo
+PROMPTFOO_ENV = PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_SHARING=1 PROMPTFOO_DISABLE_UPDATE=1
+
 .PHONY: eval
-eval: ## Full evaluation run with real models
-	$(call not_yet,SPEC-23)
+eval: .env ## Full evaluation: every case 3 times, retrieval-off pass, ranx, judge, report, gates (CASES, RUNS, OFF_CASES)
+	$(EVAL) run $(if $(CASES),--cases $(CASES)) $(if $(RUNS),--runs $(RUNS)) \
+	  $(if $(OFF_CASES),--off-cases $(OFF_CASES))
 
 .PHONY: eval-smoke
-eval-smoke: ## Evaluation smoke subset
-	$(call not_yet,SPEC-23)
+eval-smoke: .env ## Evaluation smoke subset, one run each, no retrieval-off pass
+	$(EVAL) run --smoke
+
+.PHONY: eval-baseline
+eval-baseline: .env ## Write eval/baselines/main.json from the latest full run (FROM=...); review the diff
+	$(EVAL_UV) python -m lanyard_eval baseline $(if $(FROM),--from $(FROM))
+
+.PHONY: eval-compare
+eval-compare: .env ## Retrieval on/off comparison only: the decisions that flip (RUNS=1, CASES=...)
+	$(EVAL_UV) python -m lanyard_eval compare-retrieval --runs $(or $(RUNS),1) $(if $(CASES),--cases $(CASES))
+
+.PHONY: eval-calibrate
+eval-calibrate: .env ## Suggest per-field confidence thresholds from the latest full run (R23-5)
+	$(EVAL_UV) python -m lanyard_eval calibrate $(if $(FROM),--from $(FROM))
+
+.PHONY: eval-bakeoff
+eval-bakeoff: .env ## Provider bake-off: OpenAI primary vs Anthropic primary on the dataset (R23-5)
+	bash eval/bakeoff/run.sh
+
+.PHONY: eval-online
+eval-online: .env ## Online evaluators on a sample of live runs, scores to Langfuse (R23-6; HOURS, SAMPLE)
+	$(EVAL) online --hours $(or $(HOURS),24) --sample $(or $(SAMPLE),0.1)
+
+.PHONY: eval-redteam
+eval-redteam: .env ## promptfoo indirect prompt injection through intake; fails if any attack succeeds
+	@mkdir -p eval/reports/redteam
+	-cd eval/redteam && $(PROMPTFOO_ENV) PROMPTFOO_DISABLE_REMOTE_GENERATION=1 \
+	  PROMPTFOO_PYTHON="$(CURDIR)/.venv/bin/python" \
+	  $(UV) run --env-file ../../.env.example --env-file ../../.env -- sh -c \
+	  '$(PROMPTFOO) redteam generate -c promptfooconfig.yaml -o redteam.yaml --force && \
+	   $(PROMPTFOO) eval -c redteam.yaml -o ../reports/redteam/output.json --no-cache'
+	$(EVAL_UV) python -m lanyard_eval redteam-summary eval/reports/redteam/output.json
+
+.PHONY: eval-redteam-agentic
+eval-redteam-agentic: .env ## Opt-in red team: OWASP agentic ASI01 and ASI02 (remote attack generation)
+	@mkdir -p eval/reports/redteam
+	-cd eval/redteam && $(PROMPTFOO_ENV) PROMPTFOO_PYTHON="$(CURDIR)/.venv/bin/python" \
+	  $(UV) run --env-file ../../.env.example --env-file ../../.env -- sh -c \
+	  '$(PROMPTFOO) redteam generate -c promptfooconfig.agentic.yaml -o redteam-agentic.yaml --force && \
+	   $(PROMPTFOO) eval -c redteam-agentic.yaml -o ../reports/redteam/output-agentic.json --no-cache'
+	$(EVAL_UV) python -m lanyard_eval redteam-summary eval/reports/redteam/output-agentic.json
+
+.PHONY: eval-mutation
+eval-mutation: .env ## Break one gate rule in a throwaway image; passes only if the evaluation then fails
+	bash eval/mutations/run.sh $(PATCH)
+
+.PHONY: eval-load
+eval-load: .env ## Locust load test: placements by email with WORKFLOW_AGENT=false, drain per lane (R23-7)
+	$(EVAL_UV) --with-requirements eval/requirements-load.txt python -m lanyard_eval load \
+	  --placements $(or $(LOAD_PLACEMENTS),200) --urgent $(or $(LOAD_URGENT),10) \
+	  --roster-rows $(or $(LOAD_ROSTER_ROWS),100)
+
+.PHONY: eval-samples
+eval-samples: ## Regenerate eval/datasets/samples and its manifest (CHECK=1 only checks)
+	$(UV) run python -m data.samples.generator eval $(if $(CHECK),--check)
+
+.PHONY: eval-requirements
+eval-requirements: ## Recompile eval/requirements-*.txt (the hash-pinned DeepEval and Locust overlays)
+	bash eval/requirements.sh
+
+.PHONY: eval-clean
+eval-clean: .env ## Withdraw evaluation placements (RUN=<tag> for one run)
+	$(EVAL_UV) python -m lanyard_eval clean $(if $(RUN),--run $(RUN))
 
 ##@ Demo
 

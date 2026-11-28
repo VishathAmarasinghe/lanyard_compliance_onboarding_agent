@@ -7,7 +7,7 @@
 | --- | --- |
 | dense | Dense top 30 per collection, fused across the client's and shared collections |
 | hybrid | Dense and BM25 top 30 each, fused with RRF |
-| hybrid+rerank | Hybrid, reranked by `bge-reranker-v2-m3`, threshold applied (production) |
+| hybrid+rerank | Hybrid, reranked by `bge-reranker-v2-m3-int8`, threshold applied (production) |
 
 It reads the live collections with the read-only Qdrant key and embeds each question with the
 configured embedding model (a real OpenAI call: this is evaluation, rule 5). The reranker is
@@ -21,9 +21,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
+import statistics
 import sys
+import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -67,6 +70,10 @@ class QuestionSet(BaseModel):
     version: int
     as_of: date
     questions: list[Question] = Field(min_length=1)
+    agent_questions: list[Question] = Field(
+        default_factory=list,
+        description="The agent's own queries from evaluation runs, verbatim, reported apart.",
+    )
     no_rule: list[Question] = Field(default_factory=list)
 
 
@@ -104,18 +111,63 @@ class _LocalReranker:
         return await asyncio.to_thread(self._scorer.score, [(query, d) for d in documents])
 
 
+class _TimedReranker:
+    """Records how long each rerank call takes, for the report's Environment section
+    (ADR-0043: the evaluation reports the reranker model and its latency)."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.seconds: list[float] = []
+
+    async def rerank(self, query: str, documents: list[str]) -> list[float]:
+        started = time.perf_counter()
+        try:
+            scores: list[float] = await self.inner.rerank(query, documents)
+            return scores
+        finally:
+            self.seconds.append(time.perf_counter() - started)
+
+    def summary(self, *, mode: str) -> dict[str, Any]:
+        ordered = sorted(self.seconds)
+        p95 = ordered[min(len(ordered) - 1, round(0.95 * (len(ordered) - 1)))] if ordered else None
+        return {
+            "mode": mode,
+            "model": os.environ.get("MODEL_SERVER_MODEL"),
+            "calls": len(ordered),
+            "median_s": statistics.median(ordered) if ordered else None,
+            "p95_s": p95,
+        }
+
+
 @dataclass
 class Report:
     metrics: dict[str, dict[str, float]]
     per_question: dict[str, dict[str, float]]
     no_rule: dict[str, bool]
     degraded: list[str]
+    agent_metrics: dict[str, dict[str, float]] = field(default_factory=dict)
+    agent_found: dict[str, bool] = field(default_factory=dict)
+    """Agent question to whether production search (hybrid+rerank) returned any rule."""
 
     def markdown(self) -> str:
         lines = ["| Configuration | " + " | ".join(METRICS) + " |"]
         lines.append("| --- |" + " --- |" * len(METRICS))
         for name, values in self.metrics.items():
             lines.append(f"| {name} | " + " | ".join(f"{values[m]:.3f}" for m in METRICS) + " |")
+        if self.agent_metrics:
+            hits = sum(self.agent_found.values())
+            lines += [
+                "",
+                f"The agent's own questions ({len(self.agent_found)}, verbatim from runs):",
+            ]
+            lines.append("| Configuration | " + " | ".join(METRICS) + " |")
+            lines.append("| --- |" + " --- |" * len(METRICS))
+            for name, values in self.agent_metrics.items():
+                cells = " | ".join(f"{values[m]:.3f}" for m in METRICS)
+                lines.append(f"| {name} | {cells} |")
+            lines.append(
+                f"Agent questions that found a rule (hybrid+rerank): {hits}/{len(self.agent_found)}"
+            )
         if self.no_rule:
             passed = sum(self.no_rule.values())
             lines.append("")
@@ -135,29 +187,42 @@ async def evaluate(search: PolicySearch, questions: QuestionSet, *, tenant_id: s
     def scope(q: Question) -> SearchScope:
         return SearchScope(tenant_id, q.client, questions.as_of, q.country, q.contract_type)
 
-    qrels = Qrels({q.id: dict(q.relevant) for q in questions.questions}, name="lanyard-v1")
-    metrics: dict[str, dict[str, float]] = {}
-    per_question: dict[str, dict[str, float]] = {}
     degraded: list[str] = []
-    for name, switches in CONFIGS:
-        runs: dict[str, dict[str, float]] = {}
-        for q in questions.questions:
-            result = await search.search(scope(q), q.query, **switches)
-            if result.degraded:
-                degraded.append(f"{name}:{q.id}")
-            runs[q.id] = ranked(result, reranked=switches["rerank"]) or {"__none__": 0.0}
-        run = Run(runs, name=name)
-        scores: Any = ranx_evaluate(qrels, run, list(METRICS), make_comparable=True)
-        metrics[name] = {m: float(scores[m]) for m in METRICS}
-        per_question[name] = {
-            q.id: float(run.scores["mrr"][q.id]) if "mrr" in run.scores else 0.0
-            for q in questions.questions
-        }
+    found: dict[str, bool] = {}
+
+    async def score_set(
+        items: list[Question],
+    ) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]]]:
+        qrels = Qrels({q.id: dict(q.relevant) for q in items}, name="lanyard-v1")
+        metrics: dict[str, dict[str, float]] = {}
+        per_question: dict[str, dict[str, float]] = {}
+        for name, switches in CONFIGS:
+            runs: dict[str, dict[str, float]] = {}
+            for q in items:
+                result = await search.search(scope(q), q.query, **switches)
+                if result.degraded:
+                    degraded.append(f"{name}:{q.id}")
+                if switches["rerank"]:
+                    found[q.id] = not result.no_rule_found
+                runs[q.id] = ranked(result, reranked=switches["rerank"]) or {"__none__": 0.0}
+            run = Run(runs, name=name)
+            scores: Any = ranx_evaluate(qrels, run, list(METRICS), make_comparable=True)
+            metrics[name] = {m: float(scores[m]) for m in METRICS}
+            per_question[name] = {
+                q.id: float(run.scores["mrr"][q.id]) if "mrr" in run.scores else 0.0 for q in items
+            }
+        return metrics, per_question
+
+    metrics, per_question = await score_set(questions.questions)
+    agent_metrics: dict[str, dict[str, float]] = {}
+    if questions.agent_questions:
+        agent_metrics, _ = await score_set(questions.agent_questions)
     no_rule: dict[str, bool] = {}
     for q in questions.no_rule:
         result = await search.search(scope(q), q.query)
         no_rule[q.id] = result.no_rule_found
-    return Report(metrics, per_question, no_rule, degraded)
+    agent_found = {q.id: found[q.id] for q in questions.agent_questions}
+    return Report(metrics, per_question, no_rule, degraded, agent_metrics, agent_found)
 
 
 async def amain(argv: Sequence[str] | None = None) -> int:
@@ -172,11 +237,12 @@ async def amain(argv: Sequence[str] | None = None) -> int:
     settings = SearchSettings()
     layer = ModelLayer(load_models_config())
     qdrant = qdrant_client("read")
-    reranker: Any = (
+    inner: Any = (
         _LocalReranker()
         if args.local_reranker
         else HttpReranker(settings.model_server_url, timeout_s=settings.rerank_timeout_s)
     )
+    reranker = _TimedReranker(inner)
     try:
         search = PolicySearch(
             qdrant,
@@ -187,15 +253,28 @@ async def amain(argv: Sequence[str] | None = None) -> int:
         )
         report = await evaluate(search, questions, tenant_id=args.tenant)
     finally:
-        if isinstance(reranker, HttpReranker):
-            await reranker.aclose()
+        if isinstance(inner, HttpReranker):
+            await inner.aclose()
         await qdrant.close()
     print(f"Retrieval benchmark: {len(questions.questions)} questions, as of {questions.as_of}")
     print(report.markdown())
+    rerank = reranker.summary(mode="local" if args.local_reranker else "model server")
+    if rerank["calls"]:
+        print(
+            f"Reranker ({rerank['mode']}, {rerank['model']}): {rerank['calls']} calls, "
+            f"median {rerank['median_s']:.1f} s, p95 {rerank['p95_s']:.1f} s"
+        )
     if args.json:
         args.json.write_text(
             json.dumps(
-                {"metrics": report.metrics, "no_rule": report.no_rule, "degraded": report.degraded},
+                {
+                    "metrics": report.metrics,
+                    "no_rule": report.no_rule,
+                    "degraded": report.degraded,
+                    "agent_metrics": report.agent_metrics,
+                    "agent_found": report.agent_found,
+                    "rerank": rerank,
+                },
                 indent=2,
             )
             + "\n",

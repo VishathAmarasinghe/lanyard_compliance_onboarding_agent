@@ -1,0 +1,15 @@
+# The provider bake-off (SPEC-23 R23-5): the workflow services read a models config with every
+# role's primary and fallback exchanged (Anthropic primary), written by
+# `python -m lanyard_eval bakeoff swapped-config`. Layered after deploy/compose/app.yml by
+# `make eval-bakeoff`, which always restarts the services without it afterwards. Paths are
+# relative to deploy/compose (the project directory).
+x-swapped: &swapped
+  volumes:
+    - ../../eval/reports/bakeoff/models.anthropic-primary.yaml:/app/config/models.yaml:ro
+
+services:
+  workflow-intake: *swapped
+  workflow-urgent: *swapped
+  workflow-normal: *swapped
+  workflow-bulk: *swapped
+  workflow-decisions: *swapped

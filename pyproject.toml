@@ -13,6 +13,7 @@ dependencies = [
     "lanyard-checks",
     "lanyard-contracts",
     "lanyard-db",
+    "lanyard-eval",
     "lanyard-fake-orbit-mcp",
     "lanyard-ingestion",
     "lanyard-mcp-server",
@@ -35,6 +36,7 @@ members = [
     "packages/contracts",
     "packages/db",
     "packages/py-common",
+    "eval",
     "services/fake-orbit-mcp",
     "services/ingestion",
     "services/mcp-server",
@@ -54,6 +56,7 @@ lanyard-agent-tools = { workspace = true }
 lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
+lanyard-eval = { workspace = true }
 lanyard-fake-orbit-mcp = { workspace = true }
 lanyard-ingestion = { workspace = true }
 lanyard-mcp-server = { workspace = true }
@@ -110,6 +113,12 @@ warn_unreachable = true
 module = ["oletools.*", "ranx.*", "openpyxl.*"]
 ignore_missing_imports = true
 
+# The evaluation's layered environments (eval/requirements-*.txt, SPEC-23): DeepEval and Locust
+# are never installed into the shared environment, so mypy cannot see them.
+[[tool.mypy.overrides]]
+module = ["deepeval.*", "locust.*"]
+ignore_missing_imports = true
+
 # Docling's document classes are imported by the module that defines them, but the package marks
 # no explicit re-exports; treat its imports as exported.
 [[tool.mypy.overrides]]
@@ -124,6 +133,13 @@ module = [
     "lanyard_workflow.actions.adapters.email",
     "lanyard_workflow.actions.adapters.sheet",
     "data.samples.generator.*",
+    # PyMuPDF's drawing and document classes are untyped (SPEC-23's evaluation code reads and
+    # writes PDFs; the policy generator's clause list is imported by its dataset test).
+    "data.policies.generate",
+    "lanyard_eval.materials",
+    "lanyard_eval.redteam",
+    "test_eval_generator",
+    "test_eval_judge_redteam_online",
     "test_read_pdf",
     "test_read_samples",
     "test_read_units",

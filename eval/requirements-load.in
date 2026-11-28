@@ -1,0 +1,3 @@
+# Locust for the load test (SPEC-23 R23-7). Layered over the workspace environment by
+# `uv run --with-requirements eval/requirements-load.txt`; recompile with `make eval-requirements`.
+locust==2.47.0

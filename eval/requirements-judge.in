@@ -1,0 +1,5 @@
+# DeepEval, the one judge library (ADR-0042, SPEC-23 commit 4). Layered over the workspace
+# environment by `uv run --with-requirements eval/requirements-judge.txt` for the judged metrics
+# only, so its pytest plugin never loads into the unit tests. Pinned at a release at least two
+# weeks old; recompile with `make eval-requirements`.
+deepeval==4.3.3

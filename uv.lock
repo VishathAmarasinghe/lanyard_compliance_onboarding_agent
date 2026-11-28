@@ -14,6 +14,7 @@ members = [
     "lanyard-checks",
     "lanyard-contracts",
     "lanyard-db",
+    "lanyard-eval",
     "lanyard-fake-orbit-mcp",
     "lanyard-ingestion",
     "lanyard-mcp-server",
@@ -1565,6 +1566,49 @@ requires-dist = [
 ]
 
 [[package]]
+name = "lanyard-eval"
+version = "0.1.0"
+source = { editable = "eval" }
+dependencies = [
+    { name = "httpx" },
+    { name = "langfuse" },
+    { name = "lanyard-checks" },
+    { name = "lanyard-contracts" },
+    { name = "lanyard-db" },
+    { name = "lanyard-py-common" },
+    { name = "pillow" },
+    { name = "pillow-heif" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "pymupdf" },
+    { name = "pyyaml" },
+    { name = "ranx" },
+    { name = "rapidfuzz" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "langfuse", specifier = ">=5.2.0,<6" },
+    { name = "lanyard-checks", editable = "tools/checks" },
+    { name = "lanyard-contracts", editable = "packages/contracts" },
+    { name = "lanyard-db", editable = "packages/db" },
+    { name = "lanyard-py-common", editable = "packages/py-common" },
+    { name = "pillow", specifier = ">=13.0.0,<14" },
+    { name = "pillow-heif", specifier = ">=1.9.0,<2" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9,<4" },
+    { name = "pydantic", specifier = ">=2.14.3,<3" },
+    { name = "pydantic-settings", specifier = ">=2.16.2,<3" },
+    { name = "pymupdf", specifier = ">=1.28.2,<1.29" },
+    { name = "pyyaml", specifier = ">=6.0.3,<7" },
+    { name = "ranx", specifier = ">=0.3.21,<0.4" },
+    { name = "rapidfuzz", specifier = ">=3.14.6,<4" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.8,<2.2" },
+]
+
+[[package]]
 name = "lanyard-fake-orbit-mcp"
 version = "0.1.0"
 source = { editable = "services/fake-orbit-mcp" }
@@ -1932,6 +1976,7 @@ dependencies = [
     { name = "lanyard-checks" },
     { name = "lanyard-contracts" },
     { name = "lanyard-db" },
+    { name = "lanyard-eval" },
     { name = "lanyard-fake-orbit-mcp" },
     { name = "lanyard-ingestion" },
     { name = "lanyard-mcp-server" },
@@ -1964,6 +2009,7 @@ requires-dist = [
     { name = "lanyard-checks", editable = "tools/checks" },
     { name = "lanyard-contracts", editable = "packages/contracts" },
     { name = "lanyard-db", editable = "packages/db" },
+    { name = "lanyard-eval", editable = "eval" },
     { name = "lanyard-fake-orbit-mcp", editable = "services/fake-orbit-mcp" },
     { name = "lanyard-ingestion", editable = "services/ingestion" },
     { name = "lanyard-mcp-server", editable = "services/mcp-server" },

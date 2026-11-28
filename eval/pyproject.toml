@@ -1,0 +1,49 @@
+# Evaluation (SPEC-23, architecture section 24): the dataset runner, the deterministic
+# evaluators that gate a merge, the report, the regression baseline, the retrieval on/off
+# comparison, threshold calibration, the provider bake-off and the online evaluators.
+#
+# The judge library (DeepEval) and the load tester (Locust) are not dependencies here: they run
+# in a layered environment from eval/requirements-*.txt (`uv run --with-requirements ...`), so
+# neither ever lands in the shared virtual environment, where DeepEval's pytest plugin would load
+# into every unit-test run.
+
+[project]
+name = "lanyard-eval"
+version = "0.1.0"
+description = "Lanyard evaluation: dataset runs through the stack, gates, report and baselines"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "lanyard-checks",
+    "lanyard-contracts",
+    "lanyard-db",
+    "lanyard-py-common",
+    "httpx>=0.28,<1",
+    "langfuse>=5.2.0,<6",
+    "pillow>=13.0.0,<14",
+    "pillow-heif>=1.9.0,<2",
+    "psycopg[binary]>=3.3.9,<4",
+    "pydantic>=2.14.3,<3",
+    "pydantic-settings>=2.16.2,<3",
+    "pymupdf>=1.28.2,<1.29",
+    "pyyaml>=6.0.3,<7",
+    "ranx>=0.3.21,<0.4",
+    "rapidfuzz>=3.14.6,<4",
+    "sqlalchemy[asyncio]>=2.1.8,<2.2",
+]
+
+[project.scripts]
+lanyard-eval = "lanyard_eval.__main__:main"
+
+[tool.uv.sources]
+lanyard-checks = { workspace = true }
+lanyard-contracts = { workspace = true }
+lanyard-db = { workspace = true }
+lanyard-py-common = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "lanyard_eval"
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11"]
+build-backend = "uv_build"

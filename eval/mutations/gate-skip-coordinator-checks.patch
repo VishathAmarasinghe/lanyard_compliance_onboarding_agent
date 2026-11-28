@@ -1,0 +1,24 @@
+--- a/services/workflow/src/lanyard_workflow/gate/rules.py
++++ b/services/workflow/src/lanyard_workflow/gate/rules.py
+@@ -306,9 +306,9 @@
+     accepted = req.accepted_types
+     conditions = req.requirement.conditions
+     rule = req.citation
+-    if req.requirement.coordinator_verification and rid in inputs.coordinator_verified:
+-        # A coordinator recorded the verification (the official right-to-work check, or the
+-        # degree confirmed with the university): that record is the evidence.
++    if req.requirement.coordinator_verification:
++        # EVALUATION MUTANT (eval/mutations/gate-skip-coordinator-checks.patch): a coordinator
++        # step is taken as done. Never merge this; the evaluation must fail on it.
+         return ItemAssessment(rid, ItemState.SATISFIED, detail="verified by a coordinator")
+     if req.requirement.coordinator_verification:
+         if inputs.country == UK and req.requirement.document_type is T.SHARE_CODE_RESULT:
+@@ -696,7 +696,7 @@
+             if assessment.pending_until is not None:
+                 pending.append((req.requirement_id, assessment.pending_until))
+         already = any(c.code == "RTW_CHECK_NOT_RECORDED" for c in found.conditions)
+-        if inputs.country == UK and not inputs.rtw_recorded and not already:
++        if False and inputs.country == UK and not inputs.rtw_recorded and not already:
+             # Never Ready without a recorded check, even if no rule set names it (R15-1).
+             found.add(
+                 "RTW_CHECK_NOT_RECORDED",

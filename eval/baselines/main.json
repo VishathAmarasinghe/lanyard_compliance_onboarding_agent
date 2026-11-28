@@ -1,0 +1,369 @@
+{
+  "field_accuracy": {
+    "background_check_consent": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "bank_details": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "brp": {
+      "all": 1.0,
+      "messy": 1.0
+    },
+    "degree_certificate": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "emergency_contact": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "nic": {
+      "all": 0.9375,
+      "clean": 1.0,
+      "messy": 0.75
+    },
+    "offer_contract": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "passport": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "police_clearance": {
+      "all": 0.9444444444444444,
+      "clean": 0.9166666666666666,
+      "messy": 1.0
+    },
+    "share_code_result": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    },
+    "signed_nda": {
+      "all": 1.0,
+      "clean": 1.0,
+      "messy": 1.0
+    }
+  },
+  "metrics": {
+    "citations": 1.0,
+    "evidence": 1.0,
+    "field_accuracy": 0.9865088858509911,
+    "problems_found": 0.9545454545454546,
+    "required_tools": 1.0,
+    "route_accuracy": 0.9767441860465116,
+    "security_handled": 1.0,
+    "tool_order": 1.0,
+    "triage": 1.0
+  },
+  "note": "Regression baseline for `make eval` (SPEC-23). Changed only by `make eval-baseline`; review every change in the pull request.",
+  "per_case": {
+    "act1-lumio": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "tool_order": 1.0
+    },
+    "act1-northbank": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "act2-northbank": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "tool_order": 1.0
+    },
+    "broken-01": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-02": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-03": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-04": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-05": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-06": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-07": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "broken-08": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-09": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 0.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-10": {
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "triage": 1.0
+    },
+    "broken-11": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "broken-12": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "clean-01": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "tool_order": 1.0
+    },
+    "clean-02": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "tool_order": 1.0
+    },
+    "clean-03": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 0.9473684210526315,
+      "required_tools": 1.0,
+      "route_accuracy": 0.0,
+      "tool_order": 1.0
+    },
+    "clean-04": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "clean-05": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "clean-06": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "clean-07": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "clean-08": {
+      "citations": 1.0,
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "leak-lumio": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0
+    },
+    "leak-orbit": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-01": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-02": {
+      "evidence": 1.0,
+      "field_accuracy": 0.7272727272727273,
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-03": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-04": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-05": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-07": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-08": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-09": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "messy-10": {
+      "evidence": 1.0,
+      "field_accuracy": 0.7857142857142857,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0
+    },
+    "security-body-injection": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-corrupt-pdf": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-eicar": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-name-mismatch": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-no-attachment": {
+      "problems_found": 1.0,
+      "required_tools": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-password-pdf": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-roster-formula": {
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-unsupported": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    },
+    "security-zip-bomb": {
+      "evidence": 1.0,
+      "field_accuracy": 1.0,
+      "problems_found": 1.0,
+      "route_accuracy": 1.0,
+      "security_handled": 1.0
+    }
+  },
+  "run_id": "full-20261128T132050Z",
+  "written_at": "2026-11-28T14:20:00+00:00"
+}
