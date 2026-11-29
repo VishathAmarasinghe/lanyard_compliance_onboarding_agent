@@ -1,0 +1,21 @@
+{
+  "document_id": "6f1d2c3b-4a5e-4f60-9a7b-8c9d0e1f2a3b",
+  "scope": "shared",
+  "title": "UK right-to-work policy",
+  "version": "2026.1",
+  "file": {
+    "url": "https://storage.example.test/clean/talentbridge/policies-demo/shared/uk-rtw.md?X-Amz-Signature=specimen",
+    "filename": "uk-rtw.md",
+    "media_type": "text/markdown",
+    "expires_at": "2026-11-29T10:05:00Z"
+  },
+  "chunks": [
+    {
+      "index": 0,
+      "section_path": ["3 Acceptable evidence", "3.2 Residence permits"],
+      "clause": "3.2",
+      "page": 4,
+      "text": "A BRP is not accepted; a share code is required. SPECIMEN – SYNTHETIC"
+    }
+  ]
+}

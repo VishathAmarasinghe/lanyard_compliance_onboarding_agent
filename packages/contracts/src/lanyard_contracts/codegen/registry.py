@@ -12,6 +12,7 @@ from types import ModuleType
 from pydantic import BaseModel, RootModel
 
 from lanyard_contracts import (
+    activity,
     api,
     case,
     documents,
@@ -34,6 +35,7 @@ CONTRACT_MODULES: tuple[ModuleType, ...] = (
     proposal,
     knowledge,
     settings,
+    activity,
     api,
 )
 

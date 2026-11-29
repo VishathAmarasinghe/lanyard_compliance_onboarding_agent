@@ -1,0 +1,8 @@
+{
+  "client_id": "acme",
+  "name": "Acme Logistics (SPECIMEN – SYNTHETIC)",
+  "country": "GB",
+  "copy_from": "northbank",
+  "hr_contact": "hr@acme.example.test",
+  "hr_contact_name": "Sam Carter (SPECIMEN – SYNTHETIC)"
+}

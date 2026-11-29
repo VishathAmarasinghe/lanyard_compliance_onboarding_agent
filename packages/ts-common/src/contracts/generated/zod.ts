@@ -14,6 +14,30 @@ export const AcceptedSchema = z.strictObject({
 /** Outbound actions. The agent only names them; the workflow runs them after the gate. */
 export const ActionTypeSchema = z.enum(["save_record", "send_email", "notify_slack", "append_sheet_row", "update_client_system"]) satisfies z.ZodType<T.ActionType>;
 
+/**
+ * A card changed. Sent with Postgres NOTIFY on `lanyard_activity_changed` in the same
+ * transaction as the change; the API streams it as `activity.changed`. IDs only: the web app
+ * refetches the card it may see.
+ */
+export const ActivityChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  activity_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  has_case: z.boolean(),
+  changed_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.ActivityChanged>;
+
+/** What started the card. */
+export const ActivityKindSchema = z.enum(["email", "upload", "timer", "recheck", "send"]) satisfies z.ZodType<T.ActivityKind>;
+
+/** The step's place in the flow; the web app picks the icon from it. */
+export const ActivityStageSchema = z.enum(["received", "scanned", "matched", "agent", "tool", "decided", "actions", "timer", "review", "signoff", "sending", "finished"]) satisfies z.ZodType<T.ActivityStage>;
+
+/** Where the card is. `stalled` is also shown for a card still running past the stall time. */
+export const ActivityStatusSchema = z.enum(["running", "done", "not_accepted", "failed", "stalled"]) satisfies z.ZodType<T.ActivityStatus>;
+
+export const ActivityStepStatusSchema = z.enum(["running", "done", "warning", "failed"]) satisfies z.ZodType<T.ActivityStepStatus>;
+
 /** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
 export const AgentRunSummarySchema = z.strictObject({
   run_id: z.uuid(),
@@ -141,6 +165,9 @@ export const EmailEditSchema = z.strictObject({
   body_text: z.string().min(1).max(50000),
 }) satisfies z.ZodType<T.EmailEdit>;
 
+/** How inbound email reaches Lanyard (`EMAIL_MODE`). */
+export const EmailIntakeModeSchema = z.enum(["test", "pull", "push"]) satisfies z.ZodType<T.EmailIntakeMode>;
+
 /** The drafted email, exactly as it would be sent. */
 export const EmailPreviewSchema = z.strictObject({
   to: z.array(z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/)).min(1),
@@ -197,6 +224,12 @@ export const ImageQualitySchema = z.strictObject({
   mean_brightness: z.number().gte(0).lte(255),
 }) satisfies z.ZodType<T.ImageQuality>;
 
+/**
+ * The inbox order (ADR-0046). `urgency`: triage first, then priority, start date, time left.
+ * `newest`: the newest case first.
+ */
+export const InboxSortSchema = z.enum(["urgency", "newest"]) satisfies z.ZodType<T.InboxSort>;
+
 /** Where a policy document is in the scan and ingestion path. */
 export const IngestionStatusSchema = z.enum(["scanning", "ingesting", "ready", "failed"]) satisfies z.ZodType<T.IngestionStatus>;
 
@@ -205,6 +238,23 @@ export const IntakeFileStatusSchema = z.enum(["queued_for_scan", "rejected_at_in
 
 /** Status of one required item. */
 export const ItemStateSchema = z.enum(["satisfied", "missing", "not_accepted", "uncertain"]) satisfies z.ZodType<T.ItemState>;
+
+/** One indexed chunk of a policy document, as the agent's search sees it. */
+export const KnowledgeChunkViewSchema = z.strictObject({
+  index: z.number().int().gte(0),
+  section_path: z.array(z.string().min(1).max(200)).optional(),
+  clause: z.string().min(1).max(100).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  text: z.string().min(1).max(20000),
+}) satisfies z.ZodType<T.KnowledgeChunkView>;
+
+/** A short-lived link to a policy document's original file. */
+export const KnowledgeDocumentFileSchema = z.strictObject({
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  filename: z.string().min(1).max(200),
+  media_type: z.string().min(1).max(200),
+  expires_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.KnowledgeDocumentFile>;
 
 /** What kind of source a policy chunk comes from (architecture section 12). */
 export const KnowledgeDocumentKindSchema = z.enum(["onboarding_policy", "agency_standard", "country_rules", "contract_annex", "accepted_documents"]) satisfies z.ZodType<T.KnowledgeDocumentKind>;
@@ -225,6 +275,14 @@ export const LoginRequestSchema = z.strictObject({
   email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
   password: z.string().min(1).max(256),
 }) satisfies z.ZodType<T.LoginRequest>;
+
+/** `POST /admin/mailbox/connect`: where to send the browser to approve access. */
+export const MailboxConnectResponseSchema = z.strictObject({
+  authorize_url: z.string().max(4000).regex(/^https:\/\/accounts\.google\.com\/[^\s]+$/),
+}) satisfies z.ZodType<T.MailboxConnectResponse>;
+
+/** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
+export const MailboxStatusSchema = z.enum(["not_connected", "connected", "needs_reconnect"]) satisfies z.ZodType<T.MailboxStatus>;
 
 /** `POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret. */
 export const McpConnectionCreateSchema = z.strictObject({
@@ -444,6 +502,17 @@ export const WithdrawSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.Withdraw>;
 
+/** One step of a card, in order. */
+export const ActivityStepSchema = z.strictObject({
+  seq: z.number().int().gte(1),
+  stage: ActivityStageSchema,
+  status: ActivityStepStatusSchema,
+  label: z.string().min(1).max(200),
+  detail: z.string().min(1).max(500).nullable().default(null),
+  started_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.ActivityStep>;
+
 /** Body of `POST /approvals/{id}`: approve, edit or reject one outbound action. */
 export const ApprovalDecisionSchema = z.strictObject({
   decision: ApprovalVerdictSchema,
@@ -546,12 +615,13 @@ export const CaseEventSchema = z.strictObject({
   state: CaseStateSchema.nullable().default(null),
 }) satisfies z.ZodType<T.CaseEvent>;
 
-/** Query parameters of `GET /cases`. The default order is urgency: priority, start date. */
+/** Query parameters of `GET /cases`. The default order is urgency (`sort`). */
 export const CaseListQuerySchema = z.strictObject({
   state: CaseStateSchema.nullable().default(null),
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
   priority: PrioritySchema.nullable().default(null),
   attention: z.boolean().default(false),
+  sort: InboxSortSchema.default("urgency"),
   cursor: z.string().min(1).max(500).nullable().default(null),
   limit: z.number().int().gte(1).lte(100).default(50),
 }) satisfies z.ZodType<T.CaseListQuery>;
@@ -585,6 +655,23 @@ export const CheckResultSchema = z.strictObject({
   outcome: CheckOutcomeSchema,
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.CheckResult>;
+
+/**
+ * `POST /admin/clients`: a new client, started from an existing one (admin).
+ *
+ * The new client copies the starting client's thresholds, timers, approval rules, email
+ * templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
+ * hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
+ * to a person until an admin has checked the settings and switched it on.
+ */
+export const ClientCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  name: z.string().min(1).max(200),
+  country: CountrySchema,
+  copy_from: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  hr_contact: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
+  hr_contact_name: z.string().min(1).max(200).nullable().default(null),
+}) satisfies z.ZodType<T.ClientCreate>;
 
 /** A client in the admin list. */
 export const ClientInfoSchema = z.strictObject({
@@ -685,6 +772,19 @@ export const KnowledgeDocumentSchema = z.strictObject({
   uploaded_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.KnowledgeDocument>;
 
+/**
+ * `GET /admin/knowledge/{id}/content`: a policy version's original file (when one is
+ * stored) and its indexed text, chunk by chunk, in document order.
+ */
+export const KnowledgeDocumentContentSchema = z.strictObject({
+  document_id: z.uuid(),
+  scope: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  title: z.string().min(1).max(200),
+  version: z.string().min(1).max(200),
+  file: KnowledgeDocumentFileSchema.nullable().default(null),
+  chunks: z.array(KnowledgeChunkViewSchema),
+}) satisfies z.ZodType<T.KnowledgeDocumentContent>;
+
 /** `POST /admin/knowledge/search`: try a retrieval query the way the agent would. */
 export const KnowledgeSearchRequestSchema = z.strictObject({
   scope: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
@@ -705,6 +805,24 @@ export const LinkFoundSchema = z.strictObject({
   host: z.string().max(253).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/),
   kind: LinkKindSchema,
 }) satisfies z.ZodType<T.LinkFound>;
+
+/**
+ * `GET /admin/mailbox`: the connected mailbox, as the Email page shows it. The stored
+ * sign-in itself is never part of any response.
+ */
+export const MailboxConnectionViewSchema = z.strictObject({
+  status: MailboxStatusSchema,
+  email_address: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  can_read: z.boolean().default(false),
+  can_send: z.boolean().default(false),
+  connected_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  connected_by: z.string().min(1).max(200).nullable().default(null),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  last_error: z.string().min(1).max(2000).nullable().default(null),
+  watch_expires_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  intake_mode: EmailIntakeModeSchema,
+  oauth_configured: z.boolean(),
+}) satisfies z.ZodType<T.MailboxConnectionView>;
 
 /** A registered MCP server. */
 export const McpConnectionSchema = z.strictObject({
@@ -1024,6 +1142,26 @@ export const UserUpdateSchema = z.strictObject({
 
 /** The parameters of one outbound action, chosen by `type`. */
 export const ActionParamsSchema = z.discriminatedUnion("type", [SaveRecordActionSchema, SendEmailActionSchema, NotifySlackActionSchema, AppendSheetRowActionSchema, UpdateClientSystemActionSchema]) satisfies z.ZodType<T.ActionParams>;
+
+/** One card on the board. */
+export const ActivityItemSchema = z.strictObject({
+  id: z.uuid(),
+  kind: ActivityKindSchema,
+  status: ActivityStatusSchema,
+  title: z.string().min(1).max(200),
+  sender: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  subject: z.string().min(1).max(200).nullable().default(null),
+  file_count: z.number().int().gte(0).nullable().default(null),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  client_name: z.string().min(1).max(200).nullable().default(null),
+  outcome: z.string().min(1).max(500).nullable().default(null),
+  trace_url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/).nullable().default(null),
+  started_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  updated_at: z.iso.datetime({ offset: true }),
+  steps: z.array(ActivityStepSchema).optional(),
+}) satisfies z.ZodType<T.ActivityItem>;
 
 /** `GET /approvals`. */
 export const ApprovalListResponseSchema = z.strictObject({
@@ -1389,6 +1527,15 @@ export const ActionRequestedSchema = z.strictObject({
   approval_id: z.uuid().nullable().default(null),
   action: ActionParamsSchema,
 }) satisfies z.ZodType<T.ActionRequested>;
+
+/** `GET /activity`: what is running now and what finished within the window, newest first. */
+export const ActivityListResponseSchema = z.strictObject({
+  in_progress: z.array(ActivityItemSchema),
+  done: z.array(ActivityItemSchema),
+  retention_hours: z.number().int().gte(1),
+  stall_minutes: z.number().int().gte(1),
+  generated_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.ActivityListResponse>;
 
 /** A background-check consent form. */
 export const BackgroundCheckConsentDataSchema = z.strictObject({

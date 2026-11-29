@@ -181,6 +181,368 @@
       "title": "ActionType",
       "type": "string"
     },
+    "ActivityChanged": {
+      "additionalProperties": false,
+      "description": "A card changed. Sent with Postgres NOTIFY on `lanyard_activity_changed` in the same\ntransaction as the change; the API streams it as `activity.changed`. IDs only: the web app\nrefetches the card it may see.",
+      "properties": {
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "activity_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Null in triage or before a case."
+        },
+        "has_case": {
+          "description": "False for a card with no case (seen by leads and admins).",
+          "type": "boolean"
+        },
+        "changed_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "activity_id",
+        "has_case",
+        "changed_at"
+      ],
+      "title": "ActivityChanged",
+      "type": "object"
+    },
+    "ActivityItem": {
+      "additionalProperties": false,
+      "description": "One card on the board.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ActivityKind"
+        },
+        "status": {
+          "$ref": "#/$defs/ActivityStatus"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "sender": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Masked at the source."
+        },
+        "file_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How it ended, in plain words; null while running."
+        },
+        "trace_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ActivityStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "status",
+        "title",
+        "started_at",
+        "updated_at"
+      ],
+      "title": "ActivityItem",
+      "type": "object"
+    },
+    "ActivityKind": {
+      "description": "What started the card.",
+      "enum": [
+        "email",
+        "upload",
+        "timer",
+        "recheck",
+        "send"
+      ],
+      "title": "ActivityKind",
+      "type": "string"
+    },
+    "ActivityListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /activity`: what is running now and what finished within the window, newest first.",
+      "properties": {
+        "in_progress": {
+          "items": {
+            "$ref": "#/$defs/ActivityItem"
+          },
+          "type": "array"
+        },
+        "done": {
+          "items": {
+            "$ref": "#/$defs/ActivityItem"
+          },
+          "type": "array"
+        },
+        "retention_hours": {
+          "description": "How long a finished card stays on the board.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stall_minutes": {
+          "description": "A running card older than this shows Stalled.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "in_progress",
+        "done",
+        "retention_hours",
+        "stall_minutes",
+        "generated_at"
+      ],
+      "title": "ActivityListResponse",
+      "type": "object"
+    },
+    "ActivityStage": {
+      "description": "The step's place in the flow; the web app picks the icon from it.",
+      "enum": [
+        "received",
+        "scanned",
+        "matched",
+        "agent",
+        "tool",
+        "decided",
+        "actions",
+        "timer",
+        "review",
+        "signoff",
+        "sending",
+        "finished"
+      ],
+      "title": "ActivityStage",
+      "type": "string"
+    },
+    "ActivityStatus": {
+      "description": "Where the card is. `stalled` is also shown for a card still running past the stall time.",
+      "enum": [
+        "running",
+        "done",
+        "not_accepted",
+        "failed",
+        "stalled"
+      ],
+      "title": "ActivityStatus",
+      "type": "string"
+    },
+    "ActivityStep": {
+      "additionalProperties": false,
+      "description": "One step of a card, in order.",
+      "properties": {
+        "seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stage": {
+          "$ref": "#/$defs/ActivityStage"
+        },
+        "status": {
+          "$ref": "#/$defs/ActivityStepStatus"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A one-line result, from a fixed template; never document text."
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "stage",
+        "status",
+        "label",
+        "started_at"
+      ],
+      "title": "ActivityStep",
+      "type": "object"
+    },
+    "ActivityStepStatus": {
+      "enum": [
+        "running",
+        "done",
+        "warning",
+        "failed"
+      ],
+      "title": "ActivityStepStatus",
+      "type": "string"
+    },
     "AgentRunSummary": {
       "additionalProperties": false,
       "description": "One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2).",
@@ -1906,7 +2268,7 @@
     },
     "CaseListQuery": {
       "additionalProperties": false,
-      "description": "Query parameters of `GET /cases`. The default order is urgency: priority, start date.",
+      "description": "Query parameters of `GET /cases`. The default order is urgency (`sort`).",
       "properties": {
         "state": {
           "anyOf": [
@@ -1947,6 +2309,10 @@
           "default": false,
           "description": "Only cases that need a person: Needs review, triage, overdue sign-off.",
           "type": "boolean"
+        },
+        "sort": {
+          "$ref": "#/$defs/InboxSort",
+          "default": "urgency"
         },
         "cursor": {
           "anyOf": [
@@ -2410,6 +2776,58 @@
         "confidence"
       ],
       "title": "ClearanceResultField",
+      "type": "object"
+    },
+    "ClientCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/clients`: a new client, started from an existing one (admin).\n\nThe new client copies the starting client's thresholds, timers, approval rules, email\ntemplates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP\nhand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes\nto a person until an admin has checked the settings and switched it on.",
+      "properties": {
+        "client_id": {
+          "description": "A short lowercase id, e.g. 'acme'; it cannot be changed later.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "copy_from": {
+          "description": "The existing client to start from.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "hr_contact": {
+          "description": "Where hand-off and sign-off emails go.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "hr_contact_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "client_id",
+        "name",
+        "country",
+        "copy_from",
+        "hr_contact"
+      ],
+      "title": "ClientCreate",
       "type": "object"
     },
     "ClientInfo": {
@@ -3256,6 +3674,16 @@
       ],
       "title": "EmailEdit",
       "type": "object"
+    },
+    "EmailIntakeMode": {
+      "description": "How inbound email reaches Lanyard (`EMAIL_MODE`).",
+      "enum": [
+        "test",
+        "pull",
+        "push"
+      ],
+      "title": "EmailIntakeMode",
+      "type": "string"
     },
     "EmailPreview": {
       "additionalProperties": false,
@@ -4166,6 +4594,15 @@
       "title": "InboundEmail",
       "type": "object"
     },
+    "InboxSort": {
+      "description": "The inbox order (ADR-0046). `urgency`: triage first, then priority, start date, time left.\n`newest`: the newest case first.",
+      "enum": [
+        "urgency",
+        "newest"
+      ],
+      "title": "InboxSort",
+      "type": "string"
+    },
     "IngestRequested": {
       "additionalProperties": false,
       "description": "Policy files passed the scan; index them for retrieval (REVIEW C12).",
@@ -4405,6 +4842,61 @@
       "title": "JoinerRosterData",
       "type": "object"
     },
+    "KnowledgeChunkView": {
+      "additionalProperties": false,
+      "description": "One indexed chunk of a policy document, as the agent's search sees it.",
+      "properties": {
+        "index": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "text"
+      ],
+      "title": "KnowledgeChunkView",
+      "type": "object"
+    },
     "KnowledgeDocument": {
       "additionalProperties": false,
       "description": "A policy document version in the retrieval registry.",
@@ -4454,6 +4946,90 @@
         "uploaded_at"
       ],
       "title": "KnowledgeDocument",
+      "type": "object"
+    },
+    "KnowledgeDocumentContent": {
+      "additionalProperties": false,
+      "description": "`GET /admin/knowledge/{id}/content`: a policy version's original file (when one is\nstored) and its indexed text, chunk by chunk, in document order.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "scope": {
+          "description": "A client slug, or 'shared' for the agency standard and country rules.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeDocumentFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunks": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeChunkView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "scope",
+        "title",
+        "version",
+        "chunks"
+      ],
+      "title": "KnowledgeDocumentContent",
+      "type": "object"
+    },
+    "KnowledgeDocumentFile": {
+      "additionalProperties": false,
+      "description": "A short-lived link to a policy document's original file.",
+      "properties": {
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "media_type": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "filename",
+        "media_type",
+        "expires_at"
+      ],
+      "title": "KnowledgeDocumentFile",
       "type": "object"
     },
     "KnowledgeDocumentKind": {
@@ -4699,6 +5275,141 @@
       ],
       "title": "LoginResponse",
       "type": "object"
+    },
+    "MailboxConnectResponse": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mailbox/connect`: where to send the browser to approve access.",
+      "properties": {
+        "authorize_url": {
+          "maxLength": 4000,
+          "pattern": "^https://accounts\\.google\\.com/[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorize_url"
+      ],
+      "title": "MailboxConnectResponse",
+      "type": "object"
+    },
+    "MailboxConnectionView": {
+      "additionalProperties": false,
+      "description": "`GET /admin/mailbox`: the connected mailbox, as the Email page shows it. The stored\nsign-in itself is never part of any response.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/MailboxStatus"
+        },
+        "email_address": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "can_read": {
+          "default": false,
+          "type": "boolean"
+        },
+        "can_send": {
+          "default": false,
+          "type": "boolean"
+        },
+        "connected_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "connected_by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Display name of the admin who connected it."
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why it needs reconnecting, in plain words."
+        },
+        "watch_expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "intake_mode": {
+          "$ref": "#/$defs/EmailIntakeMode"
+        },
+        "oauth_configured": {
+          "description": "Whether sign-in with Google is set up on this server.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status",
+        "intake_mode",
+        "oauth_configured"
+      ],
+      "title": "MailboxConnectionView",
+      "type": "object"
+    },
+    "MailboxStatus": {
+      "description": "State of the agency's mailbox connection (SPEC-28, ADR-0045).",
+      "enum": [
+        "not_connected",
+        "connected",
+        "needs_reconnect"
+      ],
+      "title": "MailboxStatus",
+      "type": "string"
     },
     "McpAllowlistRequest": {
       "additionalProperties": false,

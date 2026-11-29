@@ -40,6 +40,78 @@ export interface ActionRequestedEnvelope {
 /** Outbound actions. The agent only names them; the workflow runs them after the gate. */
 export type ActionType = "save_record" | "send_email" | "notify_slack" | "append_sheet_row" | "update_client_system";
 
+/**
+ * A card changed. Sent with Postgres NOTIFY on `lanyard_activity_changed` in the same
+ * transaction as the change; the API streams it as `activity.changed`. IDs only: the web app
+ * refetches the card it may see.
+ */
+export interface ActivityChanged {
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  activity_id: string;
+  /** Null in triage or before a case. */
+  client_id?: string | null;
+  /** False for a card with no case (seen by leads and admins). */
+  has_case: boolean;
+  changed_at: string;
+}
+
+/** One card on the board. */
+export interface ActivityItem {
+  id: string;
+  kind: ActivityKind;
+  status: ActivityStatus;
+  title: string;
+  sender?: string | null;
+  /** Masked at the source. */
+  subject?: string | null;
+  file_count?: number | null;
+  case_id?: string | null;
+  client_id?: string | null;
+  client_name?: string | null;
+  /** How it ended, in plain words; null while running. */
+  outcome?: string | null;
+  trace_url?: string | null;
+  started_at: string;
+  finished_at?: string | null;
+  updated_at: string;
+  steps?: Array<ActivityStep>;
+}
+
+/** What started the card. */
+export type ActivityKind = "email" | "upload" | "timer" | "recheck" | "send";
+
+/** `GET /activity`: what is running now and what finished within the window, newest first. */
+export interface ActivityListResponse {
+  in_progress: Array<ActivityItem>;
+  done: Array<ActivityItem>;
+  /** How long a finished card stays on the board. */
+  retention_hours: number;
+  /** A running card older than this shows Stalled. */
+  stall_minutes: number;
+  generated_at: string;
+}
+
+/** The step's place in the flow; the web app picks the icon from it. */
+export type ActivityStage = "received" | "scanned" | "matched" | "agent" | "tool" | "decided" | "actions" | "timer" | "review" | "signoff" | "sending" | "finished";
+
+/** Where the card is. `stalled` is also shown for a card still running past the stall time. */
+export type ActivityStatus = "running" | "done" | "not_accepted" | "failed" | "stalled";
+
+/** One step of a card, in order. */
+export interface ActivityStep {
+  seq: number;
+  stage: ActivityStage;
+  status: ActivityStepStatus;
+  label: string;
+  /** A one-line result, from a fixed template; never document text. */
+  detail?: string | null;
+  started_at: string;
+  finished_at?: string | null;
+}
+
+export type ActivityStepStatus = "running" | "done" | "warning" | "failed";
+
 /** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
 export interface AgentRunSummary {
   run_id: string;
@@ -389,13 +461,14 @@ export interface CaseEvent {
   state?: CaseState | null;
 }
 
-/** Query parameters of `GET /cases`. The default order is urgency: priority, start date. */
+/** Query parameters of `GET /cases`. The default order is urgency (`sort`). */
 export interface CaseListQuery {
   state?: CaseState | null;
   client_id?: string | null;
   priority?: Priority | null;
   /** Only cases that need a person: Needs review, triage, overdue sign-off. */
   attention?: boolean;
+  sort?: InboxSort;
   cursor?: string | null;
   limit?: number;
 }
@@ -487,6 +560,26 @@ export interface ClearanceResultField {
   checks?: Array<CheckResult>;
   /** Computed by code from the checks; the gate uses it. */
   confidence: number;
+}
+
+/**
+ * `POST /admin/clients`: a new client, started from an existing one (admin).
+ *
+ * The new client copies the starting client's thresholds, timers, approval rules, email
+ * templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
+ * hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
+ * to a person until an admin has checked the settings and switched it on.
+ */
+export interface ClientCreate {
+  /** A short lowercase id, e.g. 'acme'; it cannot be changed later. */
+  client_id: string;
+  name: string;
+  country: Country;
+  /** The existing client to start from. */
+  copy_from: string;
+  /** Where hand-off and sign-off emails go. */
+  hr_contact: string;
+  hr_contact_name?: string | null;
 }
 
 /** A client in the admin list. */
@@ -677,6 +770,9 @@ export interface EmailEdit {
   subject: string;
   body_text: string;
 }
+
+/** How inbound email reaches Lanyard (`EMAIL_MODE`). */
+export type EmailIntakeMode = "test" | "pull" | "push";
 
 /** The drafted email, exactly as it would be sent. */
 export interface EmailPreview {
@@ -869,6 +965,12 @@ export interface InboundEmail {
   forwarded_from?: string | null;
 }
 
+/**
+ * The inbox order (ADR-0046). `urgency`: triage first, then priority, start date, time left.
+ * `newest`: the newest case first.
+ */
+export type InboxSort = "urgency" | "newest";
+
 /** Policy files passed the scan; index them for retrieval (REVIEW C12). */
 export interface IngestRequested {
   upload_id: string;
@@ -926,6 +1028,15 @@ export interface JoinerRosterData {
   rows: Array<RosterRow>;
 }
 
+/** One indexed chunk of a policy document, as the agent's search sees it. */
+export interface KnowledgeChunkView {
+  index: number;
+  section_path?: Array<string>;
+  clause?: string | null;
+  page?: number | null;
+  text: string;
+}
+
 /** A policy document version in the retrieval registry. */
 export interface KnowledgeDocument {
   document_id: string;
@@ -937,6 +1048,28 @@ export interface KnowledgeDocument {
   active: boolean;
   status: IngestionStatus;
   uploaded_at: string;
+}
+
+/**
+ * `GET /admin/knowledge/{id}/content`: a policy version's original file (when one is
+ * stored) and its indexed text, chunk by chunk, in document order.
+ */
+export interface KnowledgeDocumentContent {
+  document_id: string;
+  /** A client slug, or 'shared' for the agency standard and country rules. */
+  scope: string;
+  title: string;
+  version: string;
+  file?: KnowledgeDocumentFile | null;
+  chunks: Array<KnowledgeChunkView>;
+}
+
+/** A short-lived link to a policy document's original file. */
+export interface KnowledgeDocumentFile {
+  url: string;
+  filename: string;
+  media_type: string;
+  expires_at: string;
 }
 
 /** What kind of source a policy chunk comes from (architecture section 12). */
@@ -1002,6 +1135,35 @@ export interface LoginResponse {
   user: CurrentUser;
   csrf_token: string;
 }
+
+/** `POST /admin/mailbox/connect`: where to send the browser to approve access. */
+export interface MailboxConnectResponse {
+  authorize_url: string;
+}
+
+/**
+ * `GET /admin/mailbox`: the connected mailbox, as the Email page shows it. The stored
+ * sign-in itself is never part of any response.
+ */
+export interface MailboxConnectionView {
+  status: MailboxStatus;
+  email_address?: string | null;
+  can_read?: boolean;
+  can_send?: boolean;
+  connected_at?: string | null;
+  /** Display name of the admin who connected it. */
+  connected_by?: string | null;
+  last_checked_at?: string | null;
+  /** Why it needs reconnecting, in plain words. */
+  last_error?: string | null;
+  watch_expires_at?: string | null;
+  intake_mode: EmailIntakeMode;
+  /** Whether sign-in with Google is set up on this server. */
+  oauth_configured: boolean;
+}
+
+/** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
+export type MailboxStatus = "not_connected" | "connected" | "needs_reconnect";
 
 /** `PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection. */
 export interface McpAllowlistRequest {

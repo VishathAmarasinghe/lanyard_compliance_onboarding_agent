@@ -1,0 +1,126 @@
+{
+  "in_progress": [
+    {
+      "id": "0197c0de-0000-7000-8000-0000000000a1",
+      "kind": "email",
+      "status": "running",
+      "title": "Onboarding documents (SPECIMEN – SYNTHETIC)",
+      "sender": "kasun.perera@example.test",
+      "subject": "Onboarding documents (SPECIMEN – SYNTHETIC)",
+      "file_count": 1,
+      "case_id": "TB-2026-0540",
+      "client_id": "orbit",
+      "client_name": "Orbit Telecom",
+      "outcome": null,
+      "trace_url": null,
+      "started_at": "2026-11-29T07:53:20Z",
+      "finished_at": null,
+      "updated_at": "2026-11-29T07:53:22Z",
+      "steps": [
+        {
+          "seq": 1,
+          "stage": "received",
+          "status": "done",
+          "label": "Email received",
+          "detail": "1 file attached",
+          "started_at": "2026-11-29T07:53:20Z",
+          "finished_at": "2026-11-29T07:53:20Z"
+        },
+        {
+          "seq": 2,
+          "stage": "scanned",
+          "status": "done",
+          "label": "Virus scan",
+          "detail": "1 file passed",
+          "started_at": "2026-11-29T07:53:20Z",
+          "finished_at": "2026-11-29T07:53:21Z"
+        },
+        {
+          "seq": 3,
+          "stage": "matched",
+          "status": "done",
+          "label": "Matched to a placement",
+          "detail": "Orbit Telecom",
+          "started_at": "2026-11-29T07:53:21Z",
+          "finished_at": "2026-11-29T07:53:21Z"
+        },
+        {
+          "seq": 4,
+          "stage": "agent",
+          "status": "running",
+          "label": "Agent checking pass 1",
+          "detail": null,
+          "started_at": "2026-11-29T07:53:21Z",
+          "finished_at": null
+        },
+        {
+          "seq": 5,
+          "stage": "tool",
+          "status": "running",
+          "label": "Reading a document",
+          "detail": null,
+          "started_at": "2026-11-29T07:53:22Z",
+          "finished_at": null
+        }
+      ]
+    }
+  ],
+  "done": [
+    {
+      "id": "0197c0de-0000-7000-8000-0000000000a2",
+      "kind": "email",
+      "status": "not_accepted",
+      "title": "Invoice",
+      "sender": "unknown@example.test",
+      "subject": "Invoice",
+      "file_count": 0,
+      "case_id": null,
+      "client_id": null,
+      "client_name": null,
+      "outcome": "Too many emails from this sender; this one was not processed",
+      "trace_url": null,
+      "started_at": "2026-11-29T07:31:15Z",
+      "finished_at": "2026-11-29T07:31:15Z",
+      "updated_at": "2026-11-29T07:31:15Z",
+      "steps": [
+        {
+          "seq": 1,
+          "stage": "received",
+          "status": "warning",
+          "label": "Email received",
+          "detail": "Too many emails from this sender",
+          "started_at": "2026-11-29T07:31:15Z",
+          "finished_at": "2026-11-29T07:31:15Z"
+        }
+      ]
+    },
+    {
+      "id": "0197c0de-0000-7000-8000-0000000000a3",
+      "kind": "send",
+      "status": "done",
+      "title": "Email to the candidate",
+      "case_id": "TB-2026-0533",
+      "client_id": "orbit",
+      "client_name": "Orbit Telecom",
+      "outcome": "Sent",
+      "trace_url": "https://langfuse.example.test/trace/0123456789abcdef0123456789abcdef",
+      "started_at": "2026-11-29T07:12:40Z",
+      "finished_at": "2026-11-29T07:12:41Z",
+      "updated_at": "2026-11-29T07:12:41Z",
+      "steps": [
+        {
+          "seq": 1,
+          "stage": "sending",
+          "status": "done",
+          "label": "Sending the email",
+          "detail": "Sent from the connected mailbox",
+          "started_at": "2026-11-29T07:12:40Z",
+          "finished_at": "2026-11-29T07:12:41Z"
+        }
+      ]
+    }
+  ],
+  "retention_hours": 3,
+  "stall_minutes": 15,
+  "generated_at": "2026-11-29T07:53:23Z"
+}

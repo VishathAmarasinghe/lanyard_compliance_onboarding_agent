@@ -164,8 +164,16 @@ class UploadResponse(ContractModel):
 # ------------------------------------------------------------------------------------- cases
 
 
+class InboxSort(StrEnum):
+    """The inbox order (ADR-0046). `urgency`: triage first, then priority, start date, time left.
+    `newest`: the newest case first."""
+
+    URGENCY = "urgency"
+    NEWEST = "newest"
+
+
 class CaseListQuery(ContractModel):
-    """Query parameters of `GET /cases`. The default order is urgency: priority, start date."""
+    """Query parameters of `GET /cases`. The default order is urgency (`sort`)."""
 
     state: CaseState | None = None
     client_id: ClientId | None = None
@@ -174,6 +182,7 @@ class CaseListQuery(ContractModel):
         default=False,
         description="Only cases that need a person: Needs review, triage, overdue sign-off.",
     )
+    sort: InboxSort = InboxSort.URGENCY
     cursor: Cursor | None = None
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -628,6 +637,56 @@ class ClientListResponse(ContractModel):
     items: list[ClientInfo]
 
 
+class ClientCreate(ContractModel):
+    """`POST /admin/clients`: a new client, started from an existing one (admin).
+
+    The new client copies the starting client's thresholds, timers, approval rules, email
+    templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
+    hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
+    to a person until an admin has checked the settings and switched it on.
+    """
+
+    client_id: ClientId = Field(
+        description="A short lowercase id, e.g. 'acme'; it cannot be changed later."
+    )
+    name: ShortText
+    country: Country
+    copy_from: ClientId = Field(description="The existing client to start from.")
+    hr_contact: EmailAddress = Field(description="Where hand-off and sign-off emails go.")
+    hr_contact_name: ShortText | None = None
+
+
+class KnowledgeChunkView(ContractModel):
+    """One indexed chunk of a policy document, as the agent's search sees it."""
+
+    index: int = Field(ge=0)
+    section_path: list[ShortText] = Field(default_factory=list)
+    clause: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    page: PageNumber | None = None
+    text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+
+
+class KnowledgeDocumentFile(ContractModel):
+    """A short-lived link to a policy document's original file."""
+
+    url: WebUrl
+    filename: ShortText
+    media_type: ShortText
+    expires_at: AwareDatetime
+
+
+class KnowledgeDocumentContent(ContractModel):
+    """`GET /admin/knowledge/{id}/content`: a policy version's original file (when one is
+    stored) and its indexed text, chunk by chunk, in document order."""
+
+    document_id: UUID
+    scope: KnowledgeScope
+    title: ShortText
+    version: ShortText
+    file: KnowledgeDocumentFile | None = None
+    chunks: list[KnowledgeChunkView]
+
+
 class ClientRulesUpdate(ContractModel):
     """`PUT /admin/clients/{id}/rules`: a new version of the client's rule set."""
 
@@ -693,6 +752,57 @@ class KnowledgeUploadResponse(ContractModel):
     files: list[IntakeFileReceipt]
 
 
+# ------------------------------------------------------------------------------- mailbox
+
+
+class MailboxStatus(StrEnum):
+    """State of the agency's mailbox connection (SPEC-28, ADR-0045)."""
+
+    NOT_CONNECTED = "not_connected"
+    CONNECTED = "connected"
+    NEEDS_RECONNECT = "needs_reconnect"
+
+
+class EmailIntakeMode(StrEnum):
+    """How inbound email reaches Lanyard (`EMAIL_MODE`)."""
+
+    TEST = "test"
+    PULL = "pull"
+    PUSH = "push"
+
+
+class MailboxConnectionView(ContractModel):
+    """`GET /admin/mailbox`: the connected mailbox, as the Email page shows it. The stored
+    sign-in itself is never part of any response."""
+
+    status: MailboxStatus
+    email_address: EmailAddress | None = None
+    can_read: bool = False
+    can_send: bool = False
+    connected_at: AwareDatetime | None = None
+    connected_by: ShortText | None = Field(
+        default=None, description="Display name of the admin who connected it."
+    )
+    last_checked_at: AwareDatetime | None = None
+    last_error: Note | None = Field(
+        default=None, description="Why it needs reconnecting, in plain words."
+    )
+    watch_expires_at: AwareDatetime | None = None
+    intake_mode: EmailIntakeMode
+    oauth_configured: bool = Field(
+        description="Whether sign-in with Google is set up on this server."
+    )
+
+
+class MailboxConnectResponse(ContractModel):
+    """`POST /admin/mailbox/connect`: where to send the browser to approve access."""
+
+    authorize_url: Annotated[
+        str,
+        StringConstraints(max_length=4000, pattern=r"^https://accounts\.google\.com/[^\s]+$"),
+    ]
+
+
 __all__ = [
     "Accepted",
     "ApprovalListQuery",
@@ -711,6 +821,7 @@ __all__ = [
     "BatchSummary",
     "CaseListQuery",
     "CaseListResponse",
+    "ClientCreate",
     "ClientInfo",
     "ClientListResponse",
     "ClientRulesResponse",
@@ -718,13 +829,18 @@ __all__ = [
     "ClientSettingsResponse",
     "CurrentUser",
     "DecisionAccepted",
+    "EmailIntakeMode",
     "EmailPreview",
     "FieldProblem",
     "HealthResponse",
+    "InboxSort",
     "IngestionStatus",
     "IntakeFileReceipt",
     "IntakeFileStatus",
+    "KnowledgeChunkView",
     "KnowledgeDocument",
+    "KnowledgeDocumentContent",
+    "KnowledgeDocumentFile",
     "KnowledgeDocumentList",
     "KnowledgePatch",
     "KnowledgeSearchRequest",
@@ -732,6 +848,9 @@ __all__ = [
     "KnowledgeUploadResponse",
     "LoginRequest",
     "LoginResponse",
+    "MailboxConnectResponse",
+    "MailboxConnectionView",
+    "MailboxStatus",
     "McpAllowlistRequest",
     "McpConnection",
     "McpConnectionCreate",

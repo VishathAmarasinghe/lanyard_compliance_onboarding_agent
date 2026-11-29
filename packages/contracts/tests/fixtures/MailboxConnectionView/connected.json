@@ -1,0 +1,13 @@
+{
+  "status": "connected",
+  "email_address": "compliance@example.test",
+  "can_read": true,
+  "can_send": true,
+  "connected_at": "2026-11-29T09:12:00Z",
+  "connected_by": "Dana Whitfield (SPECIMEN – SYNTHETIC)",
+  "last_checked_at": "2026-11-29T09:12:04Z",
+  "last_error": null,
+  "watch_expires_at": "2026-12-06T09:12:03Z",
+  "intake_mode": "push",
+  "oauth_configured": true
+}

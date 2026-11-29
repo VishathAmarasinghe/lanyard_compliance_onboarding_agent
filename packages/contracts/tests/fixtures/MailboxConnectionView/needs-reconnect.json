@@ -1,0 +1,13 @@
+{
+  "status": "needs_reconnect",
+  "email_address": "compliance@example.test",
+  "can_read": true,
+  "can_send": false,
+  "connected_at": "2026-11-22T08:00:00Z",
+  "connected_by": "Dana Whitfield (SPECIMEN – SYNTHETIC)",
+  "last_checked_at": "2026-11-29T08:00:10Z",
+  "last_error": "Google no longer accepts Lanyard's access.",
+  "watch_expires_at": null,
+  "intake_mode": "pull",
+  "oauth_configured": true
+}
