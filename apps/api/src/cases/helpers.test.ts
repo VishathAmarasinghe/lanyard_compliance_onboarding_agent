@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { HttpProblem } from "../http/problem.js";
-import { decodeCursor, encodeCursor } from "./cursor.js";
+import { decodeCursor, decodeNewestCursor, encodeCursor, encodeNewestCursor } from "./cursor.js";
 import { clip, normaliseMoney, TIMELINE_SUMMARY_MAX } from "./mappers.js";
 import { checkSlug } from "./record.js";
 import { workingDaysBetween } from "./working-days.js";
@@ -9,6 +9,7 @@ import { workingDaysBetween } from "./working-days.js";
 describe("inbox cursor", () => {
   it("round-trips a sort key", () => {
     const key = {
+      triageRank: 1,
       priorityRank: 0,
       startDate: "2026-12-14",
       reviewDueAt: "2026-11-28T10:00:00.000Z",
@@ -21,6 +22,20 @@ describe("inbox cursor", () => {
     expect(() => decodeCursor("not-a-cursor")).toThrow(HttpProblem);
     const bad = Buffer.from(JSON.stringify([0, "x", "y", "DROP TABLE"])).toString("base64url");
     expect(() => decodeCursor(bad)).toThrow(HttpProblem);
+  });
+
+  it("round-trips a newest-first key, and each order refuses the other's cursor", () => {
+    const key = { createdAt: "2026-11-29T02:23:30.731Z", caseId: "TB-2026-0540" };
+    expect(decodeNewestCursor(encodeNewestCursor(key))).toEqual(key);
+    expect(() => decodeCursor(encodeNewestCursor(key))).toThrow(HttpProblem);
+    const urgency = encodeCursor({
+      triageRank: 0,
+      priorityRank: 1,
+      startDate: "9999-12-31",
+      reviewDueAt: "9999-12-31T00:00:00.000Z",
+      caseId: "TB-2026-0540",
+    });
+    expect(() => decodeNewestCursor(urgency)).toThrow(HttpProblem);
   });
 });
 

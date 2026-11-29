@@ -8,7 +8,12 @@ import type { FastifyPluginAsync } from "fastify";
 
 import { authOf, requireRole, STAFF } from "../auth/plugin.js";
 import type { AuthService } from "../auth/service.js";
-import type { CaseChangeSource, CaseChangedEvent, StreamSignal } from "./notifications.js";
+import type {
+  ActivityChangedEvent,
+  CaseChangeSource,
+  CaseChangedEvent,
+  StreamSignal,
+} from "./notifications.js";
 
 export interface StreamRouteOptions {
   source: CaseChangeSource;
@@ -21,6 +26,19 @@ export function canSee(event: CaseChangedEvent, tenantId: string, clientIds: Rea
   return (
     event.tenant_id === tenantId && (event.client_id === null || clientIds.has(event.client_id))
   );
+}
+
+/** An activity card (SPEC-29): the case rule, and a card with no case for leads and admins. */
+export function canSeeActivity(
+  event: ActivityChangedEvent,
+  tenantId: string,
+  clientIds: ReadonlySet<string>,
+  role: string,
+): boolean {
+  if (event.tenant_id !== tenantId) return false;
+  const lead = role === "admin" || role === "compliance_lead";
+  if (!event.has_case) return lead;
+  return lead || event.client_id === null || clientIds.has(event.client_id);
 }
 
 function frame(event: string, data: unknown, id?: string): string {
@@ -42,7 +60,8 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       preValidation: requireRole(...STAFF),
       schema: {
         tags: ["cases"],
-        summary: "Server-Sent Events: `case.changed` for each case change the user may see",
+        summary:
+          "Server-Sent Events: `case.changed` and `activity.changed` for what the user may see",
         produces: ["text/event-stream"],
       },
     },
@@ -65,6 +84,10 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       const send = (signal: StreamSignal) => {
         if (signal.kind === "resync") {
           raw.write(frame("resync", {}));
+        } else if (signal.kind === "activity_changed") {
+          if (canSeeActivity(signal.event, auth.tenantId, clientIds, auth.role)) {
+            raw.write(frame("activity.changed", signal.event));
+          }
         } else if (canSee(signal.event, auth.tenantId, clientIds)) {
           raw.write(
             frame("case.changed", signal.event, `${signal.event.case_id}:${signal.event.version}`),

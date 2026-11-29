@@ -80,6 +80,12 @@ class FakeSink implements EmailSink {
   async advanceCursor(_mailbox: string, historyId: string) {
     if (this.cursor === null || Number(historyId) > Number(this.cursor)) this.cursor = historyId;
   }
+
+  unreadable = 0;
+
+  async recordUnreadable() {
+    this.unreadable += 1;
+  }
 }
 
 /** The connected mailbox, as the mailbox service hands it out; `connected = false` for none. */
@@ -155,6 +161,19 @@ describe("GmailSync", () => {
     await fresh.sync.process(note("n4", fresh.gmail.current));
     expect(fresh.sink.stored.size).toBe(1);
     expect(fresh.sink.cursor).toBe(String(fresh.gmail.current));
+  });
+
+  it("records an email it cannot parse on the activity board and moves on (SPEC-29)", async () => {
+    const { gmail, sink, sync } = setup();
+    gmail.current += 1;
+    gmail.messages.set("broken", {
+      historyId: gmail.current,
+      raw: Buffer.from("Subject: no sender or recipient\r\n\r\nbody\r\n"),
+    });
+    gmail.deliver("b");
+    await sync.process(note("n9", gmail.current));
+    expect(sink.unreadable).toBe(1);
+    expect([...sink.stored.keys()]).toEqual(["<b@example.test>"]);
   });
 
   it("drops stale and foreign notifications without fetching", async () => {

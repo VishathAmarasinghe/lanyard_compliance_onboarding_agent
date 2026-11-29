@@ -38,7 +38,10 @@ export type SyncOutcome =
   "processed" | "duplicate" | "stale" | "other_mailbox" | "not_connected" | "needs_reconnect";
 
 /** Where emails go: the intake service (tests pass a fake). */
-export type EmailSink = Pick<IntakeService, "tenantId" | "ingestEmail" | "advanceCursor">;
+export type EmailSink = Pick<
+  IntakeService,
+  "tenantId" | "ingestEmail" | "advanceCursor" | "recordUnreadable"
+>;
 
 /** The stored Gmail cursor per mailbox (`mailbox_cursors`). */
 export interface CursorStore {
@@ -125,8 +128,10 @@ export class GmailSync {
       this.log.info({ outcome: outcome.status }, "gmail message handled");
     } catch (error) {
       if (!(error instanceof MalformedEmailError)) throw error;
-      // An email we can never store must not block the mailbox: log it and move on.
+      // An email we can never store must not block the mailbox: log it, show it on the
+      // activity board as not accepted (SPEC-29), and move on.
       this.log.warn({ reason: error.message }, "gmail message skipped as malformed");
+      await this.intake.recordUnreadable();
     }
   }
 

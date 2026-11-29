@@ -107,6 +107,10 @@ const EnvSchema = z.object({
   GOOGLE_OAUTH_REDIRECT_URI: z.union([z.url(), z.literal("")]).default(""),
   MAILBOX_TOKEN_KEY: z.string().default("secret://mailbox-token-key"),
   MAILBOX_OAUTH_STATE_TTL_SECONDS: int(60, 3600).default(600),
+  // The live activity board (SPEC-29): how long a finished card stays, and when a running one
+  // shows as stalled. The scheduler reads ACTIVITY_RETENTION_HOURS too.
+  ACTIVITY_RETENTION_HOURS: int(1, 168).default(3),
+  ACTIVITY_STALL_MINUTES: int(1, 1440).default(15),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -190,6 +194,7 @@ export interface Config {
     tokenKeyRef: string;
     stateTtlSeconds: number;
   };
+  activity: { retentionHours: number; stallMinutes: number };
   secretsDir: string;
 }
 
@@ -315,6 +320,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       oauthRedirectUri: env.GOOGLE_OAUTH_REDIRECT_URI,
       tokenKeyRef: env.MAILBOX_TOKEN_KEY,
       stateTtlSeconds: env.MAILBOX_OAUTH_STATE_TTL_SECONDS,
+    },
+    activity: {
+      retentionHours: env.ACTIVITY_RETENTION_HOURS,
+      stallMinutes: env.ACTIVITY_STALL_MINUTES,
     },
     secretsDir: env.SECRETS_DIR,
   };

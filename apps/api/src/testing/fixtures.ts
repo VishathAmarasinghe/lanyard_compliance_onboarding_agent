@@ -44,6 +44,8 @@ export function adminPool(): pg.Pool {
 }
 
 const TENANT_TABLES = [
+  "activity_steps",
+  "activity",
   "audit_samples",
   "dataset_candidates",
   "reviews",

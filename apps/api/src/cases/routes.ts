@@ -15,10 +15,10 @@ import { authOf, requireRole, STAFF } from "../auth/plugin.js";
 import type { Database } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
 import type { CleanUrlSigner } from "../storage/signer.js";
-import { decodeCursor, encodeCursor } from "./cursor.js";
+import { decodeCursor, decodeNewestCursor, encodeCursor, encodeNewestCursor } from "./cursor.js";
 import { toCaseDetail, toCaseSummary } from "./mappers.js";
 import { toCaseRecord } from "./record.js";
-import { getCaseDetail, listCases, sortKeyOf } from "./repository.js";
+import { getCaseDetail, listCases, listNewestCases, newestKeyOf, sortKeyOf } from "./repository.js";
 
 // Query strings arrive as text: coerce the two non-text parameters, then the contract validates.
 const CaseListQueryString = CaseListQuerySchema.extend({
@@ -49,7 +49,8 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (
       preValidation: requireRole(...STAFF),
       schema: {
         tags: ["cases"],
-        summary: "The inbox: cases in urgency order (priority, start date, time left)",
+        summary:
+          "The inbox: urgency order (triage, priority, start date, time left) or newest first",
         querystring: CaseListQueryString,
         response: { 200: CaseListResponseSchema, 400: ProblemSchema, 401: ProblemSchema },
       },
@@ -57,15 +58,25 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (
     async (request) => {
       const auth = authOf(request);
       const query = request.query;
-      const after = query.cursor ? decodeCursor(query.cursor) : null;
-      const rows = await db.transaction({ tenantId: auth.tenantId, userId: auth.userId }, (trx) =>
-        listCases(trx, query, after),
-      );
+      const scope = { tenantId: auth.tenantId, userId: auth.userId };
+      const newest = query.sort === "newest";
+      const rows = newest
+        ? await db.transaction(scope, (trx) =>
+            listNewestCases(trx, query, query.cursor ? decodeNewestCursor(query.cursor) : null),
+          )
+        : await db.transaction(scope, (trx) =>
+            listCases(trx, query, query.cursor ? decodeCursor(query.cursor) : null),
+          );
       const page = rows.slice(0, query.limit);
       const last = page.at(-1);
+      const more = rows.length > query.limit && last;
       return {
         items: page.map((row) => toCaseSummary(row)),
-        next_cursor: rows.length > query.limit && last ? encodeCursor(sortKeyOf(last)) : null,
+        next_cursor: more
+          ? newest
+            ? encodeNewestCursor(newestKeyOf(last))
+            : encodeCursor(sortKeyOf(last))
+          : null,
       };
     },
   );

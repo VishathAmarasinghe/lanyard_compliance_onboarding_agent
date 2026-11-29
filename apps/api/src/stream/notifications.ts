@@ -6,16 +6,27 @@
 // subscriber to resynchronise, since notifications sent while it was away are lost.
 import { EventEmitter } from "node:events";
 
-import { CaseChangedSchema, type CaseChanged } from "@lanyard/ts-common/contracts";
+import {
+  ActivityChangedSchema,
+  CaseChangedSchema,
+  type CaseChanged,
+} from "@lanyard/ts-common/contracts";
 import type { FastifyBaseLogger } from "fastify";
 import pg from "pg";
 import type { z } from "zod";
 
 export const CASE_CHANGED_CHANNEL = "lanyard_case_changed";
+/** Activity board changes (SPEC-29), from the API itself and the workflow. */
+export const ACTIVITY_CHANGED_CHANNEL = "lanyard_activity_changed";
 
 export type CaseChangedEvent = z.output<typeof CaseChangedSchema>;
 
-export type StreamSignal = { kind: "case_changed"; event: CaseChangedEvent } | { kind: "resync" };
+export type ActivityChangedEvent = z.output<typeof ActivityChangedSchema>;
+
+export type StreamSignal =
+  | { kind: "case_changed"; event: CaseChangedEvent }
+  | { kind: "activity_changed"; event: ActivityChangedEvent }
+  | { kind: "resync" };
 
 export interface CaseChangeSource {
   subscribe(listener: (signal: StreamSignal) => void): () => void;
@@ -26,6 +37,19 @@ export function parseNotification(payload: string | undefined): CaseChangedEvent
   if (!payload) return null;
   try {
     const parsed = CaseChangedSchema.safeParse(JSON.parse(payload) as CaseChanged);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse an activity NOTIFY payload; null when it does not match the contract. */
+export function parseActivityNotification(
+  payload: string | undefined,
+): ActivityChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = ActivityChangedSchema.safeParse(JSON.parse(payload) as unknown);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -75,6 +99,12 @@ export class PostgresCaseListener {
     if (this.#stopped) return;
     const client = new pg.Client({ ...this.connection, application_name: "lanyard-api-listen" });
     client.on("notification", (message) => {
+      if (message.channel === ACTIVITY_CHANGED_CHANNEL) {
+        const event = parseActivityNotification(message.payload);
+        if (event) this.hub.publish({ kind: "activity_changed", event });
+        else this.log.warn("activity notification did not match the ActivityChanged contract");
+        return;
+      }
       if (message.channel !== CASE_CHANGED_CHANNEL) return;
       const event = parseNotification(message.payload);
       if (event) this.hub.publish({ kind: "case_changed", event });
@@ -88,6 +118,7 @@ export class PostgresCaseListener {
     try {
       await client.connect();
       await client.query(`LISTEN ${CASE_CHANGED_CHANNEL}`);
+      await client.query(`LISTEN ${ACTIVITY_CHANGED_CHANNEL}`);
       this.#client = client;
       if (this.#attempt > 0) this.hub.publish({ kind: "resync" });
       this.#attempt = 0;

@@ -21,7 +21,20 @@ import { PG, pgErrorCode, type Database, type Tx } from "../db/database.js";
 import { sha256Hex, uuidv7 } from "../ids.js";
 import type { KeyValueStore } from "../kv/store.js";
 import { buildEnvelope, writeOutbox } from "../outbox/writer.js";
-import { setAttributes, SPAN, withSpan, workflowAttributes } from "@lanyard/ts-common/telemetry";
+import {
+  currentTraceId,
+  setAttributes,
+  SPAN,
+  withSpan,
+  workflowAttributes,
+} from "@lanyard/ts-common/telemetry";
+import {
+  openEmailCard,
+  openUploadCard,
+  refuseEmailCard,
+  type EmailCard,
+  type NotAcceptedReason,
+} from "../activity/repository.js";
 import type { QuarantineWriter } from "../storage/object-store.js";
 import { planFiles, type IntakePlan, type PlannedFile } from "./plan.js";
 import type { EmailOrigin, IncomingFile, ParsedEmail } from "./types.js";
@@ -140,6 +153,7 @@ export class IntakeService {
     const known = await this.#existingEmail(email.messageId);
     if (known) {
       if (origin.cursor) await this.advanceCursor(origin.cursor.mailbox, origin.cursor.historyId);
+      await this.#refusedCard(email, "duplicate");
       return { status: "duplicate", emailId: known };
     }
 
@@ -210,10 +224,19 @@ export class IntakeService {
           });
         }
         if (origin.cursor) await writeCursor(trx, this.tenantId, origin.cursor);
+        // The email's card on the activity board (SPEC-29), in the same transaction.
+        const card = this.#emailCard(email, {
+          emailId,
+          uploadId: rateLimited ? null : uploadId,
+          refused: plan.rejected.length,
+        });
+        if (rateLimited) await refuseEmailCard(trx, card, "rate_limited");
+        else await openEmailCard(trx, card);
       });
     } catch (error) {
       if (pgErrorCode(error) === PG.UNIQUE_VIOLATION) {
         // Another delivery of the same email committed first.
+        await this.#refusedCard(email, "duplicate");
         return { status: "duplicate", emailId: await this.#existingEmail(email.messageId) };
       }
       throw error;
@@ -226,6 +249,67 @@ export class IntakeService {
       scanned: plan.accepted.length,
       rejected: plan.rejected.length,
     };
+  }
+
+  #emailCard(
+    email: Pick<ParsedEmail, "from" | "subject" | "files">,
+    ids: { emailId: string | null; uploadId: string | null; refused: number },
+  ): EmailCard {
+    return {
+      tenantId: this.tenantId,
+      emailId: ids.emailId,
+      uploadId: ids.uploadId,
+      sender: email.from,
+      subject: email.subject ?? null,
+      files: email.files.length,
+      refused: ids.refused,
+      traceId: currentTraceId(),
+    };
+  }
+
+  /** An email intake did not take, on the activity board with the reason (SPEC-29). The card
+   * is best effort: it never turns a refusal into an error. */
+  async #refusedCard(
+    email: Pick<ParsedEmail, "from" | "subject" | "files">,
+    reason: NotAcceptedReason,
+  ): Promise<void> {
+    try {
+      await this.db.transaction({ tenantId: this.tenantId }, (trx) =>
+        refuseEmailCard(
+          trx,
+          this.#emailCard(email, { emailId: null, uploadId: null, refused: 0 }),
+          reason,
+        ),
+      );
+    } catch {
+      // The board is a window; the refusal itself is already logged by the caller.
+    }
+  }
+
+  /** The client of the case or placement an upload goes to, as the uploader may see it. */
+  async #clientOf(trx: Tx, caseId: string | null, placementId: string | null) {
+    if (caseId) {
+      const row = await trx
+        .selectFrom("api_case_list")
+        .select("client_id")
+        .where("case_id", "=", caseId)
+        .executeTakeFirst();
+      return row?.client_id ?? null;
+    }
+    if (placementId) {
+      const row = await trx
+        .selectFrom("api_placements")
+        .select("client_id")
+        .where("placement_id", "=", placementId)
+        .executeTakeFirst();
+      return row?.client_id ?? null;
+    }
+    return null;
+  }
+
+  /** An email the Gmail sync cannot parse: no subject or files can be trusted, only the fact. */
+  async recordUnreadable(): Promise<void> {
+    await this.#refusedCard({ from: "", subject: "", files: [] }, "unreadable");
   }
 
   /** A coordinator's (or, for policies, the compliance lead's) manual upload (R06-8). */
@@ -252,18 +336,37 @@ export class IntakeService {
     const uploadId = uuidv7();
     const plan = planFiles(request.files, this.settings.limits);
     await this.#store(uploadId, plan.accepted);
-    await this.db.transaction({ tenantId: this.tenantId, userId: request.uploadedBy }, (trx) =>
-      this.#writeUpload(trx, {
-        uploadId,
-        plan,
-        purpose: request.purpose,
-        inboundEmailId: null,
-        messageId: null,
-        caseId: request.caseId,
-        placementId: request.placementId,
-        uploadedBy: request.uploadedBy,
-        scope: request.scope,
-      }),
+    await this.db.transaction(
+      { tenantId: this.tenantId, userId: request.uploadedBy },
+      async (trx) => {
+        await this.#writeUpload(trx, {
+          uploadId,
+          plan,
+          purpose: request.purpose,
+          inboundEmailId: null,
+          messageId: null,
+          caseId: request.caseId,
+          placementId: request.placementId,
+          uploadedBy: request.uploadedBy,
+          scope: request.scope,
+        });
+        // A case upload's card on the activity board (SPEC-29); policy uploads stay on the
+        // Knowledge page.
+        if (request.purpose === "case") {
+          await openUploadCard(trx, {
+            tenantId: this.tenantId,
+            emailId: null,
+            uploadId,
+            sender: null,
+            subject: null,
+            files: request.files.length,
+            refused: plan.rejected.length,
+            traceId: currentTraceId(),
+            caseId: request.caseId,
+            clientId: await this.#clientOf(trx, request.caseId, request.placementId),
+          });
+        }
+      },
     );
     return {
       uploadId,

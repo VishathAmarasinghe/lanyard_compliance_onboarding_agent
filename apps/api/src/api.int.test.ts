@@ -97,7 +97,8 @@ describe("cases", () => {
     expect(list.items.map((c) => c.case_id).sort()).toEqual(
       [tenant.cases.lumio, tenant.cases.triage].sort(),
     );
-    expect(list.items[0]?.case_id).toBe(tenant.cases.lumio); // urgent first
+    // Triage first (a person must choose the placement), then urgent before normal (ADR-0046).
+    expect(list.items.map((c) => c.case_id)).toEqual([tenant.cases.triage, tenant.cases.lumio]);
 
     const northbank = await login(api.app, tenant.emails.northbank);
     const theirs = CaseListResponseSchema.parse((await get("/v1/cases", northbank.cookie)).json());

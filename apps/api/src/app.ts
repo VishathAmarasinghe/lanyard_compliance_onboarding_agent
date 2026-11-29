@@ -20,6 +20,7 @@ import { authPlugin } from "./auth/plugin.js";
 import { authRoutes } from "./auth/routes.js";
 import { AuthService } from "./auth/service.js";
 import { batchRoutes } from "./batches/routes.js";
+import { activityRoutes } from "./activity/routes.js";
 import { caseRoutes } from "./cases/routes.js";
 import type { Config } from "./config.js";
 import type { Database } from "./db/database.js";
@@ -230,6 +231,11 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
         secret: signoffSecret,
       });
       await v1.register(streamRoutes, { source: deps.caseChanges, auth });
+      await v1.register(activityRoutes, {
+        db: deps.db,
+        settings: config.activity,
+        traceUrlTemplate: config.telemetry.traceUrlTemplate,
+      });
       await v1.register(intakeRoutes, {
         db: deps.db,
         intake,

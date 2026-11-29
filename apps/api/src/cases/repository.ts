@@ -16,7 +16,7 @@ import type {
   ApiCaseRuns,
   ApiCaseTriageOptions,
 } from "../db/schema.generated.js";
-import { NO_DEADLINE, NO_START_DATE, type InboxSortKey } from "./cursor.js";
+import { NO_DEADLINE, NO_START_DATE, type InboxSortKey, type NewestSortKey } from "./cursor.js";
 
 export type CaseListRow = Selectable<ApiCaseList>;
 export type CaseDetailRow = Selectable<ApiCaseDetail>;
@@ -35,9 +35,12 @@ export interface CaseDetailRows {
 
 const startKey = sql<string>`coalesce(start_date, ${NO_START_DATE}::date)`;
 const deadlineKey = sql<Date>`coalesce(review_due_at, ${NO_DEADLINE}::timestamptz)`;
+// Triage cases first: nothing else can happen until a person chooses the placement (ADR-0046).
+const triageKey = sql<number>`(CASE WHEN triage THEN 0 ELSE 1 END)`;
 
 export function sortKeyOf(row: CaseListRow): InboxSortKey {
   return {
+    triageRank: row.triage ? 0 : 1,
     priorityRank: row.priority_rank ?? 1,
     startDate: row.start_date ?? NO_START_DATE,
     reviewDueAt: row.review_due_at ? new Date(row.review_due_at).toISOString() : NO_DEADLINE,
@@ -45,12 +48,14 @@ export function sortKeyOf(row: CaseListRow): InboxSortKey {
   };
 }
 
-/** One page of the inbox in urgency order; returns one extra row to tell if there is more. */
-export async function listCases(
-  trx: Tx,
-  query: CaseListQuery,
-  after: InboxSortKey | null,
-): Promise<CaseListRow[]> {
+export function newestKeyOf(row: CaseListRow): NewestSortKey {
+  return {
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date(0).toISOString(),
+    caseId: row.case_id ?? "",
+  };
+}
+
+function filtered(trx: Tx, query: CaseListQuery) {
   let select = trx.selectFrom("api_case_list").selectAll();
   if (query.state) select = select.where("state", "=", query.state);
   if (query.client_id) select = select.where("client_id", "=", query.client_id);
@@ -64,16 +69,46 @@ export async function listCases(
       ]),
     );
   }
+  return select;
+}
+
+/** One page of the inbox in urgency order; returns one extra row to tell if there is more. */
+export async function listCases(
+  trx: Tx,
+  query: CaseListQuery,
+  after: InboxSortKey | null,
+): Promise<CaseListRow[]> {
+  let select = filtered(trx, query);
   if (after) {
     select = select.where(
-      sql<boolean>`(priority_rank, ${startKey}, ${deadlineKey}, case_id) > (${after.priorityRank}, ${after.startDate}::date, ${after.reviewDueAt}::timestamptz, ${after.caseId})`,
+      sql<boolean>`(${triageKey}, priority_rank, ${startKey}, ${deadlineKey}, case_id) > (${after.triageRank}, ${after.priorityRank}, ${after.startDate}::date, ${after.reviewDueAt}::timestamptz, ${after.caseId})`,
     );
   }
   return select
+    .orderBy(triageKey)
     .orderBy("priority_rank")
     .orderBy(startKey)
     .orderBy(deadlineKey)
     .orderBy("case_id")
+    .limit(query.limit + 1)
+    .execute();
+}
+
+/** One page of the inbox, newest case first (ADR-0046); one extra row tells if there is more. */
+export async function listNewestCases(
+  trx: Tx,
+  query: CaseListQuery,
+  after: NewestSortKey | null,
+): Promise<CaseListRow[]> {
+  let select = filtered(trx, query);
+  if (after) {
+    select = select.where(
+      sql<boolean>`(created_at, case_id) < (${after.createdAt}::timestamptz, ${after.caseId})`,
+    );
+  }
+  return select
+    .orderBy("created_at", "desc")
+    .orderBy("case_id", "desc")
     .limit(query.limit + 1)
     .execute();
 }
