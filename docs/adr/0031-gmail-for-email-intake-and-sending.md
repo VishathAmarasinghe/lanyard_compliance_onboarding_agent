@@ -2,7 +2,7 @@
 
 | Status | Date | Deciders | Supersedes |
 | --- | --- | --- | --- |
-| Accepted | 2026-11-27 | Vishath | — |
+| Accepted (credentials superseded by ADR-0045) | 2026-11-27 | Vishath | — |
 
 ## Context and problem
 

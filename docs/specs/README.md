@@ -1,6 +1,6 @@
 # Lanyard specs — index
 
-Lanyard is built in 28 specs across six phases. An agent implements one commit point at a time; you review it and make the commit yourself; each phase ends at a gate you can demo.
+Lanyard is built in 30 specs across seven phases (phase 6 follows the submission). An agent implements one commit point at a time; you review it and make the commit yourself; each phase ends at a gate you can demo.
 
 Every spec says what to build, which paths it may touch, how to prove it works, and the exact commits that land it. The design behind each spec is in `docs/architecture.md`; specs cite its section numbers (§1 to §28) instead of repeating it.
 
@@ -52,6 +52,8 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | [SPEC-26](phase-5-ship/SPEC-26-check-public-holiday.md) | Live extension: `check_public_holiday` | 5 | 18, 23 | Python | Not started |
 | [SPEC-27](phase-5-ship/SPEC-27-demo-and-submission.md) | Demo and submission | 5 | All | You | Not started |
 | **Gate F** | Deployed; smoke test passes; video recorded | | | | `v1.0.0` |
+| [SPEC-28](phase-6-product/SPEC-28-mailbox-connection.md) | Connect the mailbox from the app | 6 | 06, 15, 20, 25 | TypeScript + Python | Built: the real-Google check awaits the operator's Google Cloud setup |
+| [SPEC-29](phase-6-product/SPEC-29-live-activity.md) | Live activity board and newest-first inbox | 6 | 05, 06, 08, 09, 14, 15, 16, 28 | TypeScript + Python | Built (uncommitted): `make check` on the shared tree is open |
 
 ## Phases and hours
 

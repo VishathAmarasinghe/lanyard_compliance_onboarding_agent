@@ -101,6 +101,8 @@ Lands in commit 4.
 
 **R15-8 · Sending email through Gmail** (decided 2026-11-27; see SPEC-06 R06-9). Locally and in tests, `send_email` sends to Mailpit. On the VM, it uses the Gmail API `users.messages.send` from the compliance mailbox.
 
+> **Superseded in part by ADR-0045 (SPEC-28, 2026-11-29):** the static `GMAIL_SEND_CREDENTIALS` credential is gone. The Gmail transport sends from the mailbox connected in Settings → Email, refreshing the sealed token for `gmail.send` only. `ACTIONS_EMAIL_TRANSPORT=auto` sends from it when there is one and through Mailpit when there is none; a mailbox that needs reconnecting dead-letters, never falls back.
+
 - **Credential.** The action runner's credential has the `gmail.send` scope only.
 - **Threading.** Each email sets the Gmail `threadId` plus `In-Reply-To` and `References` from the case's last message, so the candidate's reply lands on the same thread and SPEC-09 matches it by thread headers.
 - **External ID.** The sent Gmail message ID is the action's external ID, and its `Message-ID` is stored for matching.

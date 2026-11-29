@@ -88,6 +88,8 @@ The email provider is still an open question (architecture section 28); keep the
 
 **R06-9 · The Gmail adapter** (decided 2026-11-27). Gmail has no inbound-parse webhook that posts the email. It sends a push notification, and the API then fetches the email. The adapter interface stays the same: the adapter's output is the same parsed email, and everything after it (R06-1 to R06-8) is unchanged. Lands in commit 1, with fetch and parse in commit 2.
 
+> **Superseded in part by ADR-0045 (SPEC-28, 2026-11-29):** the static `GMAIL_READ_CREDENTIALS` credential is gone. The adapter reads the mailbox an admin connects in Settings → Email, with the refresh token sealed in `mailbox_connections`; `invalid_grant` marks it `needs_reconnect`. The signed test adapter stays available beside push whenever `WEBHOOK_HMAC_SECRET` is set.
+
 1. **Watch.** `users.watch` on the compliance mailbox publishes to a Google Cloud Pub/Sub topic; `gmail-api-push@system.gserviceaccount.com` is granted publish on that topic. A watch expires after 7 days, so the API renews it once a day. Renewal is idempotent.
 2. **Receive.** Two modes behind one setting, `EMAIL_MODE`:
    - `push` (VM): a Pub/Sub push subscription posts to `POST /webhooks/email`.
