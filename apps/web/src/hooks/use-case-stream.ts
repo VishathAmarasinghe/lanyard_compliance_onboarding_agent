@@ -1,9 +1,10 @@
 "use client";
 
 // Live updates (SPEC-08 commit 3): one EventSource on /v1/stream. Each `case.changed` refreshes
-// the case queries, so the inbox moves without a reload; `resync` (the API's listener came back
-// after a gap) refreshes everything. EventSource reconnects on its own, honouring `retry:`.
-import { CaseChangedSchema } from "@lanyard/ts-common/contracts";
+// the case queries, so the inbox moves without a reload; each `activity.changed` refreshes the
+// live activity board (SPEC-29); `resync` (the API's listener came back after a gap) refreshes
+// everything. EventSource reconnects on its own, honouring `retry:`.
+import { ActivityChangedSchema, CaseChangedSchema } from "@lanyard/ts-common/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -15,7 +16,10 @@ export function useCaseStream(): StreamStatus {
 
   useEffect(() => {
     const source = new EventSource("/v1/stream", { withCredentials: true });
-    const refresh = () => void queryClient.invalidateQueries({ queryKey: ["cases"] });
+    const refresh = () => {
+      void queryClient.invalidateQueries({ queryKey: ["cases"] });
+      void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    };
     source.addEventListener("ready", () => {
       setStatus("live");
       refresh();
@@ -25,6 +29,12 @@ export function useCaseStream(): StreamStatus {
       if (!parsed.success) return;
       void queryClient.invalidateQueries({ queryKey: ["cases"] });
       void queryClient.invalidateQueries({ queryKey: ["case", parsed.data.case_id] });
+    });
+    source.addEventListener("activity.changed", (event) => {
+      const parsed = ActivityChangedSchema.safeParse(
+        JSON.parse((event as MessageEvent<string>).data),
+      );
+      if (parsed.success) void queryClient.invalidateQueries({ queryKey: ["activity"] });
     });
     source.addEventListener("resync", refresh);
     source.onerror = () =>

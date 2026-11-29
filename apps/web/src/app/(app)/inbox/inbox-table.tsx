@@ -1,14 +1,15 @@
 "use client";
 
-// The inbox (SPEC-08 commit 4, R08-1). Rows arrive in the API's urgency order: priority, then
-// start date, then time left. By default only cases that need a person show (Needs review,
-// triage, overdue sign-off); a switch shows every case. Live updates refresh the query.
-import type { CaseState, CaseSummary, Priority } from "@lanyard/ts-common/contracts";
+// The inbox (SPEC-08 commit 4, R08-1). Rows arrive in the API's urgency order: triage first, then
+// priority, start date and time left; or newest first (ADR-0046), kept in the URL as
+// `?sort=newest`. By default only cases that need a person show (Needs review, triage, overdue
+// sign-off); a switch shows every case. Live updates refresh the query.
+import type { CaseState, CaseSummary, InboxSort, Priority } from "@lanyard/ts-common/contracts";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { cn } from "cn";
 import { AlertTriangle, ShieldAlert, Shuffle } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { StateBadge, ToneBadge } from "@/components/state-badge";
@@ -170,8 +171,25 @@ function FilterSelect<T extends string>({
   );
 }
 
+const SORTS: Array<{ value: InboxSort; label: string }> = [
+  { value: "urgency", label: "Most urgent first" },
+  { value: "newest", label: "Newest first" },
+];
+
 export function InboxTable({ clientIds }: { clientIds: string[] }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const sort: InboxSort = searchParams.get("sort") === "newest" ? "newest" : "urgency";
+  // A shallow URL update (Next.js keeps useSearchParams in step with the history API): the
+  // order changes at once, with no server round trip that could fail and drop the choice.
+  const setSort = (next: InboxSort) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "urgency") params.delete("sort");
+    else params.set("sort", next);
+    const text = params.toString();
+    window.history.replaceState(null, "", text ? `${pathname}?${text}` : pathname);
+  };
   const [filters, setFilters] = useState<Filters>({
     attention: true,
     client_id: null,
@@ -179,9 +197,9 @@ export function InboxTable({ clientIds }: { clientIds: string[] }) {
     priority: null,
   });
   const query = useInfiniteQuery({
-    queryKey: ["cases", filters],
+    queryKey: ["cases", filters, sort],
     queryFn: ({ pageParam, signal }) =>
-      api.cases({ ...filters, cursor: pageParam, limit: 50 }, signal),
+      api.cases({ ...filters, sort, cursor: pageParam, limit: 50 }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
   });
@@ -194,6 +212,21 @@ export function InboxTable({ clientIds }: { clientIds: string[] }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-4 rounded-xl border bg-card px-4 py-3">
+        <div className="flex flex-col gap-1">
+          <Label className="text-xs text-muted-foreground">Sort</Label>
+          <Select value={sort} onValueChange={(next) => setSort(next as InboxSort)}>
+            <SelectTrigger className="w-44" aria-label="Sort">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORTS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <FilterSelect
           label="Client"
           value={filters.client_id}

@@ -1,6 +1,7 @@
 // One icon per navigation item (the shell's sidebar and the command palette). Kept apart from
 // lib/access.ts, which the proxy also imports and so must stay free of React.
 import {
+  Activity,
   BookOpen,
   Building2,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
 
 const ICONS: Record<string, LucideIcon> = {
   "/inbox": Inbox,
+  "/live": Activity,
   "/approvals": ClipboardCheck,
   "/batches": Layers,
   "/admin/rules": ListChecks,

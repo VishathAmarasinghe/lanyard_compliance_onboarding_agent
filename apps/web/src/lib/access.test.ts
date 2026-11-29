@@ -6,11 +6,13 @@ describe("role-aware navigation (R08-2)", () => {
   it("gives each role its screens", () => {
     expect(navFor("coordinator").map((item) => item.label)).toEqual([
       "Inbox",
+      "Live",
       "Approvals",
       "Batches",
     ]);
     expect(navFor("compliance_lead").map((item) => item.label)).toEqual([
       "Inbox",
+      "Live",
       "Approvals",
       "Batches",
       "Rules",
@@ -18,6 +20,7 @@ describe("role-aware navigation (R08-2)", () => {
     ]);
     expect(navFor("admin").map((item) => item.label)).toEqual([
       "Inbox",
+      "Live",
       "Approvals",
       "Batches",
       "Rules",

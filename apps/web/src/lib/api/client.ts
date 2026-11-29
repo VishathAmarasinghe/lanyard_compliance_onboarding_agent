@@ -2,6 +2,8 @@
 // unsafe request carries the CSRF token, and errors arrive as `ApiError` with the problem body.
 // Calls go to same-origin `/v1`, so the session cookie is sent and never readable by scripts.
 import {
+  ActivityItemSchema,
+  ActivityListResponseSchema,
   ApprovalListResponseSchema,
   AuditSampleListSchema,
   BatchApprovalResponseSchema,
@@ -254,4 +256,9 @@ export const api = {
     request("/admin/mailbox/check", MailboxConnectionViewSchema, { method: "POST" }),
   disconnectMailbox: () =>
     request("/admin/mailbox", MailboxConnectionViewSchema, { method: "DELETE" }),
+
+  // The live activity board (SPEC-29)
+  activity: (signal?: AbortSignal) => request("/activity", ActivityListResponseSchema, { signal }),
+  activityItem: (id: string, signal?: AbortSignal) =>
+    request(`/activity/${enc(id)}`, ActivityItemSchema, { signal }),
 };

@@ -16,7 +16,10 @@ export default async function InboxPage({
   const { denied } = await searchParams;
   return (
     <section className="flex flex-col gap-4">
-      <PageHeader title="Inbox" description="Cases that need you, most urgent first." />
+      <PageHeader
+        title="Inbox"
+        description="Cases that need you: most urgent first, or newest first."
+      />
       {denied && (
         <p
           role="status"

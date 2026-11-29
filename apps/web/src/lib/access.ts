@@ -15,6 +15,7 @@ const ADMIN = ["admin"] as const satisfies readonly UserRole[];
 
 export const NAV: readonly NavItem[] = [
   { href: "/inbox", label: "Inbox", roles: STAFF, section: "work" },
+  { href: "/live", label: "Live", roles: STAFF, section: "work" },
   { href: "/approvals", label: "Approvals", roles: STAFF, section: "work" },
   { href: "/batches", label: "Batches", roles: STAFF, section: "work" },
   { href: "/admin/rules", label: "Rules", roles: LEAD, section: "admin" },
