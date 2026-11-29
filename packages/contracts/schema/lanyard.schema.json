@@ -543,6 +543,411 @@
       "title": "ActivityStepStatus",
       "type": "string"
     },
+    "AgentRunChanged": {
+      "additionalProperties": false,
+      "description": "A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the\nsame transaction as the write; IDs only.",
+      "properties": {
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "run_id",
+        "case_id",
+        "last_seq"
+      ],
+      "title": "AgentRunChanged",
+      "type": "object"
+    },
+    "AgentRunEvent": {
+      "additionalProperties": false,
+      "description": "One line of a run's trail, in order.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/AgentRunEventKind"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "model_call_seq": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model call this line belongs to: tool calls from one model call share it."
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Thought, note or plan: masked plain text. Null when the server hides thoughts (AGENT_SHOW_THOUGHTS=false)."
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ids": {
+          "description": "IDs the step produced (chunk, check, draft).",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+              "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChecklistState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "problems": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StartPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProposalPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GatePayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "AgentRunEvent",
+      "type": "object"
+    },
+    "AgentRunEventKind": {
+      "description": "What one line of the trail is.",
+      "enum": [
+        "start",
+        "plan",
+        "thought",
+        "note",
+        "tool",
+        "checklist",
+        "rejected",
+        "repair",
+        "proposal",
+        "gate",
+        "end",
+        "truncated"
+      ],
+      "title": "AgentRunEventKind",
+      "type": "string"
+    },
+    "AgentRunEvents": {
+      "additionalProperties": false,
+      "description": "`GET /agent-runs/{id}/events`: a run and its events (after `after`, when given).",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/AgentRunHeader"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/AgentRunEvent"
+          },
+          "type": "array"
+        },
+        "show_thoughts": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "run",
+        "events",
+        "show_thoughts"
+      ],
+      "title": "AgentRunEvents",
+      "type": "object"
+    },
+    "AgentRunHeader": {
+      "additionalProperties": false,
+      "description": "One run of the case agent, as the Agent steps tab lists it.",
+      "properties": {
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "pass_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "description": "A non-negative decimal amount as a string, so no precision is lost.",
+              "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trace_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run_id",
+        "case_id",
+        "status",
+        "started_at",
+        "last_seq"
+      ],
+      "title": "AgentRunHeader",
+      "type": "object"
+    },
+    "AgentRunList": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/agent-runs`: the case's runs, newest first.",
+      "properties": {
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/AgentRunHeader"
+          },
+          "type": "array"
+        },
+        "show_thoughts": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "runs",
+        "show_thoughts"
+      ],
+      "title": "AgentRunList",
+      "type": "object"
+    },
+    "AgentRunStatus": {
+      "enum": [
+        "running",
+        "proposed",
+        "invalid_output",
+        "model_refused",
+        "budget",
+        "model_unavailable"
+      ],
+      "title": "AgentRunStatus",
+      "type": "string"
+    },
     "AgentRunSummary": {
       "additionalProperties": false,
       "description": "One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2).",
@@ -2726,6 +3131,17 @@
       "title": "CheckResult",
       "type": "object"
     },
+    "ChecklistState": {
+      "description": "A required item's live state, worked out by code from what the run did (never the\nmodel's own claim).",
+      "enum": [
+        "not_started",
+        "looking",
+        "evidence_found",
+        "problem_found"
+      ],
+      "title": "ChecklistState",
+      "type": "string"
+    },
     "ClearanceResult": {
       "description": "The outcome printed on a police clearance certificate.",
       "enum": [
@@ -4105,6 +4521,66 @@
       "title": "EmergencyContactData",
       "type": "object"
     },
+    "EndPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/AgentRunStatus"
+        },
+        "model_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_calls": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fallback_used": {
+          "default": false,
+          "type": "boolean"
+        },
+        "budget_hit": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repairs": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "outcome",
+        "model_calls",
+        "tool_calls",
+        "cost_usd",
+        "duration_ms"
+      ],
+      "title": "EndPayload",
+      "type": "object"
+    },
     "EntityKind": {
       "description": "Which entity list an entity point belongs to.",
       "enum": [
@@ -4744,6 +5220,42 @@
         "payload"
       ],
       "title": "FilesReadyEnvelope",
+      "type": "object"
+    },
+    "GatePayload": {
+      "additionalProperties": false,
+      "properties": {
+        "proposed_route": {
+          "$ref": "#/$defs/Route"
+        },
+        "final_route": {
+          "$ref": "#/$defs/Route"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "conditions": {
+          "description": "The conditions that made the route safer, as text.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TrailItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "proposed_route",
+        "final_route",
+        "changed"
+      ],
+      "title": "GatePayload",
       "type": "object"
     },
     "HandoffDestination": {
@@ -8457,6 +8969,36 @@
       "title": "Problem",
       "type": "object"
     },
+    "ProposalPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "$ref": "#/$defs/Route"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TrailItem"
+          },
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/TrailReason"
+          },
+          "type": "array"
+        },
+        "drafts": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "route"
+      ],
+      "title": "ProposalPayload",
+      "type": "object"
+    },
     "ProposedAction": {
       "additionalProperties": false,
       "description": "An action the agent proposes. Types only: the harness adds idempotency keys.",
@@ -10956,6 +11498,33 @@
       "title": "SignoffView",
       "type": "object"
     },
+    "StartPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "pass_number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "case_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "required_items": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pass_number",
+        "case_version"
+      ],
+      "title": "StartPayload",
+      "type": "object"
+    },
     "StrField": {
       "additionalProperties": false,
       "description": "An extracted text value.",
@@ -11258,6 +11827,18 @@
       "title": "ToolListResponse",
       "type": "object"
     },
+    "ToolOutcome": {
+      "description": "How a tool step ended, as a category; never the tool's result.",
+      "enum": [
+        "running",
+        "ok",
+        "warning",
+        "failed",
+        "no_rule_found"
+      ],
+      "title": "ToolOutcome",
+      "type": "string"
+    },
     "ToolRisk": {
       "description": "What a tool can do (architecture section 9).",
       "enum": [
@@ -11280,6 +11861,55 @@
       ],
       "title": "ToolStateSource",
       "type": "string"
+    },
+    "TrailItem": {
+      "additionalProperties": false,
+      "description": "One required item's status in a proposal or a gate verdict.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ItemState"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "status"
+      ],
+      "title": "TrailItem",
+      "type": "object"
+    },
+    "TrailReason": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "text"
+      ],
+      "title": "TrailReason",
+      "type": "object"
     },
     "TriageOption": {
       "additionalProperties": false,

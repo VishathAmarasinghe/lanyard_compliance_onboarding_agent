@@ -123,6 +123,8 @@ services:
       MAILBOX_OAUTH_STATE_TTL_SECONDS: ${MAILBOX_OAUTH_STATE_TTL_SECONDS:-600}
       ACTIVITY_RETENTION_HOURS: ${ACTIVITY_RETENTION_HOURS:-3}
       ACTIVITY_STALL_MINUTES: ${ACTIVITY_STALL_MINUTES:-15}
+      # Whether staff see the agent's thoughts in its run trail (SPEC-33; display only).
+      AGENT_SHOW_THOUGHTS: ${AGENT_SHOW_THOUGHTS:-true}
       SECRETS_DIR: /run/secrets
       # Signed document URLs for the viewer (SPEC-17 R17-1): signed for the address browsers use.
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
@@ -275,6 +277,10 @@ services:
       AGENT_MAX_SECONDS: ${AGENT_MAX_SECONDS:-600}
       AGENT_MAX_COST_USD: ${AGENT_MAX_COST_USD:-3.00}
       AGENT_MODEL_UNAVAILABLE_ALERT_MINUTES: ${AGENT_MODEL_UNAVAILABLE_ALERT_MINUTES:-30}
+      # The agent's saved run trail (SPEC-33, ADR-0052).
+      AGENT_TRACE_THOUGHTS: ${AGENT_TRACE_THOUGHTS:-true}
+      AGENT_THOUGHT_MAX_CHARS: ${AGENT_THOUGHT_MAX_CHARS:-2000}
+      AGENT_RUN_EVENTS_MAX: ${AGENT_RUN_EVENTS_MAX:-400}
       READER_CONCURRENCY: ${READER_CONCURRENCY:-4}
       # Roster imports (SPEC-19): identity numbers are encrypted, with a keyed hash for duplicates.
       IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY}

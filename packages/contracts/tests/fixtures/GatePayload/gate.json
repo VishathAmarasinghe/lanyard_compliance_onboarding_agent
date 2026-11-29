@@ -1,0 +1,12 @@
+{
+  "proposed_route": "waiting_on_candidate",
+  "final_route": "waiting_on_candidate",
+  "changed": false,
+  "conditions": [],
+  "items": [
+    {
+      "requirement_id": "agency.police_clearance",
+      "status": "missing"
+    }
+  ]
+}

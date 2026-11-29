@@ -13,6 +13,7 @@ from lanyard_contracts.activity import (
     ActivityStatus,
     ActivityStepStatus,
 )
+from lanyard_contracts.agent_run import AgentRunEventKind, ChecklistState, ToolOutcome
 from lanyard_contracts.api import (
     ApprovalStatus,
     IngestionStatus,
@@ -84,6 +85,7 @@ EXPECTED_TABLES = {
     "mcp_tool_descriptions",
     "activity",
     "activity_steps",
+    "agent_run_events",
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
 
@@ -126,6 +128,9 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("activity", "status"): ActivityStatus,
     ("activity_steps", "stage"): ActivityStage,
     ("activity_steps", "status"): ActivityStepStatus,
+    ("agent_run_events", "kind"): AgentRunEventKind,
+    ("agent_run_events", "outcome"): ToolOutcome,
+    ("agent_run_events", "state"): ChecklistState,
 }
 
 

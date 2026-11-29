@@ -61,7 +61,7 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       schema: {
         tags: ["cases"],
         summary:
-          "Server-Sent Events: `case.changed`, `activity.changed` and the user's own `knowledge_chat.changed`",
+          "Server-Sent Events: `case.changed`, `activity.changed`, `agent_run.changed` and the user's own `knowledge_chat.changed`",
         produces: ["text/event-stream"],
       },
     },
@@ -88,6 +88,17 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
           // A knowledge test answer goes to the person who asked, and to nobody else.
           if (signal.event.tenant_id === auth.tenantId && signal.event.user_id === auth.userId) {
             raw.write(frame("knowledge_chat.changed", signal.event));
+          }
+        } else if (signal.kind === "agent_run_changed") {
+          // The case rule: a run on a client the user may not see is never sent.
+          const event = signal.event;
+          if (
+            event.tenant_id === auth.tenantId &&
+            (event.client_id === null || event.client_id === undefined
+              ? auth.role === "admin" || auth.role === "compliance_lead"
+              : clientIds.has(event.client_id))
+          ) {
+            raw.write(frame("agent_run.changed", event));
           }
         } else if (signal.kind === "activity_changed") {
           if (canSeeActivity(signal.event, auth.tenantId, clientIds, auth.role)) {

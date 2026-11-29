@@ -33,8 +33,9 @@ from py_common.telemetry import metrics as m
 from sqlalchemy import text
 
 from lanyard_workflow import activity, cases
+from lanyard_workflow.agent.events import RUN_TRAIL, RunTrail
 from lanyard_workflow.agent.facts import load_case_facts
-from lanyard_workflow.agent.harness import AgentHarness, AgentRun, RunOutcome
+from lanyard_workflow.agent.harness import AgentHarness, AgentRun, RunOutcome, run_id_for
 from lanyard_workflow.agent.persist import (
     PassSummary,
     load_summary,
@@ -220,11 +221,27 @@ class AgentChecker:
 
         # The agent's tool calls appear on the activity board while it runs (SPEC-29).
         live = activity.LIVE_STEPS.set(activity.LiveSteps(self._db, tenant_id, case_id))
+        # The run's trail is saved whether or not anyone is watching (SPEC-33).
+        run_id = run_id_for(facts.case_id, facts.case_version, 1)
+        trail = RunTrail(
+            self._db,
+            facts,
+            run_id,
+            max_events=self._settings.run_events_max,
+            max_chars=self._settings.thought_max_chars,
+        )
+        await trail.start(pass_number)
+        trail_token = RUN_TRAIL.set(trail)
         try:
             run = await self._harness.run(
-                facts, self._services(facts), clock=self._clock, tool_overrides=overrides or None
+                facts,
+                self._services(facts),
+                run_id=run_id,
+                clock=self._clock,
+                tool_overrides=overrides or None,
             )
         finally:
+            RUN_TRAIL.reset(trail_token)
             activity.LIVE_STEPS.reset(live)
 
         if run.outcome is RunOutcome.MODEL_UNAVAILABLE:

@@ -207,6 +207,11 @@ class RetentionJob:
                     text("DELETE FROM extractions WHERE case_id = :case"), {"case": case_id}
                 )
             ).rowcount
+            # The agent's run trail holds masked thoughts that may quote the documents: it
+            # goes with the documents (SPEC-33).
+            await conn.execute(
+                text("DELETE FROM agent_run_events WHERE case_id = :case"), {"case": case_id}
+            )
             for table in CHECKPOINT_TABLES:
                 await conn.execute(
                     text(f"DELETE FROM {table} WHERE thread_id = :case"),  # noqa: S608

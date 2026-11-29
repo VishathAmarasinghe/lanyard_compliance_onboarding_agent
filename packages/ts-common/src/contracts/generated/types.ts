@@ -112,6 +112,79 @@ export interface ActivityStep {
 
 export type ActivityStepStatus = "running" | "done" | "warning" | "failed";
 
+/**
+ * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
+ * same transaction as the write; IDs only.
+ */
+export interface AgentRunChanged {
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  run_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  client_id?: string | null;
+  last_seq: number;
+}
+
+/** One line of a run's trail, in order. */
+export interface AgentRunEvent {
+  seq: number;
+  kind: AgentRunEventKind;
+  created_at: string;
+  updated_at: string;
+  /** The model call this line belongs to: tool calls from one model call share it. */
+  model_call_seq?: number | null;
+  label?: string | null;
+  /** Thought, note or plan: masked plain text. Null when the server hides thoughts (AGENT_SHOW_THOUGHTS=false). */
+  text?: string | null;
+  tool?: string | null;
+  outcome?: ToolOutcome | null;
+  duration_ms?: number | null;
+  /** IDs the step produced (chunk, check, draft). */
+  ids?: Array<string>;
+  requirement_id?: string | null;
+  state?: ChecklistState | null;
+  problems?: Array<string>;
+  start?: StartPayload | null;
+  proposal?: ProposalPayload | null;
+  gate?: GatePayload | null;
+  end?: EndPayload | null;
+}
+
+/** What one line of the trail is. */
+export type AgentRunEventKind = "start" | "plan" | "thought" | "note" | "tool" | "checklist" | "rejected" | "repair" | "proposal" | "gate" | "end" | "truncated";
+
+/** `GET /agent-runs/{id}/events`: a run and its events (after `after`, when given). */
+export interface AgentRunEvents {
+  run: AgentRunHeader;
+  events: Array<AgentRunEvent>;
+  show_thoughts: boolean;
+}
+
+/** One run of the case agent, as the Agent steps tab lists it. */
+export interface AgentRunHeader {
+  run_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  pass_number?: number | null;
+  status: AgentRunStatus;
+  started_at: string;
+  duration_ms?: number | null;
+  model_calls?: number;
+  tool_calls?: number;
+  cost_usd?: string | null;
+  trace_url?: string | null;
+  last_seq: number;
+}
+
+/** `GET /cases/{id}/agent-runs`: the case's runs, newest first. */
+export interface AgentRunList {
+  runs: Array<AgentRunHeader>;
+  show_thoughts: boolean;
+}
+
+export type AgentRunStatus = "running" | "proposed" | "invalid_output" | "model_refused" | "budget" | "model_unavailable";
+
 /** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
 export interface AgentRunSummary {
   run_id: string;
@@ -549,6 +622,12 @@ export interface CheckResult {
   detail?: string | null;
 }
 
+/**
+ * A required item's live state, worked out by code from what the run did (never the
+ * model's own claim).
+ */
+export type ChecklistState = "not_started" | "looking" | "evidence_found" | "problem_found";
+
 /** The outcome printed on a police clearance certificate. */
 export type ClearanceResult = "no_record" | "record_found";
 
@@ -872,6 +951,19 @@ export interface EmergencyContactData {
   phone: StrField;
 }
 
+export interface EndPayload {
+  outcome: AgentRunStatus;
+  model_calls: number;
+  tool_calls: number;
+  /** A non-negative decimal amount as a string, so no precision is lost. */
+  cost_usd: string;
+  duration_ms: number;
+  degraded?: boolean;
+  fallback_used?: boolean;
+  budget_hit?: string | null;
+  repairs?: number;
+}
+
 /** Which entity list an entity point belongs to. */
 export type EntityKind = "client" | "institution";
 
@@ -998,6 +1090,15 @@ export interface FilesReadyEnvelope {
   idempotency_key: string;
   type: "case.files_ready";
   payload: FilesReady;
+}
+
+export interface GatePayload {
+  proposed_route: Route;
+  final_route: Route;
+  changed: boolean;
+  /** The conditions that made the route safer, as text. */
+  conditions?: Array<string>;
+  items?: Array<TrailItem>;
 }
 
 /** Where a Ready case is handed off (PRD F23). */
@@ -1839,6 +1940,13 @@ export interface Problem {
   errors?: Array<FieldProblem>;
 }
 
+export interface ProposalPayload {
+  route: Route;
+  items?: Array<TrailItem>;
+  reasons?: Array<TrailReason>;
+  drafts?: number;
+}
+
 /** An action the agent proposes. Types only: the harness adds idempotency keys. */
 export interface ProposedAction {
   type: ActionType;
@@ -2406,6 +2514,12 @@ export interface SignoffView {
   expires_at: string;
 }
 
+export interface StartPayload {
+  pass_number: number;
+  case_version: number;
+  required_items?: Array<string>;
+}
+
 /** An extracted text value. */
 export interface StrField {
   value?: string | null;
@@ -2485,11 +2599,28 @@ export interface ToolListResponse {
   items: Array<ToolInfo>;
 }
 
+/** How a tool step ended, as a category; never the tool's result. */
+export type ToolOutcome = "running" | "ok" | "warning" | "failed" | "no_rule_found";
+
 /** What a tool can do (architecture section 9). */
 export type ToolRisk = "read" | "code_check" | "draft" | "signal" | "terminal" | "write";
 
 /** Why a tool is on or off for a client (SPEC-30 build 3). */
 export type ToolStateSource = "always_on" | "client_settings" | "override";
+
+/** One required item's status in a proposal or a gate verdict. */
+export interface TrailItem {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  status: ItemState;
+}
+
+export interface TrailReason {
+  /** Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'. */
+  code: string;
+  text: string;
+  citations?: Array<string>;
+}
 
 /** A placement that could fit a triage case's email (PRD B6, R16-3). */
 export interface TriageOption {

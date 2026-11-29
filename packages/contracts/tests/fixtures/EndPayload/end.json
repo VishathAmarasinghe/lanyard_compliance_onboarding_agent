@@ -1,0 +1,11 @@
+{
+  "outcome": "proposed",
+  "model_calls": 7,
+  "tool_calls": 16,
+  "cost_usd": "0.184",
+  "duration_ms": 54000,
+  "degraded": false,
+  "fallback_used": false,
+  "budget_hit": null,
+  "repairs": 0
+}

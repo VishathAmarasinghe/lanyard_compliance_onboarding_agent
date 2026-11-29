@@ -4,6 +4,7 @@ citation guard and budgets, around LangChain's limits and the model layer's stac
 Order, outermost first (`build_middleware`):
 
     ActivityStepsMiddleware      each tool call shown live on the activity board (SPEC-29)
+    RunEventsMiddleware          thoughts, notes and tool steps saved to the run trail (SPEC-33)
     TenantContextMiddleware      the server-side context is present and is this case's
     WallClockAndCostBudget       wall-clock and cost caps, before every model call
     RecordingModelCallLimit      ModelCallLimitMiddleware(run_limit, exit 'end'), noted
@@ -54,6 +55,7 @@ from lanyard_agent_tools import (
 )
 from lanyard_tool_registry import ToolContext, ToolError, ToolUnavailable
 from lanyard_workflow.activity import LIVE_STEPS
+from lanyard_workflow.agent.events import RunEventsMiddleware
 from lanyard_workflow.agent.settings import AgentSettings
 from py_common.llm import current_run
 from py_common.llm.middleware import RoleFallbackMiddleware, provider_of
@@ -306,6 +308,7 @@ def build_middleware(
     """`started` is the run's start (monotonic), so a repair turn shares the run's time."""
     return [
         ActivityStepsMiddleware(),
+        RunEventsMiddleware(),
         TenantContextMiddleware(tenant_id=tenant_id, client_id=client_id, case_id=case_id),
         WallClockAndCostBudget(
             max_seconds=settings.max_seconds, max_cost_usd=settings.max_cost_usd, started=started

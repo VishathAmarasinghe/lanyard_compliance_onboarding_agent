@@ -53,6 +53,19 @@ class AgentSettings(BaseSettings):
     model_unavailable_alert_minutes: int = Field(default=30, ge=1, le=10_080)
     """A case parked as "model unavailable" for longer than this raises an alert (R14-6)."""
 
+    show_thoughts: bool = True
+    """AGENT_SHOW_THOUGHTS: whether staff see the trail's thoughts and notes (display only; the
+    trail is always saved in full). The API checks it on the server (SPEC-33)."""
+
+    trace_thoughts: bool = True
+    """AGENT_TRACE_THOUGHTS: the masked thought as the output of the chat span in Langfuse."""
+
+    thought_max_chars: int = Field(default=2000, ge=100, le=8000)
+    """AGENT_THOUGHT_MAX_CHARS: a thought, note or plan is cut to this length."""
+
+    run_events_max: int = Field(default=400, ge=20, le=5000)
+    """AGENT_RUN_EVENTS_MAX: events per run; past it one truncation event is written."""
+
     prompts_dir: Path = Field(
         default_factory=default_prompts_dir,
         validation_alias=AliasChoices("PROMPTS_DIR", "AGENT_PROMPTS_DIR"),

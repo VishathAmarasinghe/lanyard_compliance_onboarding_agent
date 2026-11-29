@@ -24,6 +24,7 @@ from datetime import UTC, date, datetime, time
 from typing import Any
 
 from lanyard_agent_tools.facts import EmailTemplate
+from lanyard_contracts.agent_run import GatePayload, TrailItem
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Route
 from lanyard_contracts.common import EmailPurpose
 from opentelemetry import trace
@@ -35,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from lanyard_workflow import cases
 from lanyard_workflow.actions.plan import PlanFacts, StoredDraft, plan_actions
 from lanyard_workflow.actions.writer import write_actions
+from lanyard_workflow.agent.events import write_gate_event
 from lanyard_workflow.agent.persist import PassSummary, load_summary
 from lanyard_workflow.gate.inputs import client_settings, load_gate_inputs
 from lanyard_workflow.gate.rules import GateDecision, decide
@@ -365,6 +367,20 @@ async def _apply_gate(
                 }
             ),
         },
+    )
+    # The gate's verdict ends the run's trail (SPEC-33); it commits with the decision.
+    await write_gate_event(
+        conn,
+        run_id=summary.run_id,
+        payload=GatePayload(
+            proposed_route=decision.proposed,
+            final_route=decision.route,
+            changed=decision.changed,
+            conditions=[c.text[:200] for c in decision.conditions if c.text][:20],
+            items=[
+                TrailItem(requirement_id=i.requirement_id, status=i.status) for i in decision.items
+            ],
+        ),
     )
     target = CaseState(decision.route.value)
     hours = await _review_hours(conn, case.client_id) if target is CaseState.NEEDS_REVIEW else None

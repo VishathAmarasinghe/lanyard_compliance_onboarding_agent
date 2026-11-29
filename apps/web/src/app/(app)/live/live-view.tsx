@@ -29,8 +29,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
+import { LiveAgentTrail } from "@/components/agent-run/agent-run-trail";
+import { useAgentRuns } from "@/components/agent-run/use-agent-run";
 import { PageHeader } from "@/components/common/page-header";
 import { ToneBadge } from "@/components/state-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,7 +77,17 @@ function StepIcon({ status }: { status: ActivityStepStatus }) {
   return <XCircle className={cn(common, "text-rose-600")} aria-hidden />;
 }
 
-function Steps({ steps, now }: { steps: ActivityStep[]; now: Date }) {
+function Steps({
+  steps: all,
+  now,
+  agentTrail,
+}: {
+  steps: ActivityStep[];
+  now: Date;
+  /** The agent's run trail (SPEC-33), shown inside the Agent step in place of its tool steps. */
+  agentTrail?: ReactNode;
+}) {
+  const steps = agentTrail ? all.filter((step) => step.stage !== "tool") : all;
   if (steps.length === 0) {
     return <p className="text-sm text-muted-foreground">No steps yet.</p>;
   }
@@ -98,6 +110,7 @@ function Steps({ steps, now }: { steps: ActivityStep[]; now: Date }) {
               </span>
             </div>
             {step.detail && <p className="text-xs text-muted-foreground">{step.detail}</p>}
+            {agentTrail && step.stage === "agent" && agentTrail}
           </div>
           <span className="sr-only">{step.status}</span>
         </li>
@@ -122,6 +135,18 @@ function ActivityCard({
   const running = item.status === "running" || item.status === "stalled";
   const files = fileText(item.file_count);
   const leaves = leavesIn(item, retentionHours, now);
+  // A card with an agent run shows the run's trail in its Agent step, live (SPEC-33).
+  const agentCard =
+    open &&
+    item.case_id != null &&
+    (["email", "upload", "recheck"] as string[]).includes(item.kind);
+  const runs = useAgentRuns(agentCard ? item.case_id : null);
+  const since = Date.parse(item.started_at) - 60_000;
+  const hasTrail = (runs.data?.runs ?? []).some((r) => Date.parse(r.started_at) >= since);
+  const agentTrail =
+    agentCard && hasTrail && item.case_id ? (
+      <LiveAgentTrail caseId={item.case_id} since={item.started_at} />
+    ) : undefined;
   return (
     <li className="rounded-xl border bg-card">
       <button
@@ -168,7 +193,7 @@ function ActivityCard({
       </button>
       {open && (
         <div className="flex flex-col gap-3 border-t px-4 py-3 pl-14">
-          <Steps steps={item.steps ?? []} now={now} />
+          <Steps steps={item.steps ?? []} now={now} agentTrail={agentTrail} />
           {(item.case_id || item.trace_url) && (
             <div className="flex flex-wrap gap-4 text-sm">
               {item.case_id && (

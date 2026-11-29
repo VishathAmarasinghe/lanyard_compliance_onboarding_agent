@@ -70,7 +70,7 @@ def test_examples_are_rendered_into_each_variant() -> None:
     agent = PromptLoader.local(PROMPTS).get("lanyard/agent/system")
     for text in (agent.text, agent.variant("fallback").text):
         assert "{{examples}}" not in text
-        assert [int(n) for n in re.findall(r"^Example (\d)\. ", text, re.MULTILINE)] == [1, 2, 3]
+        assert [int(n) for n in re.findall(r"^Example (\d)\. ", text, re.MULTILINE)] == [1, 2, 3, 4]
     assert "chunk:7f3e" in agent.text
 
 

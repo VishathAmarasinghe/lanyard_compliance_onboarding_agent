@@ -1,0 +1,17 @@
+{
+  "route": "waiting_on_candidate",
+  "items": [
+    {
+      "requirement_id": "agency.police_clearance",
+      "status": "missing"
+    }
+  ],
+  "reasons": [
+    {
+      "code": "DOC_MISSING",
+      "text": "No police clearance is on the case.",
+      "citations": ["chunk:lumio-policy:4"]
+    }
+  ],
+  "drafts": 1
+}

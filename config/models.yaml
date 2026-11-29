@@ -73,7 +73,16 @@ models:
 roles:
   # The agent: judgement quality matters most.
   agent:
-    primary: { model: gpt-6.1-sol, effort: medium, max_tokens: 16000, timeout_s: 180 }
+    # The Responses API with reasoning summaries and nothing stored at OpenAI (SPEC-33,
+    # ADR-0052): the agent's thinking is saved, masked, in its run trail.
+    primary:
+      model: gpt-6.1-sol
+      effort: medium
+      max_tokens: 16000
+      timeout_s: 180
+      use_responses_api: true
+      reasoning_summary: auto
+      store: false
     fallback:
       { model: claude-opus-5-5, effort: medium, max_tokens: 16000, timeout_s: 300, streaming: true }
     retry: { max_retries: 2, initial_delay_s: 1.0, backoff_factor: 2.0, max_delay_s: 20.0 }

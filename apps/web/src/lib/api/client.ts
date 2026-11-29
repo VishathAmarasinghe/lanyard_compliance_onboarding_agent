@@ -4,6 +4,8 @@
 import {
   ActivityItemSchema,
   ActivityListResponseSchema,
+  AgentRunEventsSchema,
+  AgentRunListSchema,
   ApprovalListResponseSchema,
   AuditSampleListSchema,
   BatchApprovalResponseSchema,
@@ -374,6 +376,11 @@ export const api = {
   disconnectMailbox: () =>
     request("/admin/mailbox", MailboxConnectionViewSchema, { method: "DELETE" }),
 
+  // The case agent's run trail (SPEC-33)
+  agentRuns: (caseId: string, signal?: AbortSignal) =>
+    request(`/cases/${enc(caseId)}/agent-runs`, AgentRunListSchema, { signal }),
+  agentRunEvents: (runId: string, signal?: AbortSignal) =>
+    request(`/agent-runs/${enc(runId)}/events`, AgentRunEventsSchema, { signal }),
   // The live activity board (SPEC-29)
   activity: (signal?: AbortSignal) => request("/activity", ActivityListResponseSchema, { signal }),
   activityItem: (id: string, signal?: AbortSignal) =>

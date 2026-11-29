@@ -28,6 +28,10 @@ llm_cost = _meter.create_counter(
 agent_runs = _meter.create_counter(
     "lanyard_agent_runs", description="Agent runs by client, outcome, route and degraded flag"
 )
+agent_run_events_failed = _meter.create_counter(
+    "lanyard_agent_run_events_failed",
+    description="Agent run trail events that could not be written (SPEC-33); the run carries on",
+)
 agent_run_cost = _meter.create_histogram(
     "lanyard_agent_run_cost_usd",
     description="Cost of one agent run in US dollars, by client",

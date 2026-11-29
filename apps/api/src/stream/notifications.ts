@@ -8,6 +8,7 @@ import { EventEmitter } from "node:events";
 
 import {
   ActivityChangedSchema,
+  AgentRunChangedSchema,
   CaseChangedSchema,
   KnowledgeChatChangedSchema,
   type CaseChanged,
@@ -29,10 +30,29 @@ export const KNOWLEDGE_CHAT_CHANNEL = "lanyard_knowledge_chat";
 
 export type KnowledgeChatChangedEvent = z.output<typeof KnowledgeChatChangedSchema>;
 
+/** The case agent's run trail (SPEC-33): for users who may open the case. */
+export const AGENT_RUN_CHANNEL = "lanyard_agent_run_changed";
+
+export type AgentRunChangedEvent = z.output<typeof AgentRunChangedSchema>;
+
+/** Parse an agent run NOTIFY payload; null when it does not match the contract. */
+export function parseAgentRunNotification(
+  payload: string | undefined,
+): AgentRunChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = AgentRunChangedSchema.safeParse(JSON.parse(payload) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export type StreamSignal =
   | { kind: "case_changed"; event: CaseChangedEvent }
   | { kind: "activity_changed"; event: ActivityChangedEvent }
   | { kind: "knowledge_chat_changed"; event: KnowledgeChatChangedEvent }
+  | { kind: "agent_run_changed"; event: AgentRunChangedEvent }
   | { kind: "resync" };
 
 export interface CaseChangeSource {
@@ -131,6 +151,12 @@ export class PostgresCaseListener {
         else this.log.warn("knowledge chat notification did not match its contract");
         return;
       }
+      if (message.channel === AGENT_RUN_CHANNEL) {
+        const event = parseAgentRunNotification(message.payload);
+        if (event) this.hub.publish({ kind: "agent_run_changed", event });
+        else this.log.warn("agent run notification did not match its contract");
+        return;
+      }
       if (message.channel !== CASE_CHANGED_CHANNEL) return;
       const event = parseNotification(message.payload);
       if (event) this.hub.publish({ kind: "case_changed", event });
@@ -146,6 +172,7 @@ export class PostgresCaseListener {
       await client.query(`LISTEN ${CASE_CHANGED_CHANNEL}`);
       await client.query(`LISTEN ${ACTIVITY_CHANGED_CHANNEL}`);
       await client.query(`LISTEN ${KNOWLEDGE_CHAT_CHANNEL}`);
+      await client.query(`LISTEN ${AGENT_RUN_CHANNEL}`);
       this.#client = client;
       if (this.#attempt > 0) this.hub.publish({ kind: "resync" });
       this.#attempt = 0;

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -36,6 +37,8 @@ from lanyard_contracts.case import CostSummary
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from py_common.llm.config import Price
+from py_common.llm.content import message_parts
+from py_common.masking import mask
 from py_common.telemetry import genai as g
 from py_common.telemetry import metrics as m
 from py_common.telemetry.spans import clean_attributes, tracer
@@ -335,10 +338,40 @@ def _finish_chat(started: _Started, call: ModelCall, message: AIMessage | None) 
                 # The ledger's own numbers, so Langfuse shows what the run was charged.
                 g.LF_USAGE_DETAILS: json.dumps(_usage_details(call.usage)),
                 g.LF_COST_DETAILS: json.dumps({"total": float(call.cost_usd)}),
+                g.LF_OUTPUT: _thought_output(call, message),
             }
         )
     )
     span.end()
+
+
+def _trace_thoughts() -> bool:
+    return os.environ.get("AGENT_TRACE_THOUGHTS", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+def _thought_output(call: ModelCall, message: AIMessage | None) -> str | None:
+    """The agent's thought and note, masked, as the generation's output in Langfuse (SPEC-33):
+    the trace shows the thinking beside the model call. The collector masks it again. Agent
+    role only, and only with AGENT_TRACE_THOUGHTS on."""
+    if call.role != "agent" or message is None or not _trace_thoughts():
+        return None
+    parts = message_parts(message)
+    pieces = []
+    if parts.reasoning_text:
+        pieces.append(f"Thought: {parts.reasoning_text}")
+    if parts.visible_text:
+        pieces.append(f"Note: {parts.visible_text}")
+    calls = [str(c.get("name")) for c in getattr(message, "tool_calls", None) or []]
+    if calls:
+        pieces.append("Tools: " + ", ".join(calls))
+    if not pieces:
+        return None
+    return mask("\n\n".join(pieces))[:4000]
 
 
 def _usage_details(usage: TokenUsage) -> dict[str, int]:

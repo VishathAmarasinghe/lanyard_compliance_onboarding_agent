@@ -1,0 +1,18 @@
+{
+  "seq": 11,
+  "kind": "gate",
+  "created_at": "2026-11-29T07:24:00Z",
+  "updated_at": "2026-11-29T07:24:00Z",
+  "gate": {
+    "proposed_route": "waiting_on_candidate",
+    "final_route": "waiting_on_candidate",
+    "changed": false,
+    "conditions": [],
+    "items": [
+      {
+        "requirement_id": "agency.police_clearance",
+        "status": "missing"
+      }
+    ]
+  }
+}

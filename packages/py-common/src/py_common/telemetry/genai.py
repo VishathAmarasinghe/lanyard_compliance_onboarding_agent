@@ -67,6 +67,7 @@ LF_OBSERVATION_TYPE: Final = "langfuse.observation.type"
 # JSON objects. Given on a generation, Langfuse uses them instead of pricing the call itself.
 LF_USAGE_DETAILS: Final = "langfuse.observation.usage_details"
 LF_COST_DETAILS: Final = "langfuse.observation.cost_details"
+LF_OUTPUT: Final = "langfuse.observation.output"
 LF_PROMPT_NAME: Final = "langfuse.observation.prompt.name"
 LF_PROMPT_VERSION: Final = "langfuse.observation.prompt.version"
 LF_SESSION_ID: Final = "langfuse.session.id"

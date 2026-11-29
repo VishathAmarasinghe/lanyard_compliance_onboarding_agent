@@ -102,6 +102,33 @@ export interface ApiActivitySteps {
   status: string | null;
 }
 
+export interface ApiAgentRunEvents {
+  case_id: string | null;
+  client_id: string | null;
+  created_at: Timestamp | null;
+  duration_ms: number | null;
+  ids: Json | null;
+  kind: string | null;
+  label: string | null;
+  model_call_seq: number | null;
+  outcome: string | null;
+  payload: Json | null;
+  requirement_id: string | null;
+  run_cost_usd: Numeric | null;
+  run_duration_ms: number | null;
+  run_id: string | null;
+  run_model_calls: number | null;
+  run_outcome: string | null;
+  run_tool_calls: number | null;
+  seq: number | null;
+  state: string | null;
+  tenant_id: string | null;
+  text: string | null;
+  tool: string | null;
+  trace_id: string | null;
+  updated_at: Timestamp | null;
+}
+
 export interface ApiApprovals {
   action_type: string | null;
   approval_id: string | null;
@@ -910,6 +937,7 @@ export interface DB {
   activity_steps: ActivitySteps;
   api_activity: ApiActivity;
   api_activity_steps: ApiActivitySteps;
+  api_agent_run_events: ApiAgentRunEvents;
   api_approvals: ApiApprovals;
   api_audit_samples: ApiAuditSamples;
   api_batch_rows: ApiBatchRows;

@@ -1,0 +1,5 @@
+{
+  "pass_number": 2,
+  "case_version": 3,
+  "required_items": ["agency.photo_id", "agency.police_clearance"]
+}

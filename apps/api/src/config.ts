@@ -111,6 +111,9 @@ const EnvSchema = z.object({
   // shows as stalled. The scheduler reads ACTIVITY_RETENTION_HOURS too.
   ACTIVITY_RETENTION_HOURS: int(1, 168).default(3),
   ACTIVITY_STALL_MINUTES: int(1, 1440).default(15),
+  // The agent's run trail (SPEC-33): whether staff see its thoughts and notes. Display only;
+  // the trail is always saved in full. Checked here, on the server.
+  AGENT_SHOW_THOUGHTS: bool.default(true),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -195,6 +198,7 @@ export interface Config {
     stateTtlSeconds: number;
   };
   activity: { retentionHours: number; stallMinutes: number };
+  agentRuns: { showThoughts: boolean };
   secretsDir: string;
 }
 
@@ -325,6 +329,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       retentionHours: env.ACTIVITY_RETENTION_HOURS,
       stallMinutes: env.ACTIVITY_STALL_MINUTES,
     },
+    agentRuns: { showThoughts: env.AGENT_SHOW_THOUGHTS },
     secretsDir: env.SECRETS_DIR,
   };
 }

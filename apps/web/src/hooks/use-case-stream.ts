@@ -7,6 +7,7 @@
 // everything. EventSource reconnects on its own, honouring `retry:`.
 import {
   ActivityChangedSchema,
+  AgentRunChangedSchema,
   CaseChangedSchema,
   KnowledgeChatChangedSchema,
 } from "@lanyard/ts-common/contracts";
@@ -24,6 +25,8 @@ export function useCaseStream(): StreamStatus {
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ["cases"] });
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-run-events"] });
     };
     source.addEventListener("ready", () => {
       setStatus("live");
@@ -51,6 +54,15 @@ export function useCaseStream(): StreamStatus {
           queryKey: ["knowledge-chat", parsed.data.conversation_id],
         });
       }
+    });
+    // The case agent's run trail (SPEC-33): the case's run list and that run's events.
+    source.addEventListener("agent_run.changed", (event) => {
+      const parsed = AgentRunChangedSchema.safeParse(
+        JSON.parse((event as MessageEvent<string>).data),
+      );
+      if (!parsed.success) return;
+      void queryClient.invalidateQueries({ queryKey: ["agent-runs", parsed.data.case_id] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-run-events", parsed.data.run_id] });
     });
     source.addEventListener("resync", refresh);
     source.onerror = () =>

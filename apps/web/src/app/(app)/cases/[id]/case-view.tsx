@@ -8,9 +8,11 @@ import type { CaseDetail, UserRole } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ExternalLink, Gavel, RotateCcw } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { AgentStepsTab } from "@/components/agent-run/agent-run-trail";
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
 import { CaseBanners, Checklist, money, ReasonList } from "@/components/case/parts";
 import { PageHeader } from "@/components/common/page-header";
@@ -156,6 +158,8 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
   });
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
+  // `?tab=agent` (the Live card's "Open agent steps") opens that tab (SPEC-33).
+  const [tab, setTab] = useState(useSearchParams().get("tab") === "agent" ? "agent" : "fields");
   const detail = query.data;
   const fields = useMemo(
     () => (detail?.extractions ?? []).flatMap(fieldsOf),
@@ -286,10 +290,11 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
           </CardContent>
         </Card>
 
-        <Tabs defaultValue="fields">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="fields">Values</TabsTrigger>
             <TabsTrigger value="checklist">Checklist</TabsTrigger>
+            <TabsTrigger value="agent">Agent steps</TabsTrigger>
             <TabsTrigger value="reasons">Reasons ({(detail.reasons ?? []).length})</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
             <TabsTrigger value="run">Versions and cost</TabsTrigger>
@@ -336,6 +341,9 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
                 {new Date(check.checked_at).toLocaleDateString()} (ref. {check.reference})
               </p>
             ))}
+          </TabsContent>
+          <TabsContent value="agent" id="agent-steps">
+            <AgentStepsTab caseId={detail.case_id} ranAgent={(detail.runs ?? []).length > 0} />
           </TabsContent>
           <TabsContent value="reasons">
             <ReasonList reasons={detail.reasons ?? []} onDocument={openDocument} />

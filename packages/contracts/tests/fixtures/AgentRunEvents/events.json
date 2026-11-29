@@ -1,0 +1,46 @@
+{
+  "run": {
+    "run_id": "0197c0de-0000-7000-8000-0000000000b1",
+    "case_id": "TB-2026-0002",
+    "pass_number": 2,
+    "status": "proposed",
+    "started_at": "2026-11-29T07:24:00Z",
+    "duration_ms": 54000,
+    "model_calls": 7,
+    "tool_calls": 16,
+    "cost_usd": "0.184",
+    "trace_url": null,
+    "last_seq": 12
+  },
+  "events": [
+    {
+      "seq": 2,
+      "kind": "thought",
+      "created_at": "2026-11-29T07:24:00Z",
+      "updated_at": "2026-11-29T07:24:00Z",
+      "model_call_seq": 1,
+      "text": "The MRZ passes, but the offer says K. Perera. Checking whether that is the same person."
+    },
+    {
+      "seq": 3,
+      "kind": "tool",
+      "created_at": "2026-11-29T07:24:00Z",
+      "updated_at": "2026-11-29T07:24:00Z",
+      "model_call_seq": 2,
+      "label": "Reading passport",
+      "tool": "read_document",
+      "outcome": "ok",
+      "duration_ms": 4200,
+      "ids": ["doc:1"]
+    },
+    {
+      "seq": 4,
+      "kind": "checklist",
+      "created_at": "2026-11-29T07:24:00Z",
+      "updated_at": "2026-11-29T07:24:00Z",
+      "requirement_id": "agency.photo_id",
+      "state": "evidence_found"
+    }
+  ],
+  "show_thoughts": true
+}

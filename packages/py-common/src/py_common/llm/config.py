@@ -96,6 +96,12 @@ class ModelChoice(_Strict):
     timeout_s: float = Field(default=120.0, gt=0, le=1800)
     streaming: bool = False
     temperature: float | None = Field(default=None, ge=0, le=2)
+    use_responses_api: bool = False
+    """OpenAI only: call the Responses API, which can return reasoning summaries (SPEC-33)."""
+    reasoning_summary: Literal["auto", "concise", "detailed"] | None = None
+    """OpenAI reasoning models only: ask for a summary of the model's reasoning."""
+    store: bool | None = None
+    """OpenAI Responses API only: whether OpenAI keeps the response. Lanyard sets False."""
 
 
 class RetryPolicy(_Strict):
@@ -223,6 +229,19 @@ class ModelsConfig(_Strict):
             return [f"{where}: set `effort` explicitly for {choice.model}"]
         if choice.effort and entry.efforts is not None and choice.effort not in entry.efforts:
             return [f"{where}: {choice.model} does not accept effort {choice.effort!r}"]
+        responses = choice.use_responses_api or choice.reasoning_summary is not None or choice.store
+        if responses and entry.provider is not Provider.OPENAI:
+            return [
+                f"{where}: use_responses_api, reasoning_summary and store are OpenAI settings "
+                f"({choice.model} is {entry.provider})"
+            ]
+        if choice.reasoning_summary is not None and (
+            entry.efforts is None or not choice.use_responses_api
+        ):
+            return [
+                f"{where}: reasoning_summary needs a reasoning model and use_responses_api "
+                f"({choice.model})"
+            ]
         return []
 
     # ------------------------------------------------------------------------------- lookups

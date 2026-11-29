@@ -177,6 +177,23 @@ class ModelLayer:
                     extra={"role": role, "model": choice.model},
                 )
         if entry.provider is Provider.OPENAI:
+            if choice.use_responses_api:
+                # The Responses API (SPEC-33): effort goes inside `reasoning`, since
+                # `reasoning_effort` is folded in only when `reasoning` is absent. With
+                # `store=False` OpenAI keeps nothing, and the encrypted reasoning carries the
+                # model's thinking across the run's turns.
+                kwargs["use_responses_api"] = True
+                reasoning: dict[str, Any] = {}
+                if choice.effort is not None:
+                    reasoning["effort"] = choice.effort
+                if choice.reasoning_summary is not None:
+                    reasoning["summary"] = choice.reasoning_summary
+                if reasoning:
+                    kwargs["reasoning"] = reasoning
+                kwargs["store"] = bool(choice.store)
+                if not choice.store:
+                    kwargs["include"] = ["reasoning.encrypted_content"]
+                return ChatOpenAI(**kwargs)
             if choice.effort is not None:
                 kwargs["reasoning_effort"] = choice.effort
             return ChatOpenAI(**kwargs)

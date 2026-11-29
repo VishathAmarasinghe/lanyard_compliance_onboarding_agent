@@ -1,0 +1,12 @@
+{
+  "seq": 3,
+  "kind": "tool",
+  "created_at": "2026-11-29T07:24:00Z",
+  "updated_at": "2026-11-29T07:24:00Z",
+  "model_call_seq": 2,
+  "label": "Reading passport",
+  "tool": "read_document",
+  "outcome": "ok",
+  "duration_ms": 4200,
+  "ids": ["doc:1"]
+}

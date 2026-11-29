@@ -263,6 +263,10 @@ def estimate_tokens(
         for block in content:
             if isinstance(block, dict) and block.get("type") in _IMAGE_BLOCKS:
                 chars += IMAGE_TOKENS * 4
+            elif isinstance(block, dict) and block.get("type") == "reasoning":
+                # Encrypted reasoning (SPEC-33) is opaque bytes, not billed as its length.
+                visible = {k: v for k, v in block.items() if k != "encrypted_content"}
+                chars += len(json.dumps(visible, default=str))
             else:
                 text = block if isinstance(block, str) else json.dumps(block, default=str)
                 chars += len(text)

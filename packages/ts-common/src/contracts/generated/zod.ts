@@ -38,6 +38,23 @@ export const ActivityStatusSchema = z.enum(["running", "done", "not_accepted", "
 
 export const ActivityStepStatusSchema = z.enum(["running", "done", "warning", "failed"]) satisfies z.ZodType<T.ActivityStepStatus>;
 
+/**
+ * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
+ * same transaction as the write; IDs only.
+ */
+export const AgentRunChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  run_id: z.uuid(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  last_seq: z.number().int().gte(0),
+}) satisfies z.ZodType<T.AgentRunChanged>;
+
+/** What one line of the trail is. */
+export const AgentRunEventKindSchema = z.enum(["start", "plan", "thought", "note", "tool", "checklist", "rejected", "repair", "proposal", "gate", "end", "truncated"]) satisfies z.ZodType<T.AgentRunEventKind>;
+
+export const AgentRunStatusSchema = z.enum(["running", "proposed", "invalid_output", "model_refused", "budget", "model_unavailable"]) satisfies z.ZodType<T.AgentRunStatus>;
+
 /** One agent run on a case: calls, tokens, cost and time (scope DoD, R17-2). */
 export const AgentRunSummarySchema = z.strictObject({
   run_id: z.uuid(),
@@ -129,6 +146,12 @@ export const CaseStateSchema = z.enum(["received", "checking", "waiting_on_candi
 
 /** Result of a code check. */
 export const CheckOutcomeSchema = z.enum(["pass", "fail", "inconclusive"]) satisfies z.ZodType<T.CheckOutcome>;
+
+/**
+ * A required item's live state, worked out by code from what the run did (never the
+ * model's own claim).
+ */
+export const ChecklistStateSchema = z.enum(["not_started", "looking", "evidence_found", "problem_found"]) satisfies z.ZodType<T.ChecklistState>;
 
 /** The outcome printed on a police clearance certificate. */
 export const ClearanceResultSchema = z.enum(["no_record", "record_found"]) satisfies z.ZodType<T.ClearanceResult>;
@@ -529,6 +552,12 @@ export const SignoffSettingsSchema = z.strictObject({
 /** Client HR's decision. */
 export const SignoffVerdictSchema = z.enum(["approve", "reject"]) satisfies z.ZodType<T.SignoffVerdict>;
 
+export const StartPayloadSchema = z.strictObject({
+  pass_number: z.number().int().gte(1),
+  case_version: z.number().int().gte(1),
+  required_items: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
+}) satisfies z.ZodType<T.StartPayload>;
+
 /** What a scheduled job is for (architecture section 8, SPEC-18). */
 export const TimerKindSchema = z.enum(["reminder", "chase_limit", "review_timeout", "signoff_timeout", "pending_deadline", "start_date_escalation", "placement_started", "retention"]) satisfies z.ZodType<T.TimerKind>;
 
@@ -541,11 +570,20 @@ export const ToolEnablementRequestSchema = z.strictObject({
   enabled: z.boolean(),
 }) satisfies z.ZodType<T.ToolEnablementRequest>;
 
+/** How a tool step ended, as a category; never the tool's result. */
+export const ToolOutcomeSchema = z.enum(["running", "ok", "warning", "failed", "no_rule_found"]) satisfies z.ZodType<T.ToolOutcome>;
+
 /** What a tool can do (architecture section 9). */
 export const ToolRiskSchema = z.enum(["read", "code_check", "draft", "signal", "terminal", "write"]) satisfies z.ZodType<T.ToolRisk>;
 
 /** Why a tool is on or off for a client (SPEC-30 build 3). */
 export const ToolStateSourceSchema = z.enum(["always_on", "client_settings", "override"]) satisfies z.ZodType<T.ToolStateSource>;
+
+export const TrailReasonSchema = z.strictObject({
+  code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
+  text: z.string().min(1).max(2000),
+  citations: z.array(z.string().min(1).max(200)).optional(),
+}) satisfies z.ZodType<T.TrailReason>;
 
 /** A placement that could fit a triage case's email (PRD B6, R16-3). */
 export const TriageOptionSchema = z.strictObject({
@@ -603,6 +641,21 @@ export const ActivityStepSchema = z.strictObject({
   started_at: z.iso.datetime({ offset: true }),
   finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
 }) satisfies z.ZodType<T.ActivityStep>;
+
+/** One run of the case agent, as the Agent steps tab lists it. */
+export const AgentRunHeaderSchema = z.strictObject({
+  run_id: z.uuid(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  pass_number: z.number().int().gte(1).nullable().default(null),
+  status: AgentRunStatusSchema,
+  started_at: z.iso.datetime({ offset: true }),
+  duration_ms: z.number().int().gte(0).nullable().default(null),
+  model_calls: z.number().int().gte(0).default(0),
+  tool_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.string().regex(/^[0-9]+(\.[0-9]{1,6})?$/).nullable().default(null),
+  trace_url: z.string().max(2000).nullable().default(null),
+  last_seq: z.number().int().gte(0),
+}) satisfies z.ZodType<T.AgentRunHeader>;
 
 /** Body of `POST /approvals/{id}`: approve, edit or reject one outbound action. */
 export const ApprovalDecisionSchema = z.strictObject({
@@ -826,6 +879,18 @@ export const EmailTemplateViewSchema = z.strictObject({
   default_body: z.string().min(1).max(10000),
   content_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
 }) satisfies z.ZodType<T.EmailTemplateView>;
+
+export const EndPayloadSchema = z.strictObject({
+  outcome: AgentRunStatusSchema,
+  model_calls: z.number().int().gte(0),
+  tool_calls: z.number().int().gte(0),
+  cost_usd: z.string().regex(/^[0-9]+(\.[0-9]{1,6})?$/),
+  duration_ms: z.number().int().gte(0),
+  degraded: z.boolean().default(false),
+  fallback_used: z.boolean().default(false),
+  budget_hit: z.string().min(1).max(200).nullable().default(null),
+  repairs: z.number().int().gte(0).default(0),
+}) satisfies z.ZodType<T.EndPayload>;
 
 /** A client or an institution, with every name it goes by (`resolve_client`, SPEC-13). */
 export const EntityPayloadSchema = z.strictObject({
@@ -1342,6 +1407,12 @@ export const ToolClientStateSchema = z.strictObject({
   locked: z.boolean(),
 }) satisfies z.ZodType<T.ToolClientState>;
 
+/** One required item's status in a proposal or a gate verdict. */
+export const TrailItemSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  status: ItemStateSchema,
+}) satisfies z.ZodType<T.TrailItem>;
+
 /**
  * A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).
  *
@@ -1419,6 +1490,12 @@ export const ActivityItemSchema = z.strictObject({
   updated_at: z.iso.datetime({ offset: true }),
   steps: z.array(ActivityStepSchema).optional(),
 }) satisfies z.ZodType<T.ActivityItem>;
+
+/** `GET /cases/{id}/agent-runs`: the case's runs, newest first. */
+export const AgentRunListSchema = z.strictObject({
+  runs: z.array(AgentRunHeaderSchema),
+  show_thoughts: z.boolean(),
+}) satisfies z.ZodType<T.AgentRunList>;
 
 /** `GET /approvals`. */
 export const ApprovalListResponseSchema = z.strictObject({
@@ -1590,6 +1667,14 @@ export const DecideReasonsSchema = z.strictObject({
 /** The scan result for one file: passed with a clean copy, or failed with a reason. */
 export const FileVerdictSchema = z.discriminatedUnion("status", [PassedVerdictSchema, FailedVerdictSchema]) satisfies z.ZodType<T.FileVerdict>;
 
+export const GatePayloadSchema = z.strictObject({
+  proposed_route: RouteSchema,
+  final_route: RouteSchema,
+  changed: z.boolean(),
+  conditions: z.array(z.string().min(1).max(200)).optional(),
+  items: z.array(TrailItemSchema).optional(),
+}) satisfies z.ZodType<T.GatePayload>;
+
 /** One received email, as recorded by the API (deduplicated by `message_id`). */
 export const InboundEmailSchema = z.strictObject({
   email_id: z.uuid(),
@@ -1747,6 +1832,13 @@ export const PersonDetailSchema = z.strictObject({
 export const PersonListResponseSchema = z.strictObject({
   items: z.array(PersonSummarySchema),
 }) satisfies z.ZodType<T.PersonListResponse>;
+
+export const ProposalPayloadSchema = z.strictObject({
+  route: RouteSchema,
+  items: z.array(TrailItemSchema).optional(),
+  reasons: z.array(TrailReasonSchema).optional(),
+  drafts: z.number().int().gte(0).default(0),
+}) satisfies z.ZodType<T.ProposalPayload>;
 
 /** A right-to-work check record, as forwarded to the workflow. */
 export const RecordRtwCheckSchema = z.strictObject({
@@ -1910,6 +2002,28 @@ export const ActivityListResponseSchema = z.strictObject({
   stall_minutes: z.number().int().gte(1),
   generated_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.ActivityListResponse>;
+
+/** One line of a run's trail, in order. */
+export const AgentRunEventSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: AgentRunEventKindSchema,
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+  model_call_seq: z.number().int().gte(0).nullable().default(null),
+  label: z.string().min(1).max(200).nullable().default(null),
+  text: z.string().max(8000).nullable().default(null),
+  tool: z.string().min(1).max(200).nullable().default(null),
+  outcome: ToolOutcomeSchema.nullable().default(null),
+  duration_ms: z.number().int().gte(0).nullable().default(null),
+  ids: z.array(z.string().min(1).max(200)).optional(),
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
+  state: ChecklistStateSchema.nullable().default(null),
+  problems: z.array(z.string().min(1).max(500)).optional(),
+  start: StartPayloadSchema.nullable().default(null),
+  proposal: ProposalPayloadSchema.nullable().default(null),
+  gate: GatePayloadSchema.nullable().default(null),
+  end: EndPayloadSchema.nullable().default(null),
+}) satisfies z.ZodType<T.AgentRunEvent>;
 
 /** A background-check consent form. */
 export const BackgroundCheckConsentDataSchema = z.strictObject({
@@ -2231,6 +2345,13 @@ export const ActionRequestedEnvelopeSchema = z.strictObject({
   type: z.literal("action.requested"),
   payload: ActionRequestedSchema,
 }) satisfies z.ZodType<T.ActionRequestedEnvelope>;
+
+/** `GET /agent-runs/{id}/events`: a run and its events (after `after`, when given). */
+export const AgentRunEventsSchema = z.strictObject({
+  run: AgentRunHeaderSchema,
+  events: z.array(AgentRunEventSchema),
+  show_thoughts: z.boolean(),
+}) satisfies z.ZodType<T.AgentRunEvents>;
 
 /**
  * The case as one JSON record: what was found, checked against which rule, and why the

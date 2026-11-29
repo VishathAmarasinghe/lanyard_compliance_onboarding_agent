@@ -47,7 +47,7 @@ async def test_a_scripted_run_produces_a_valid_proposal(anthropic_primary: bool)
     if anthropic_primary:
         assert "Your final step must be a single call to propose_route" in str(system)
     else:
-        assert "End by calling propose_route exactly once" in str(system)
+        assert "Then call propose_route exactly once" in str(system)
     assert not run.degraded
 
 
@@ -329,4 +329,4 @@ async def test_with_langfuse_stopped_the_bundled_prompt_is_used_and_the_run_is_d
     # The primary model answered every call: the bundle must not read as a model fallback.
     assert not any("fallback model" in r for r in run.degraded_reasons), run.degraded_reasons
     assert run.versions.prompt_versions["lanyard/agent/system"] == 4
-    assert "End by calling propose_route exactly once" in str(fake.calls[0].messages[0].content)
+    assert "Then call propose_route exactly once" in str(fake.calls[0].messages[0].content)

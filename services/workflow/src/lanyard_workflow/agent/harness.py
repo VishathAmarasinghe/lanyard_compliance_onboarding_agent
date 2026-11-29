@@ -27,6 +27,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -48,6 +49,7 @@ from lanyard_contracts.documents import CheckOutcome
 from lanyard_contracts.proposal import ProposedRoute
 from lanyard_read_document import NoteCode
 from lanyard_tool_registry import ToolContext, ToolRegistry
+from lanyard_workflow.agent.events import RUN_TRAIL
 from lanyard_workflow.agent.middleware import build_middleware, with_prompt_variant
 from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
@@ -380,7 +382,11 @@ class AgentHarness:
                     if repairs >= self.settings.repair_attempts:
                         break
                     repairs += 1
-                    messages.append(HumanMessage(self._repair_message(recorder)))
+                    repair_text = self._repair_message(recorder)
+                    messages.append(HumanMessage(repair_text))
+                    trail = RUN_TRAIL.get()
+                    if trail is not None:
+                        await trail.repair(repair_text)
                     log.info("agent ended without a proposal; asking once more")
             except ModelUnavailable as exc:
                 outcome, error = RunOutcome.MODEL_UNAVAILABLE, str(exc)
@@ -428,6 +434,7 @@ class AgentHarness:
             span_id=span_id,
         )
         _count_run(run, facts.client_id)
+        await _trail_end(run)
         log.info(
             "agent run finished",
             extra={
@@ -449,7 +456,7 @@ class AgentHarness:
         return (
             "Your run ended without an accepted proposal. Problems:\n"
             f"{lines}\n"
-            "Fix them and call propose_route now. Do not answer in plain text."
+            "Fix them and call propose_route now. The run ends only with propose_route."
         )
 
     def versions(
@@ -522,6 +529,27 @@ def _record_run_span(
             "gen_ai.usage.input_tokens": cost.tokens_in,
             "gen_ai.usage.output_tokens": cost.tokens_out,
         },
+    )
+
+
+async def _trail_end(run: AgentRun) -> None:
+    """The proposal and how the run ended, on the run's trail (SPEC-33)."""
+    trail = RUN_TRAIL.get()
+    if trail is None:
+        return
+    if run.proposal is not None:
+        await trail.proposal(run.proposal, drafts=len(run.recorder.drafts))
+    cost = run.cost
+    await trail.end(
+        outcome=run.outcome.value,
+        model_calls=cost.model_calls,
+        tool_calls=cost.tool_calls,
+        cost_usd=Decimal(str(cost.cost_usd)),
+        duration_ms=run.duration_ms,
+        degraded=run.degraded,
+        fallback_used=any(call.degraded for call in run.ledger.calls),
+        budget_hit=run.budget_hit,
+        repairs=run.repairs,
     )
 
 
