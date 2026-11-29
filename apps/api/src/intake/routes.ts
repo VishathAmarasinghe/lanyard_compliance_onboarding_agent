@@ -30,6 +30,7 @@ export interface IntakeRouteOptions {
   db: Database;
   intake: IntakeService;
   mode: "test" | "pull" | "push";
+  /** The signed test adapter; accepted in any mode when set (SPEC-28: smoke tests, eval). */
   hmacSecret?: string;
   replayWindowSeconds: number;
   webhookMaxBodyBytes: number;
@@ -125,18 +126,29 @@ export const intakeRoutes: FastifyPluginAsyncZod<IntakeRouteOptions> = async (ap
       },
     );
 
+    // A request carrying the test adapter's signature is a test-adapter email; any other request
+    // in push mode is a Pub/Sub push. Both kinds can arrive in push mode (SPEC-28).
+    const isPush = (request: FastifyRequest) =>
+      options.mode === "push" && request.headers[SIGNATURE_HEADER] === undefined;
+    const bodySchema =
+      options.mode !== "push"
+        ? TestWebhookPayloadSchema
+        : options.hmacSecret
+          ? z.union([PushBodySchema, TestWebhookPayloadSchema])
+          : PushBodySchema;
+
     webhook.post(
       "/webhooks/email",
       {
         bodyLimit: options.webhookMaxBodyBytes,
         // Authenticate before validating, so an unsigned caller learns nothing from the schema.
         preValidation: async (request) => {
-          if (options.mode === "push") {
+          if (isPush(request)) {
             if (!options.push) throw new HttpProblem(503, "Push intake is not configured.");
             await options.push.verifier.verify(request.headers.authorization);
             return;
           }
-          if (options.mode !== "test" || !options.hmacSecret) {
+          if (!options.hmacSecret) {
             throw new HttpProblem(404, "Email arrives by pull in this mode, not by webhook.");
           }
           const header = (name: string) => {
@@ -154,7 +166,7 @@ export const intakeRoutes: FastifyPluginAsyncZod<IntakeRouteOptions> = async (ap
         schema: {
           tags: ["intake"],
           summary: "Inbound email: the test adapter (HMAC) or a Gmail Pub/Sub push (OIDC)",
-          body: options.mode === "push" ? PushBodySchema : TestWebhookPayloadSchema,
+          body: bodySchema,
           response: {
             202: AcceptedSchema,
             204: z.null(),
@@ -167,7 +179,7 @@ export const intakeRoutes: FastifyPluginAsyncZod<IntakeRouteOptions> = async (ap
         },
       },
       async (request, reply) => {
-        if (options.mode === "push" && options.push) {
+        if (isPush(request) && options.push) {
           const notification = notificationFromPush(request.body);
           try {
             const outcome = await options.push.sync.process(notification);

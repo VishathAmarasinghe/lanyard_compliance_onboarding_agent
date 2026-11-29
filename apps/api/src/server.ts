@@ -2,17 +2,46 @@
 import { initTelemetry, shutdownTelemetry } from "@lanyard/ts-common/telemetry";
 
 import { buildApp, type AppDependencies } from "./app.js";
-import { loadConfig } from "./config.js";
+import { ConfigError, loadConfig, type Config } from "./config.js";
 import { Database, poolConfig } from "./db/database.js";
-import { GoogleGmailApi, GooglePubSubApi } from "./intake/adapters/gmail/client.js";
-import { GMAIL_READONLY, googleClient, PUBSUB } from "./intake/adapters/gmail/credentials.js";
+import { GooglePubSubApi } from "./intake/adapters/gmail/client.js";
+import { googleClient, PUBSUB } from "./intake/adapters/gmail/credentials.js";
 import { GooglePushVerifier } from "./intake/adapters/gmail/push.js";
 import { GmailRuntime } from "./intake/adapters/gmail/runtime.js";
-import { DatabaseCursorStore, GmailSync } from "./intake/adapters/gmail/sync.js";
 import { ValkeyStore } from "./kv/store.js";
 import { mask } from "./logging/mask.js";
+import { TokenSealer } from "./mailbox/crypto.js";
+import { GoogleMailboxOAuth } from "./mailbox/google.js";
+import type { MailboxGoogle } from "./mailbox/service.js";
+import { resolveSecret } from "./secrets.js";
 import { S3ObjectStore } from "./storage/object-store.js";
 import { CaseChangeHub, PostgresCaseListener } from "./stream/notifications.js";
+
+/** Sign-in with Google for Settings → Email (SPEC-28); null when no OAuth client is set. */
+async function mailboxGoogle(config: Config): Promise<MailboxGoogle | null> {
+  const settings = config.mailbox;
+  if (!settings.oauthClientId) return null;
+  const [clientSecret, tokenKey] = await Promise.all([
+    resolveSecret(settings.oauthClientSecretRef, config.secretsDir),
+    resolveSecret(settings.tokenKeyRef, config.secretsDir),
+  ]);
+  // .env.example's key is public: the VM reads that file first, so a production settings file
+  // without its own LANYARD_SECRET_MAILBOX_TOKEN_KEY would otherwise seal tokens with it.
+  if (
+    config.environment === "production" &&
+    Buffer.from(tokenKey.trim(), "base64").toString("latin1").startsWith("local-dummy")
+  ) {
+    throw new ConfigError("MAILBOX_TOKEN_KEY is the dummy key from .env.example");
+  }
+  return {
+    oauth: new GoogleMailboxOAuth({
+      clientId: settings.oauthClientId,
+      clientSecret,
+      redirectUri: settings.oauthRedirectUri,
+    }),
+    sealer: TokenSealer.fromSecret(tokenKey),
+  };
+}
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -29,31 +58,19 @@ async function main(): Promise<void> {
   const quarantine = new S3ObjectStore(config.s3);
   const hub = new CaseChangeHub();
 
-  const deps: AppDependencies = { config, db, kv, quarantine, caseChanges: hub };
-  if (config.email.mode !== "test") {
-    const reader = new GoogleGmailApi(
-      await googleClient({
-        reference: config.email.readCredentials,
-        secretsDir: config.secretsDir,
-        scopes: [GMAIL_READONLY],
-        subject: config.email.mailbox,
-      }),
+  const deps: AppDependencies = {
+    config,
+    db,
+    kv,
+    quarantine,
+    caseChanges: hub,
+    mailbox: { google: await mailboxGoogle(config) },
+  };
+  if (config.email.mode === "push") {
+    deps.pushVerifier = new GooglePushVerifier(
+      config.email.pushAudience,
+      config.email.pushServiceAccount,
     );
-    deps.gmailSync = ({ intake, log }) =>
-      new GmailSync(
-        reader,
-        intake,
-        new DatabaseCursorStore(db, config.tenantId),
-        kv,
-        { mailbox: config.email.mailbox, replayWindowSeconds: config.email.replayWindowSeconds },
-        log,
-      );
-    if (config.email.mode === "push") {
-      deps.pushVerifier = new GooglePushVerifier(
-        config.email.pushAudience,
-        config.email.pushServiceAccount,
-      );
-    }
   }
   const { app, gmailSync } = await buildApp(deps);
   const listener = new PostgresCaseListener(

@@ -93,12 +93,20 @@ const EnvSchema = z.object({
   GMAIL_PUBSUB_SUBSCRIPTION: z.string().default(""),
   GMAIL_PUSH_AUDIENCE: z.string().default(""),
   GMAIL_PUSH_SERVICE_ACCOUNT: z.string().default(""),
-  GMAIL_READ_CREDENTIALS: z.string().default("secret://gmail-read"),
   GMAIL_PUBSUB_CREDENTIALS: z.string().default("secret://gmail-pubsub"),
   GMAIL_PULL_INTERVAL_SECONDS: int(1, 3600).default(10),
   GMAIL_WATCH_RENEW_HOURS: int(1, 24 * 6).default(24),
   GMAIL_REPLAY_WINDOW_SECONDS: int(60, 7 * 86_400).default(86_400),
   SECRETS_DIR: z.string().default("/run/secrets"),
+
+  // Connecting the mailbox from Settings → Email (SPEC-28, ADR-0045): Lanyard's own OAuth client
+  // (a "Web application" client in the operator's Google Cloud project). Empty client ID: the
+  // page says sign-in with Google is not set up. The secret and the token key are references.
+  GOOGLE_OAUTH_CLIENT_ID: z.string().default(""),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().default("secret://google-oauth-client"),
+  GOOGLE_OAUTH_REDIRECT_URI: z.union([z.url(), z.literal("")]).default(""),
+  MAILBOX_TOKEN_KEY: z.string().default("secret://mailbox-token-key"),
+  MAILBOX_OAUTH_STATE_TTL_SECONDS: int(60, 3600).default(600),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -170,11 +178,17 @@ export interface Config {
     pubsubSubscription: string;
     pushAudience: string;
     pushServiceAccount: string;
-    readCredentials: string;
     pubsubCredentials: string;
     pullIntervalSeconds: number;
     watchRenewHours: number;
     replayWindowSeconds: number;
+  };
+  mailbox: {
+    oauthClientId: string;
+    oauthClientSecretRef: string;
+    oauthRedirectUri: string;
+    tokenKeyRef: string;
+    stateTtlSeconds: number;
   };
   secretsDir: string;
 }
@@ -207,6 +221,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
   if (env.EMAIL_MODE === "pull" && !env.GMAIL_PUBSUB_SUBSCRIPTION) {
     throw new ConfigError("EMAIL_MODE=pull needs GMAIL_PUBSUB_SUBSCRIPTION");
+  }
+  if (env.GOOGLE_OAUTH_CLIENT_ID && !env.GOOGLE_OAUTH_REDIRECT_URI) {
+    throw new ConfigError("GOOGLE_OAUTH_CLIENT_ID needs GOOGLE_OAUTH_REDIRECT_URI");
+  }
+  if (env.EMAIL_MODE !== "test" && !env.GOOGLE_OAUTH_CLIENT_ID) {
+    throw new ConfigError(
+      `EMAIL_MODE=${env.EMAIL_MODE} reads the mailbox an admin connects, so it needs ` +
+        "GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_REDIRECT_URI",
+    );
   }
   return {
     environment: env.LANYARD_ENVIRONMENT,
@@ -281,11 +304,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       pubsubSubscription: env.GMAIL_PUBSUB_SUBSCRIPTION,
       pushAudience: env.GMAIL_PUSH_AUDIENCE,
       pushServiceAccount: env.GMAIL_PUSH_SERVICE_ACCOUNT.toLowerCase(),
-      readCredentials: env.GMAIL_READ_CREDENTIALS,
       pubsubCredentials: env.GMAIL_PUBSUB_CREDENTIALS,
       pullIntervalSeconds: env.GMAIL_PULL_INTERVAL_SECONDS,
       watchRenewHours: env.GMAIL_WATCH_RENEW_HOURS,
       replayWindowSeconds: env.GMAIL_REPLAY_WINDOW_SECONDS,
+    },
+    mailbox: {
+      oauthClientId: env.GOOGLE_OAUTH_CLIENT_ID,
+      oauthClientSecretRef: env.GOOGLE_OAUTH_CLIENT_SECRET,
+      oauthRedirectUri: env.GOOGLE_OAUTH_REDIRECT_URI,
+      tokenKeyRef: env.MAILBOX_TOKEN_KEY,
+      stateTtlSeconds: env.MAILBOX_OAUTH_STATE_TTL_SECONDS,
     },
     secretsDir: env.SECRETS_DIR,
   };

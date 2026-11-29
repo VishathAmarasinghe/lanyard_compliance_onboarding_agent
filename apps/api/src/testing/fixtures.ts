@@ -71,6 +71,7 @@ const TENANT_TABLES = [
   "sessions",
   "user_client_assignments",
   "audit_log",
+  "mailbox_connections",
   "users",
   "mailbox_cursors",
   "client_settings_versions",
@@ -239,7 +240,7 @@ export interface TestApp extends App {
 export async function startApp(
   tenant: TestTenant,
   env: Record<string, string> = {},
-  extra: Pick<AppDependencies, "rpc" | "signer" | "signoffSecret"> = {},
+  extra: Pick<AppDependencies, "rpc" | "signer" | "signoffSecret" | "mailbox"> = {},
 ): Promise<TestApp> {
   const config = loadConfig({
     ...process.env,

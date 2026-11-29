@@ -7,6 +7,7 @@ import cookie from "@fastify/cookie";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import type { AuthClient } from "google-auth-library";
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -28,12 +29,15 @@ import { registerProblemHandlers } from "./http/problem.js";
 import { tracingPlugin } from "./http/tracing.js";
 import { reviewRoutes } from "./review/routes.js";
 import { uuidv7 } from "./ids.js";
+import { GoogleGmailApi, type GmailApi } from "./intake/adapters/gmail/client.js";
 import type { PushVerifier } from "./intake/adapters/gmail/push.js";
-import type { GmailSync } from "./intake/adapters/gmail/sync.js";
+import { DatabaseCursorStore, GmailSync } from "./intake/adapters/gmail/sync.js";
 import { intakeRoutes } from "./intake/routes.js";
 import { IntakeService } from "./intake/service.js";
 import type { KeyValueStore } from "./kv/store.js";
 import { loggerOptions } from "./logging/logger.js";
+import { mailboxRoutes } from "./mailbox/routes.js";
+import { MailboxService, type MailboxGoogle } from "./mailbox/service.js";
 import { AmqpRpcClient, type RpcClient } from "./rpc/client.js";
 import { resolveSecret } from "./secrets.js";
 import { signoffRoutes } from "./signoff/routes.js";
@@ -48,8 +52,20 @@ export interface AppDependencies {
   kv: KeyValueStore;
   quarantine: QuarantineWriter;
   caseChanges: CaseChangeSource;
-  /** Pull and push modes: builds the Gmail sync, which needs the app's intake and logger. */
-  gmailSync?: (context: { intake: IntakeService; log: FastifyBaseLogger }) => GmailSync;
+  /**
+   * Pull and push modes: replaces the Gmail sync built from the connected mailbox (tests pass a
+   * fake). Without it, one is built whenever EMAIL_MODE is not `test`.
+   */
+  gmailSync?: (context: {
+    intake: IntakeService;
+    log: FastifyBaseLogger;
+    mailboxes: MailboxService;
+  }) => GmailSync;
+  /**
+   * Google's OAuth client and the token key for Settings → Email (SPEC-28); null or absent when
+   * sign-in with Google is not set up. `gmailFor` builds the Gmail client (tests pass a fake).
+   */
+  mailbox?: { google: MailboxGoogle | null; gmailFor?: (auth: AuthClient) => GmailApi };
   /** Push mode: verifies Pub/Sub's OIDC token on the webhook. */
   pushVerifier?: PushVerifier;
   readiness?: Record<string, ReadinessCheck>;
@@ -67,6 +83,7 @@ export interface App {
   auth: AuthService;
   intake: IntakeService;
   gmailSync: GmailSync | null;
+  mailbox: MailboxService;
   rpc: RpcClient;
 }
 
@@ -139,7 +156,33 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     senderRateWindowSeconds: config.intake.senderRateWindowSeconds,
   });
 
-  const gmailSync = deps.gmailSync?.({ intake, log: app.log }) ?? null;
+  const cursors = new DatabaseCursorStore(deps.db, config.tenantId);
+  const mailbox = new MailboxService(
+    deps.db,
+    deps.kv,
+    cursors,
+    deps.mailbox?.google ?? null,
+    deps.mailbox?.gmailFor ?? ((auth) => new GoogleGmailApi(auth)),
+    {
+      tenantId: config.tenantId,
+      intakeMode: config.email.mode,
+      topic: config.email.mode === "test" ? "" : config.email.pubsubTopic,
+      stateTtlSeconds: config.mailbox.stateTtlSeconds,
+    },
+    app.log,
+  );
+  const gmailSync =
+    deps.gmailSync?.({ intake, log: app.log, mailboxes: mailbox }) ??
+    (config.email.mode === "test"
+      ? null
+      : new GmailSync(
+          mailbox,
+          intake,
+          cursors,
+          deps.kv,
+          { replayWindowSeconds: config.email.replayWindowSeconds },
+          app.log,
+        ));
   const push =
     config.email.mode === "push" && deps.pushVerifier && gmailSync
       ? { verifier: deps.pushVerifier, sync: gmailSync }
@@ -180,6 +223,7 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
       await v1.register(reviewRoutes, { db: deps.db });
       await v1.register(batchRoutes, { db: deps.db });
       await v1.register(adminRoutes, { db: deps.db, rpc, signer });
+      await v1.register(mailboxRoutes, { mailbox });
       await v1.register(signoffRoutes, {
         db: deps.db,
         tenantId: config.tenantId,
@@ -202,5 +246,5 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
     { prefix: "/v1" },
   );
 
-  return { app, auth, intake, gmailSync, rpc };
+  return { app, auth, intake, gmailSync, mailbox, rpc };
 }

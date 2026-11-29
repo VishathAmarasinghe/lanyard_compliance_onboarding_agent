@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { describe, expect, it } from "vitest";
 
 import { MemoryStore } from "../../../kv/store.js";
+import type { ConnectedMailbox, MailboxSource } from "../../../mailbox/service.js";
 import { buildEmail } from "../../../testing/mime.js";
 import type { EmailOrigin, ParsedEmail } from "../../types.js";
 import { HistoryGoneError, type GmailApi, type HistoryPage, type RawMessage } from "./client.js";
@@ -16,6 +17,7 @@ class FakeGmail implements GmailApi {
   readonly messages = new Map<string, { historyId: number; raw: Buffer }>();
   current = 100;
   gone = false;
+  refused = false;
 
   deliver(id: string): void {
     this.current += 1;
@@ -25,11 +27,19 @@ class FakeGmail implements GmailApi {
     });
   }
 
+  async stop() {}
+
+  async profile() {
+    return { emailAddress: MAILBOX, historyId: String(this.current) };
+  }
+
   async watch() {
+    if (this.refused) throw new Error("invalid_grant: Token has been expired or revoked.");
     return { historyId: String(this.current), expiration: new Date(Date.now() + 7 * 86_400_000) };
   }
 
   async listHistory(start: string): Promise<HistoryPage> {
+    if (this.refused) throw new Error("invalid_grant: Token has been expired or revoked.");
     if (this.gone) throw new HistoryGoneError("gone");
     const added = [...this.messages.entries()]
       .filter(([, message]) => message.historyId > Number(start))
@@ -72,8 +82,29 @@ class FakeSink implements EmailSink {
   }
 }
 
+/** The connected mailbox, as the mailbox service hands it out; `connected = false` for none. */
+class FakeSource implements MailboxSource {
+  connected = true;
+  readonly needsReconnect: string[] = [];
+
+  constructor(private readonly gmail: FakeGmail) {}
+
+  async current(): Promise<ConnectedMailbox | null> {
+    if (!this.connected) return null;
+    return { id: "mb-1", address: MAILBOX, canSend: true, gmail: this.gmail };
+  }
+
+  async failed(mailbox: ConnectedMailbox, error: unknown) {
+    if (!(error instanceof Error) || !error.message.includes("invalid_grant")) return false;
+    this.needsReconnect.push(mailbox.id);
+    this.connected = false;
+    return true;
+  }
+}
+
 function setup(cursor: string | null = "100") {
   const gmail = new FakeGmail();
+  const source = new FakeSource(gmail);
   const sink = new FakeSink();
   sink.cursor = cursor;
   const cursors: CursorStore = {
@@ -83,15 +114,8 @@ function setup(cursor: string | null = "100") {
     },
   };
   const kv = new MemoryStore();
-  const sync = new GmailSync(
-    gmail,
-    sink,
-    cursors,
-    kv,
-    { mailbox: MAILBOX, replayWindowSeconds: 3600 },
-    log,
-  );
-  return { gmail, sink, sync, kv };
+  const sync = new GmailSync(source, sink, cursors, kv, { replayWindowSeconds: 3600 }, log);
+  return { gmail, sink, sync, kv, source };
 }
 
 const note = (id: string, historyId: number): Notification => ({
@@ -160,5 +184,38 @@ describe("GmailSync", () => {
     gmail.current = 500;
     await sync.renewWatch("projects/p/topics/t");
     expect(sink.cursor).toBe("100");
+  });
+
+  it("waits quietly while no mailbox is connected", async () => {
+    const { gmail, sync, source } = setup();
+    source.connected = false;
+    gmail.deliver("a");
+    expect(await sync.process(note("n8", gmail.current))).toBe("not_connected");
+    expect(await sync.renewWatch("projects/p/topics/t")).toBeNull();
+    expect(gmail.fetched).toEqual([]);
+  });
+
+  it("flags the mailbox for reconnecting when Google refuses the token, and loses nothing", async () => {
+    const { gmail, sink, sync, source } = setup();
+    gmail.deliver("a");
+    gmail.refused = true;
+    expect(await sync.process(note("n9", gmail.current))).toBe("needs_reconnect");
+    expect(source.needsReconnect).toEqual(["mb-1"]);
+    expect(sink.cursor).toBe("100");
+
+    // Reconnected: the same notification is not marked processed, and the cursor catches up.
+    gmail.refused = false;
+    source.connected = true;
+    expect(await sync.process(note("n9", gmail.current))).toBe("processed");
+    expect(sink.stored.size).toBe(1);
+  });
+
+  it("passes other Gmail failures up, so the notification is retried", async () => {
+    const { sync, gmail } = setup();
+    gmail.deliver("a");
+    gmail.listHistory = async () => {
+      throw new Error("socket hang up");
+    };
+    await expect(sync.process(note("n10", gmail.current))).rejects.toThrow("socket hang up");
   });
 });

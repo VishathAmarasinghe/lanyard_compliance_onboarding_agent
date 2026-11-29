@@ -1,5 +1,6 @@
 // The Gmail and Pub/Sub REST calls the API makes, behind small interfaces so tests use fakes.
-// Gmail API v1: users.watch, users.history.list, users.messages.get(format=raw), users.messages.list.
+// Gmail API v1: users.watch, users.stop, users.getProfile, users.history.list,
+// users.messages.get(format=raw), users.messages.list.
 // Pub/Sub v1: projects.subscriptions.pull and acknowledge (pull mode only).
 import type { AuthClient } from "google-auth-library";
 
@@ -23,6 +24,10 @@ export interface RawMessage {
 
 export interface GmailApi {
   watch(topicName: string): Promise<{ historyId: string; expiration: Date }>;
+  /** users.stop: no more notifications for this mailbox. */
+  stop(): Promise<void>;
+  /** users.getProfile: the mailbox's own address and current history ID. */
+  profile(): Promise<{ emailAddress: string; historyId: string }>;
   /** Throws `HistoryGoneError` when the start ID is too old (Gmail keeps about a week). */
   listHistory(startHistoryId: string, pageToken?: string): Promise<HistoryPage>;
   getRawMessage(id: string): Promise<RawMessage>;
@@ -82,6 +87,21 @@ export class GoogleGmailApi implements GmailApi {
     return {
       historyId: String(response.data.historyId),
       expiration: new Date(Number(response.data.expiration)),
+    };
+  }
+
+  async stop(): Promise<void> {
+    await this.auth.request({ url: this.#url("stop"), method: "POST" });
+  }
+
+  async profile(): Promise<{ emailAddress: string; historyId: string }> {
+    const response = await this.auth.request<{ emailAddress: string; historyId: string }>({
+      url: this.#url("profile"),
+      method: "GET",
+    });
+    return {
+      emailAddress: String(response.data.emailAddress).toLowerCase(),
+      historyId: String(response.data.historyId),
     };
   }
 

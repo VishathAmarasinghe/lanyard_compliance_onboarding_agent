@@ -1,5 +1,6 @@
 // Background loops for Gmail: the daily watch renewal (push and pull modes) and, in pull mode,
-// the Pub/Sub pull loop used on a laptop with no public URL (SPEC-06 R06-9 steps 1 and 2).
+// the Pub/Sub pull loop used on a laptop with no public URL (SPEC-06 R06-9 steps 1 and 2). Both
+// act on whichever mailbox is connected at the time (SPEC-28), and idle while none is.
 import type { FastifyBaseLogger } from "fastify";
 
 import type { PubSubApi } from "./client.js";
@@ -39,7 +40,8 @@ export class GmailRuntime {
     if (!this.options.topic) return;
     try {
       const expires = await this.options.sync.renewWatch(this.options.topic);
-      this.options.log.info({ expires: expires.toISOString() }, "gmail watch renewed");
+      if (expires) this.options.log.info({ expires: expires.toISOString() }, "gmail watch renewed");
+      else this.options.log.info("no mailbox connected; gmail watch not renewed");
     } catch (error) {
       this.options.log.error({ err: error }, "gmail watch renewal failed; will retry");
     }
