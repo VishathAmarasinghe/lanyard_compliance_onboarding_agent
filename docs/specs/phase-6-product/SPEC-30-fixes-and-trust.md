@@ -1,8 +1,8 @@
 # SPEC-30 · Fixes and sender trust
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Built (uncommitted) | Full · Must | `spec/30-fixes-and-trust` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Built | Full · Must |
 
 ## Goal
 
@@ -122,17 +122,6 @@ Sender authentication in matching, and moving a person's documents to their own 
 - [ ] `curl https://api.<domain>/mcp/healthz` → 200. (Smoke test.)
 - [ ] `make check` passes and `make gen-check` shows no drift.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add SPEC-30 fixes and sender trust, and ADR-0047` | This spec, ADR-0047, `docs/adr/README.md`, `docs/specs/README.md` |
-| 2 | `feat(approvals): supersede older requests and drop decided cards at once` | Contracts, migration 0017, `writer.py`, API decide routes, approvals view, tests |
-| 3 | `fix(admin): show inherited rule layers and the effective tool state` | `clients.ts` `ruleSets()`, tools route and view, the shared enablement rule, tests |
-| 4 | `feat(intake): match by sender only when the sender is authenticated` | Intake aligned domain, `matching.py`, roster sender, forward rule, case and Live labels, setting, tests |
-| 5 | `feat(workflow): move each person's documents to their own case` | Grouping, placement match, move, events, tests |
-| 6 | `fix(deploy): open the outward MCP health path` | Caddyfile or the server's open path, smoke test |
-
 ## Agent notes
 
 - **Supersede only `pending` rows.** An approved but not yet sent approval belongs to the action runner; never touch it.
@@ -144,10 +133,10 @@ Sender authentication in matching, and moving a person's documents to their own 
 
 ## Review additions
 
-| ID | Requirement | Source | Acceptance | Commit |
-| --- | --- | --- | --- | --- |
-| R30-1 | Several people in one email become one case per person | PRD A3 "Several people's documents in one email"; owner, 2026-11-29 | The split test above | 5 |
-| R30-2 | Unknown senders go through matching and review; authentication results are used | Build scope P7 "Sender authentication results … recorded, and unknown senders go through case matching and review" | The SPF/DKIM tests above | 4 |
+| ID | Requirement | Source | Acceptance |
+| --- | --- | --- | --- |
+| R30-1 | Several people in one email become one case per person | PRD A3 "Several people's documents in one email"; owner, 2026-11-29 | The split test above |
+| R30-2 | Unknown senders go through matching and review; authentication results are used | Build scope P7 "Sender authentication results … recorded, and unknown senders go through case matching and review" | The SPF/DKIM tests above |
 
 ## Decisions log
 

@@ -1,8 +1,8 @@
 # SPEC-01 · Contracts
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 0 · Foundation | Done | Full · Must | `spec/01-contracts` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 0 · Foundation | Done | Full · Must |
 
 ## Goal
 
@@ -42,23 +42,13 @@ SPEC-00.
 - [x] Generated TypeScript compiles under strict settings.
 - [x] Changing a model without running `make gen` fails `make gen-check`.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(contracts): add message envelope and event models` | `envelope.py`, `events.py` |
-| 2 | `feat(contracts): add case, document and extraction models` | `case.py`, `documents.py` |
-| 3 | `feat(contracts): add proposal, settings and API models` | `proposal.py`, `settings.py`, `api.py` |
-| 4 | `build(contracts): generate JSON Schema, TypeScript and Zod` | Generator scripts, `schema/`, generated TS |
-| 5 | `test(contracts): add fixtures and a drift check` | Fixtures, tests, `make gen-check` |
-
 ## Agent notes
 
 Generic `Field[T]` produces messy JSON Schema; define concrete aliases (`StrField`, `DateField`) so generated TypeScript stays readable.
 
 ## Review additions
 
-**R01-1 · Inbound email and upload models** (REVIEW G01, G07, C12). Lands in commit 1.
+**R01-1 · Inbound email and upload models** (REVIEW G01, G07, C12).
 
 - `InboundEmail`: `message_id`, `in_reply_to`, `references`, `from`, `to`, `cc`, `subject`, `body_text` (untrusted), `received_at`, `spf`, `dkim`, `links_found` (URL host and kind only), `forwarded_from` (original sender when the email is a forward), `is_forward`.
 - `UploadFile`: `upload_id`, `file_id`, `sha256`, `filename`, `declared_type`, `size`, `source` (`attachment`, `inline_image`, `archive_member`, `forwarded_attachment`, `manual_upload`), `parent_file_id` (for archive members), `purpose` (`case` or `policy`).
@@ -69,7 +59,7 @@ Generic `Field[T]` produces messy JSON Schema; define concrete aliases (`StrFiel
 
 - [x] A fixture with zero files and one with every failure reason validate.
 
-**R01-2 · Missing document types and output shapes** (REVIEW G04, C02, C07, C14). Lands in commit 2.
+**R01-2 · Missing document types and output shapes** (REVIEW G04, C02, C07, C14).
 
 - `DocumentType` adds `offer_contract`, `emergency_contact`, `joiner_roster`, `right_to_work_evidence` and `unknown`. `bank_details` covers bank letters and bank details forms.
 - `OfferContract` schema: candidate name, client, role, contract type, start date, end date, location, `signed` (bool), signed date, pay (marked sensitive, never sent to Slack).
@@ -82,7 +72,7 @@ Generic `Field[T]` produces messy JSON Schema; define concrete aliases (`StrFiel
 
 - [x] The PRD's example case record (Priya, TB-2026-0142) validates as a `CaseRecord` fixture.
 
-**R01-3 · Settings, review and approval models** (REVIEW G16, G17, G19, G20, G21, G22, G23). Lands in commit 3.
+**R01-3 · Settings, review and approval models** (REVIEW G16, G17, G19, G20, G21, G22, G23).
 
 - `ClientSettings` (validated, scope A4): country, auto-approval allowed, automation switch, per-field confidence thresholds, sign-off required and the HR contact, urgent window in working days, reminder interval, chase limit, review time limit, escalation days before start, retention rule (`days_after_close` or `days_after_start`), tone, template set, hand-off destinations (`sheet`, `mcp_ticket`, `email`, `slack`), approval rules per action, enabled tools, allowed MCP tools, Slack channel.
 - `Requirement.conditions` supports `max_age_days` (police clearance within 6 months), `accepted_types`, and `pending_allowed_until_day` (Orbit: day 14 after start).
@@ -96,10 +86,10 @@ Generic `Field[T]` produces messy JSON Schema; define concrete aliases (`StrFiel
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
-| 2026-11-27 | `case.review_decided` and `case.signoff_decided` (commit 1) carry the review, approval and sign-off decisions that R01-3 places in commit 3. Where do those shapes go? | In `review.py`, landing in commit 1 with the events; `api.py` (commit 3) reuses them as request bodies. Inbound email and upload models (R01-1) are in `intake.py`, also commit 1. | Agent |
+| 2026-11-27 | `case.review_decided` and `case.signoff_decided` carry the review, approval and sign-off decisions that R01-3 describes. Where do those shapes go? | In `review.py`, next to the events; `api.py` reuses them as request bodies. Inbound email and upload models (R01-1) are in `intake.py`. | Agent |
 | 2026-11-27 | How does an action approval reach the workflow, with no `approval.decided` event in the list of nine? | As `case.review_decided` with decision kind `decide_approval` (approval ID, optional batch ID, the decision). A batch approval sends one event per approval. | Agent |
-| 2026-11-27 | Events need `DocumentType` and `ActionType` before `documents.py` exists. | The shared vocabulary (`DocumentType`, `ActionType`, `EmailPurpose`, `Country`, `ContractType`) is in `common.py` (commit 1); `documents.py` re-exports `DocumentType`. | Agent |
-| 2026-11-27 | The case detail and the case record show reasons and item statuses, which are proposal models (commit 3). | `Reason`, `ItemStatus` and `ItemState` are defined in `case.py` (commit 2), and `proposal.py` reuses them. | Agent |
+| 2026-11-27 | Events need `DocumentType` and `ActionType` before `documents.py` exists. | The shared vocabulary (`DocumentType`, `ActionType`, `EmailPurpose`, `Country`, `ContractType`) is in `common.py`; `documents.py` re-exports `DocumentType`. | Agent |
+| 2026-11-27 | The case detail and the case record show reasons and item statuses, which are proposal models. | `Reason`, `ItemStatus` and `ItemState` are defined in `case.py`, and `proposal.py` reuses them. | Agent |
 | 2026-11-27 | Architecture §11 names the generic `Field[T]`, which clashes with `pydantic.Field`. | Named `ExtractedField[T]` and used only through concrete aliases: `StrField`, `DateField`, `BoolField`, `SexField`, `ContractTypeField`, `RtwEvidenceKindField`, `ClearanceResultField`, `PayField` (agent notes). | Agent |
 | 2026-11-27 | Which tool generates TypeScript and Zod? | Our own generator in `lanyard_contracts.codegen`, reading the exported JSON Schema: deterministic, no extra Node dependencies, and every Zod schema `satisfies z.ZodType<T>`, so types and schemas cannot drift. It fails on any JSON Schema keyword it does not translate rather than emitting a looser type. | Agent |
 | 2026-11-27 | Pydantic marks union discriminators (`kind`, `type`, `status`, `document_type`) optional because the classes give them defaults. | The export marks every field a union discriminates on as required. Inside a union a message without it cannot be parsed, and TypeScript needs it to narrow the union. Other defaulted fields, such as `schema_version`, stay optional with the same default in Zod. | Agent |

@@ -69,3 +69,15 @@ eval/reports/*
 eval/redteam/redteam*.yaml
 .deepeval/
 .deepeval
+
+# Working documents stay on the laptop: decision records, product documents, the build guide
+# (README, RULES, GATES, REVIEW), handoffs, plans and session notes. Only docs/architecture.md and
+# the phase specs (docs/specs/phase-*/SPEC-NN-*.md) are published.
+docs/adr/
+docs/product/
+docs/recording-checklist.md
+docs/specs/*.md
+docs/specs/phase-*/HANDOFF-*.md
+docs/specs/phase-*/NOTE-*.md
+docs/specs/phase-*/SPEC-23-root-causes.md
+docs/specs/phase-*/SPEC-23-session-decisions.md

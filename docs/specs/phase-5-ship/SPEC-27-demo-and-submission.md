@@ -1,8 +1,8 @@
 # SPEC-27 · Demo and submission
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 5 · Ship | Not started | Simple · Must (scope P6) | `spec/27-demo-and-submission` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 5 · Ship | Not started | Simple · Must (scope P6) |
 
 ## Goal
 
@@ -40,19 +40,9 @@ Added in review: `Makefile` (demo targets, R27-1), `docs/recording-checklist.md`
 - [ ] The README answers each judging criterion from the brief.
 - [ ] The video walks through three different attachments end to end.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `chore(demo): add demo seed and act scripts` | `scripts/demo/` |
-| 2 | `chore(demo): add bad-day inputs` | `data/bad-day/` |
-| 3 | `docs: write README with architecture, setup and evaluation` | `README.md` |
-| 4 | `docs(adr): complete decision records` | `docs/adr/` |
-| 5 | `chore(release): refresh exports for v1.0.0` | `exports/` |
-
 ## Agent notes
 
-The `v1.0.0` tag is made by you after the last commit, not by the agent.
+The `v1.0.0` tag is made by you, not by the agent.
 
 ## Review additions
 
@@ -68,21 +58,19 @@ The `v1.0.0` tag is made by you after the last commit, not by the agent.
 | `make demo-bad-day` | One email each: no attachment, corrupt PDF, password-protected PDF, unsupported format, ZIP, hidden instructions, EICAR (generated at run time) |
 | `make demo-poya` | Moves Kasun's start date to the next Poya day and re-runs his case (SPEC-26) |
 
-Lands in commits 1 and 2.
-
 - [ ] Each command above runs on a fresh `make up && make seed` and ends in the route the PRD describes.
 
-**R27-5 · Real emails for the recording** (PRD demo cut "Real inbox, real emails"; Gmail decided 2026-11-27). Every act command takes `DEMO_MODE=test` (the default: posts through the test adapter, no accounts needed) or `DEMO_MODE=real`. In `real` mode the act email is sent from the matching test Gmail account to the compliance mailbox, and the stack runs with `EMAIL_MODE=pull`, so the video shows a real email arriving. The test accounts are the addresses in `.env` (SPEC-03 R03-5). The twist and `demo-poya` stay manual uploads in both modes, because they name a placement. Lands in commit 1.
+**R27-5 · Real emails for the recording** (PRD demo cut "Real inbox, real emails"; Gmail decided 2026-11-27). Every act command takes `DEMO_MODE=test` (the default: posts through the test adapter, no accounts needed) or `DEMO_MODE=real`. In `real` mode the act email is sent from the matching test Gmail account to the compliance mailbox, and the stack runs with `EMAIL_MODE=pull`, so the video shows a real email arriving. The test accounts are the addresses in `.env` (SPEC-03 R03-5). The twist and `demo-poya` stay manual uploads in both modes, because they name a placement.
 
 - [ ] `DEMO_MODE=real make demo-act1` delivers through Gmail and reaches the same route as test mode.
 
-**R27-2 · README results and an honest scope split** (PRD "Demo cut", scope DoD). The README includes the SPEC-23 report's numbers (wrong-Ready, field accuracy clean vs messy, with vs. without knowledge, cross-client leakage, every security case blocked or flagged, cost per placement, straight-through rate per client), and states openly what is built in full, built simply, stubbed or out, with reasons. It also covers the scenario, key decisions (linking the ADRs), how to run, how to evaluate, how to extend (a client, a rule, a tool, an MCP connection), and known limits. Lands in commit 3.
+**R27-2 · README results and an honest scope split** (PRD "Demo cut", scope DoD). The README includes the SPEC-23 report's numbers (wrong-Ready, field accuracy clean vs messy, with vs. without knowledge, cross-client leakage, every security case blocked or flagged, cost per placement, straight-through rate per client), and states openly what is built in full, built simply, stubbed or out, with reasons. It also covers the scenario, key decisions (linking the ADRs), how to run, how to evaluate, how to extend (a client, a rule, a tool, an MCP connection), and known limits.
 
 - [ ] Every row of the brief's "What we're looking at" list has a README section that answers it.
 
 **R27-3 · Fourth client live** (REVIEW G42, scope A1, Could; cut line 2). `config/clients/<new>/` plus `data/policies/<new>/`, then `make seed && make ingest-demo`; its evaluation cases pass before its automation switch is turned on. No code change. Rehearse it; record it only if time allows.
 
-**R27-4 · Recording checklist** (PRD video running order, scope DoD). A `docs/recording-checklist.md` with the 8-step running order (problem and pitch; Act 1 and the twist; Act 2 with review and approval; Act 3; the bad-day clip; adding the public-holiday tool live; results; how it scales and what is next), the commands for each step, what must be on screen (the case record JSON with source, confidence and status; the cited rule; the trace), and the submission checks: public repository, clean history, video linked in the README, submitted at least 2 hours before the deadline. Lands in commit 3.
+**R27-4 · Recording checklist** (PRD video running order, scope DoD). A `docs/recording-checklist.md` with the 8-step running order (problem and pitch; Act 1 and the twist; Act 2 with review and approval; Act 3; the bad-day clip; adding the public-holiday tool live; results; how it scales and what is next), the commands for each step, what must be on screen (the case record JSON with source, confidence and status; the cited rule; the trace), and the submission checks: public repository, clean history, video linked in the README, submitted at least 2 hours before the deadline.
 
 ## Decisions log
 

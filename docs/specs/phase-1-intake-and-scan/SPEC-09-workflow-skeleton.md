@@ -1,8 +1,8 @@
 # SPEC-09 · Case workflow skeleton
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 1 · Intake and scan | Done | Full · Must (scope R3) | `spec/09-workflow-skeleton` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 1 · Intake and scan | Done | Full · Must (scope R3) |
 
 ## Goal
 
@@ -40,16 +40,6 @@ SPEC-04, SPEC-07.
 - [x] Two uploads for one case never run in parallel.
 - [x] The graph export exists and matches the code.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(workflow): add files-ready consumer and case matching` | Consumer, matcher |
-| 2 | `feat(workflow): add case graph with Postgres checkpointer` | Graph, nodes, stub agent and gate |
-| 3 | `feat(workflow): record case events and lock each case` | Events, lock |
-| 4 | `feat(workflow): route cases to urgent, normal and bulk lanes` | Lane routing |
-| 5 | `build(workflow): export the case graph as Mermaid and JSON` | Export script, `exports/` |
-
 ## Agent notes
 
 Follow the interrupt rules in architecture section 15 from the start: side effects only after an interrupt or through the outbox.
@@ -62,21 +52,21 @@ Follow the interrupt rules in architecture section 15 from the start: side effec
 - two or more active placements (for example Kasun after `SCENARIO=twist` adds his Northbank placement): a case flagged for triage in Needs review, listing every placement that fits, never a guess;
 - none: a triage case with no placement.
 
-Case IDs are generated as `TB-<year>-<4-digit sequence>`. Lands in commit 1.
+Case IDs are generated as `TB-<year>-<4-digit sequence>`.
 
 - [x] A test candidate with two active placements emails with no reference: a triage case lists both placements.
 - [x] With the base seed, an email from Kasun's address joins his Lumio case.
 - [x] A reply whose `In-Reply-To` matches a drafted request joins that case.
 
-**R09-2 · Record every file, including failures** (REVIEW G05, G06). On `case.files_ready`, write a `documents` row for every file in the upload, passed or failed, with `scan_status` and the failure reason, and read intake-rejected files from `upload_files`. The stub proposal (until SPEC-14) routes a case with any failed file, link found or zero files to Waiting on candidate with a placeholder draft, and everything else to Needs review. Lands in commit 2.
+**R09-2 · Record every file, including failures** (REVIEW G05, G06). On `case.files_ready`, write a `documents` row for every file in the upload, passed or failed, with `scan_status` and the failure reason, and read intake-rejected files from `upload_files`. The stub proposal (until SPEC-14) routes a case with any failed file, link found or zero files to Waiting on candidate with a placeholder draft, and everything else to Needs review.
 
 - [x] An upload with one clean PDF and one encrypted PDF shows both documents on the case, the second with reason `encrypted`.
 
-**R09-3 · One more pass and stale events** (REVIEW G30, Arch §8, §17). Files that arrive while a run holds the case lock are recorded and trigger exactly one more Checking pass when the run ends. Every event that carries `expected_case_version` older than the case's version is dropped and logged as stale. Lands in commit 3.
+**R09-3 · One more pass and stale events** (REVIEW G30, Arch §8, §17). Files that arrive while a run holds the case lock are recorded and trigger exactly one more Checking pass when the run ends. Every event that carries `expected_case_version` older than the case's version is dropped and logged as stale.
 
 - [x] Three uploads arriving during one run lead to one extra pass, not three.
 
-**R09-4 · Lanes, urgency and fairness** (REVIEW G29, G48, PRD NFR fairness). Urgent when the start date is within the client's urgent window; until SPEC-18 lands, count calendar days, then switch to working days. Roster child cases always go to the bulk lane. Within each lane, a per-client concurrency cap in Valkey (setting) keeps one client's surge from using every worker; the urgent lane keeps reserved consumers. Each lane runs as its own worker pool with its own `deploy/compose/app.yml` entry (RULES rule 11). Lands in commit 4.
+**R09-4 · Lanes, urgency and fairness** (REVIEW G29, G48, PRD NFR fairness). Urgent when the start date is within the client's urgent window; until SPEC-18 lands, count calendar days, then switch to working days. Roster child cases always go to the bulk lane. Within each lane, a per-client concurrency cap in Valkey (setting) keeps one client's surge from using every worker; the urgent lane keeps reserved consumers. Each lane runs as its own worker pool with its own `deploy/compose/app.yml` entry (RULES rule 11).
 
 - [x] With the per-client cap at 2 and 10 Orbit cases queued on the normal lane, a Lumio case starts before the Orbit queue drains.
 

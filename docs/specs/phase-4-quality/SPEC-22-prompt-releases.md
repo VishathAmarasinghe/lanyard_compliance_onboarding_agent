@@ -1,8 +1,8 @@
 # SPEC-22 · Prompt releases
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 4 · Quality | Done | Full · Must | `spec/22-prompt-releases` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 4 · Quality | Done | Full · Must |
 
 ## Goal
 
@@ -36,28 +36,19 @@ SPEC-14, SPEC-21.
 - [x] With Langfuse stopped and an empty cache, the bundled prompt is used and the run is marked degraded.
 - [x] Moving `production` by hand is reverted by the watchdog within a minute.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(prompts): move prompts to versioned sources with variants` | `prompts/` |
-| 2 | `feat(prompts): publish prompt versions to Langfuse` | Publish script |
-| 3 | `feat(prompts): load prompts by label with cache and bundled fallback` | Loader, build step |
-| 4 | `feat(prompts): add promotion with release records and a watchdog` | Promote script, watchdog |
-
 ## Agent notes
 
 Protected labels need Langfuse's Enterprise edition when self-hosted; the watchdog is our replacement, so test it properly.
 
 ## Review additions
 
-**R22-1 · Every prompt that exists by now** (REVIEW G04, G17). Move all local prompts: `lanyard/agent/system`, `lanyard/read/classify`, one `lanyard/read/<document-type>` per document type including `offer_contract` and `emergency_contact`, `lanyard/draft/candidate-request`, `lanyard/rag/chunk-context`, `lanyard/judge/reason-clarity`. Client tone and templates stay in client config (data), never in a prompt (RULES rule 8). Lands in commit 1.
+**R22-1 · Every prompt that exists by now** (REVIEW G04, G17). Move all local prompts: `lanyard/agent/system`, `lanyard/read/classify`, one `lanyard/read/<document-type>` per document type including `offer_contract` and `emergency_contact`, `lanyard/draft/candidate-request`, `lanyard/rag/chunk-context`, `lanyard/judge/reason-clarity`. Client tone and templates stay in client config (data), never in a prompt (RULES rule 8).
 
 - [x] A search of `prompts/` finds no client name and no client rule.
 
-**R22-2 · A separate example pool** (Arch §14, SPEC-23 notes). Few-shot examples live in `prompts/examples/` and a test fails if any example's document or case ID appears in `eval/datasets/`. Lands in commit 1.
+**R22-2 · A separate example pool** (Arch §14, SPEC-23 notes). Few-shot examples live in `prompts/examples/` and a test fails if any example's document or case ID appears in `eval/datasets/`.
 
-**R22-3 · Watchdog container** (RULES rule 11). The watchdog runs as its own `deploy/compose/app.yml` service; a mismatch raises the SPEC-21 alert. Lands in commit 4.
+**R22-3 · Watchdog container** (RULES rule 11). The watchdog runs as its own `deploy/compose/app.yml` service; a mismatch raises the SPEC-21 alert.
 
 ## Decisions log
 

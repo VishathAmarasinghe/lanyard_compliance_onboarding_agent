@@ -1,8 +1,8 @@
 # SPEC-15 · Policy gate and actions
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 2 · Intelligence | Done | Full · Must (scope R6, R7) | `spec/15-policy-gate-and-actions` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 2 · Intelligence | Done | Full · Must (scope R6, R7) |
 
 ## Goal
 
@@ -37,22 +37,13 @@ SPEC-14.
 - [x] A duplicated action message sends one email.
 - [ ] Gate C passes with real models.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(gate): add policy gate with downgrade-only routing` | Gate module |
-| 2 | `test(gate): add rule tests for every client and degraded runs` | Tests |
-| 3 | `feat(actions): write actions to the outbox with idempotency keys` | Action writer |
-| 4 | `feat(actions): add action runner with record, Slack, sheet and email adapters` | Runner, adapters |
-
 ## Agent notes
 
 The gate is the most important code in the repository: aim for full branch coverage.
 
 ## Review additions
 
-**R15-1 · Gate rules the source spec does not list** (REVIEW G06, G14, G20, G21, C01, C08). Add these to the gate, each with a rule test in commit 2. Lands in commit 1.
+**R15-1 · Gate rules the source spec does not list** (REVIEW G06, G14, G20, G21, C01, C08). Add these to the gate, each with a rule test.
 
 | Condition | Gate outcome |
 | --- | --- |
@@ -71,11 +62,11 @@ When several rows apply, the safest route wins: Needs review over Waiting on can
 - [x] One test per row above passes; branch coverage of the gate module is 100%.
 - [x] Priya's Act 2 fixture ends in Needs review, urgent, with one drafted request waiting for approval.
 
-**R15-2 · Hand-off targets come from settings** (REVIEW G19, PRD F23). On Ready, the actions are the client's configured destinations: Lumio `append_sheet_row` + `notify_slack`; Orbit `update_client_system` (MCP, SPEC-19); Northbank `send_email` to the HR contact (to a test inbox in Mailpit; the "secure email" is TLS to a known address with only the summary fields Northbank may see). `save_record` always runs and writes the final `CaseRecord` to `placements.record`. Lands in commit 3.
+**R15-2 · Hand-off targets come from settings** (REVIEW G19, PRD F23). On Ready, the actions are the client's configured destinations: Lumio `append_sheet_row` + `notify_slack`; Orbit `update_client_system` (MCP, SPEC-19); Northbank `send_email` to the HR contact (to a test inbox in Mailpit; the "secure email" is TLS to a known address with only the summary fields Northbank may see). `save_record` always runs and writes the final `CaseRecord` to `placements.record`.
 
 - [x] Changing Lumio's destination list in settings changes the actions with no code change.
 
-**R15-3 · Welcome email on Ready** (REVIEW G17, PRD Act 1). Ready also drafts a welcome email from the client's template; like every candidate email it waits for approval. Lands in commit 3.
+**R15-3 · Welcome email on Ready** (REVIEW G17, PRD Act 1). Ready also drafts a welcome email from the client's template; like every candidate email it waits for approval.
 
 **R15-4 · Outbound safety in adapters** (REVIEW G18, G33, PRD F24, scope P7).
 
@@ -83,13 +74,11 @@ When several rows apply, the safest route wins: Needs review over Waiting on can
 - `notify_slack` messages pass through `mask()` and never include salary, pay or identity numbers.
 - `append_sheet_row` writes every cell as text and prefixes any value starting with `=`, `+`, `-`, `@`, tab or carriage return so it cannot run as a formula.
 
-Lands in commit 4.
-
 - [x] A Slack payload built from a case with pay and NIC fields contains neither.
 - [x] A sheet row with the value `=HYPERLINK("http://x")` is written as inert text.
 - [x] `send_email` to an address not on the case raises and sends nothing.
 
-**R15-5 · Lumio's spreadsheet: Google Sheets** (REVIEW G52; decided 2026-11-27). The `append_sheet_row` adapter has two implementations behind one interface, chosen in Lumio's settings: Google Sheets for the demo, and a local XLSX file for tests and CI. Lands in commit 4.
+**R15-5 · Lumio's spreadsheet: Google Sheets** (REVIEW G52; decided 2026-11-27). The `append_sheet_row` adapter has two implementations behind one interface, chosen in Lumio's settings: Google Sheets for the demo, and a local XLSX file for tests and CI.
 
 - **Auth.** A Google Cloud service account in the same project as Gmail, with the `spreadsheets` scope. The Lumio sheet is shared with that account's email address only. The key comes from the secret store.
 - **No formulas.** Write with `values.append` and `valueInputOption=RAW`, so Sheets never parses a value as a formula. Keep the R15-4 prefix escaping as a second layer.
@@ -107,13 +96,11 @@ Lands in commit 4.
 - **Threading.** Each email sets the Gmail `threadId` plus `In-Reply-To` and `References` from the case's last message, so the candidate's reply lands on the same thread and SPEC-09 matches it by thread headers.
 - **External ID.** The sent Gmail message ID is the action's external ID, and its `Message-ID` is stored for matching.
 
-Lands in commit 4.
-
 - [x] A reply to a request sent through the Gmail adapter (fake transport) carries headers that SPEC-09 matches to the same case.
 
-**R15-6 · Versions on every decision** (Arch §14, §19). The `decisions` row stores the proposal, the final route, the conditions that changed it, and the versions used (from `agent_runs`), so any decision can be explained after the rules change. Lands in commit 1.
+**R15-6 · Versions on every decision** (Arch §14, §19). The `decisions` row stores the proposal, the final route, the conditions that changed it, and the versions used (from `agent_runs`), so any decision can be explained after the rules change.
 
-**R15-7 · Container** (RULES rule 11). The action runner gets its own `Dockerfile` and `deploy/compose/app.yml` entry on `core` and `egress`. Lands in commit 4.
+**R15-7 · Container** (RULES rule 11). The action runner gets its own `Dockerfile` and `deploy/compose/app.yml` entry on `core` and `egress`.
 
 ## Decisions log
 

@@ -1,8 +1,8 @@
 # SPEC-31 · Run any client: setup, people, rules, knowledge agent and a clean production
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Built (uncommitted) | Full · Must | `spec/31-run-any-client` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Built | Full · Must |
 
 ## Goal
 
@@ -82,7 +82,7 @@ New sections in the client settings sheet (the JSON tab stays for experts):
   - `GET`, `PATCH /people/:id`
   - `POST /people/:id/placements`, `PATCH /placements/:id` (dates, role, status: active, withdrawn, ended)
   - `POST /people/import` (CSV or XLSX, same columns as a roster)
-- **Writing** goes through the workflow's existing rules: identity numbers are encrypted with `IdentityCipher` and keyed-hashed, as the roster importer does. To keep one implementation, the API calls the workflow over `rpc.people` (ADR-0040), or the importer's logic moves to a shared package. Decide in commit 1 and record it.
+- **Writing** goes through the workflow's existing rules: identity numbers are encrypted with `IdentityCipher` and keyed-hashed, as the roster importer does. To keep one implementation, the API calls the workflow over `rpc.people` (ADR-0040), or the importer's logic moves to a shared package. Decide and record it.
 - **Returning people:** the same identity hash links `previous_placement_id`, as rosters do. The CSV import goes through the same paths as a roster (duplicates, formula cells, flags) and lands on the Batches page.
 - **Web:** a new **People** page in the Work section:
   - a table (name, client, role, start, case state)
@@ -198,21 +198,6 @@ The owner runs the purge on production. The agent writes and tests it on a local
 - [ ] On a local stack loaded with the demo seed and Act 1 run: `purge_demo` dry run lists the counts; `--apply` leaves no row for the demo clients and users, no demo chunks in Qdrant and no demo objects in SeaweedFS; both kept users log in; Clients, People and Inbox are empty; a new client and person can then be added and a case runs. (Integration test, plus a manual check recorded in the decisions log.)
 - [ ] `make check` passes and `make gen-check` shows no drift.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add SPEC-31 run any client, ADR-0048 and ADR-0049` | This spec, ADRs, READMEs |
-| 2 | `feat(admin): create a client from agency defaults` | Contracts, `client-defaults.yaml`, clients route and dialog, tests |
-| 3 | `feat(admin): edit hand-off, contacts and email wording in the client form` | Contacts and templates routes, settings form sections, *Send test*, tests |
-| 4 | `feat(people): add candidates and placements, and import them from a CSV` | Contracts, people API, the shared writer (RPC or package), People page, tests |
-| 5 | `feat(rules): explain the layers, edit requirements in a form, edit shared layers` | Rules routes and page, tests |
-| 6 | `feat(knowledge): let admins upload shared policies` | Role check, tests |
-| 7 | `feat(knowledge): add the knowledge test agent in the workflow` | Contracts, migration 0018, `knowledge_chat/`, prompt, tools, tests |
-| 8 | `feat(knowledge): add the test knowledge drawer` | API routes and stream frames, web drawer, tests |
-| 9 | `feat(seed): split bootstrap and demo profiles` | Seed, contracts for settings, tests, `.env.example` |
-| 10 | `feat(ops): add the demo purge job and the start-clean runbook` | `purge_demo`, `prod.yml`, `deploy.sh`, `deploy/README.md`, tests |
-
 ## Agent notes
 
 - **People writes** must produce the same rows as the roster importer: identity cipher, keyed hash, `previous_placement_id`. Do not write a second identity path in TypeScript.
@@ -224,11 +209,11 @@ The owner runs the purge on production. The agent writes and tests it on a local
 
 ## Review additions
 
-| ID | Requirement | Source | Acceptance | Commit |
-| --- | --- | --- | --- | --- |
-| R31-1 | A new client with no code change, from the app | PRD goal 5, I32; build scope A1 | Client tests | 2, 3 |
-| R31-2 | The agency holds placements before documents arrive; a placement can be added without a roster | PRD assumptions; story 4.1 | People tests | 4 |
-| R31-3 | No demo data in production; demo only on laptops and test stacks | Owner, 2026-11-29 | Seed and purge tests | 9, 10 |
+| ID | Requirement | Source | Acceptance |
+| --- | --- | --- | --- |
+| R31-1 | A new client with no code change, from the app | PRD goal 5, I32; build scope A1 | Client tests |
+| R31-2 | The agency holds placements before documents arrive; a placement can be added without a roster | PRD assumptions; story 4.1 | People tests |
+| R31-3 | No demo data in production; demo only on laptops and test stacks | Owner, 2026-11-29 | Seed and purge tests |
 
 ## Decisions log
 

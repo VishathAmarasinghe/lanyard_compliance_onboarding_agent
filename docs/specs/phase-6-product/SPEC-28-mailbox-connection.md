@@ -1,8 +1,8 @@
 # SPEC-28 · Connect the mailbox from the app
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Built; real-Google check passed; `make check` and production SOPS open | Full · Should | `spec/28-mailbox-connection` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Built; real-Google check passed; `make check` and production SOPS open | Full · Should |
 
 ## Goal
 
@@ -51,19 +51,6 @@ SPEC-06 (Gmail intake), SPEC-15 (action runner email), SPEC-20 (admin screens), 
 - [x] The Email page shows each status and its buttons (web unit tests for the view logic).
 - [ ] `make check` passes and `make gen-check` shows no drift. SPEC-28's own files pass every step, and `make gen-check` shows no drift. On 2026-11-29 the shared tree still failed on the parallel UI session's work: ESLint `react-hooks/set-state-in-effect` in `app-topbar.tsx` and `use-mobile.ts`, and missing contract fixtures for `ClientCreate` and three `Knowledge*` models.
 - [x] Against a real Google account: Connect, then an email sent to the mailbox becomes a case. Checked on 2026-11-29 on the laptop (`EMAIL_MODE=pull`, Google Cloud project `lanyard-mailbox-test`, External consent screen in Testing): Connect showed "Connected", reads and sends allowed, a watch until 6 Dec; the row holds a `v1.` sealed token and `mailbox.connected` is audited; an email with a synthetic PDF became case TB-2026-0540 (scan passed, triage: no placement match) within 10 seconds; Check connection updated the last check. Not exercised against Google: Disconnect, Reconnect, and a reply sent through the connected mailbox.
-
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add the mailbox connection PRD, ADR-0045 and SPEC-28` | PRD, ADR, spec, indexes |
-| 2 | `feat(contracts): add mailbox connection shapes` | Contracts and generated files |
-| 3 | `feat(db): add mailbox connections with a sealed token` | Migration 0013, its tests, the API's generated schema |
-| 4 | `feat(api): connect a Gmail mailbox with OAuth from the admin screen` | `apps/api/src/mailbox/`, config, app wiring, tests |
-| 5 | `refactor(api): read mail from the connected mailbox` | Gmail sync, runtime, server, webhook, tests |
-| 6 | `feat(actions): send email from the connected mailbox` | Action runner email adapter, settings, tests |
-| 7 | `feat(web): add the email settings screen` | The Email page, API client, navigation, tests |
-| 8 | `build(deploy): wire mailbox connection settings and runbook` | `.env.example`, compose, env generator, `deploy/README.md` |
 
 ## Agent notes
 

@@ -1,8 +1,8 @@
 # SPEC-24 · CI pipeline
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 4 · Quality | Built, awaiting its first GitHub run (nightly not built) | Full · Must | `spec/24-ci-pipeline` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 4 · Quality | Built, awaiting its first GitHub run (nightly not built) | Full · Must |
 
 ## Goal
 
@@ -37,32 +37,21 @@ SPEC-23.
 - [ ] Images appear in GHCR tagged by SHA.
 - [x] A search finds no action referenced by tag. (`python3 .github/scripts/check_action_pins.py`, also in the `repo` job)
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `ci: add pull request checks for Python and TypeScript` | `pr.yml` (first jobs) |
-| 2 | `ci: add integration tests and security scans` | `pr.yml` |
-| 3 | `ci: run evaluation smoke tests on agent changes` | `pr.yml` |
-| 4 | `ci: build and push images tagged by commit SHA` | `main.yml` |
-| 5 | `ci: add nightly evaluation and dependency audit` | `nightly.yml` |
-| 6 | `chore(deps): add Renovate with pinned action digests` | `renovate.json` |
-
 ## Agent notes
 
 No `pull_request_target`. Evaluation secrets are available only to jobs on branches in this repository, never to forks.
 
 ## Review additions
 
-**R24-1 · Tests that must never be skipped** (scope "Never cut"). The client isolation tests (SPEC-05, SPEC-13, SPEC-23), the gate rule tests (SPEC-15), the EICAR and archive-bomb scan tests (SPEC-07) and the masking tests (SPEC-04, SPEC-21) run on every pull request regardless of path filters, and are required checks. Lands in commit 2.
+**R24-1 · Tests that must never be skipped** (scope "Never cut"). The client isolation tests (SPEC-05, SPEC-13, SPEC-23), the gate rule tests (SPEC-15), the EICAR and archive-bomb scan tests (SPEC-07) and the masking tests (SPEC-04, SPEC-21) run on every pull request regardless of path filters, and are required checks.
 
 - [ ] A pull request that touches only `README.md` still runs the isolation, gate, scan and masking tests.
 
-**R24-2 · ClamAV signatures in CI** (SPEC-07). Cache the freshclam database between runs so integration tests do not download signatures every time, and fail the job (not pass it) when signatures cannot be loaded. Lands in commit 2.
+**R24-2 · ClamAV signatures in CI** (SPEC-07). Cache the freshclam database between runs so integration tests do not download signatures every time, and fail the job (not pass it) when signatures cannot be loaded.
 
-**R24-3 · Exports and prompts stay in sync** (Arch §26 workflow exports). A job runs `make export-graphs` and fails if `exports/` changes, so the graph exports and tool manifest always match the code. Lands in commit 1.
+**R24-3 · Exports and prompts stay in sync** (Arch §26 workflow exports). A job runs `make export-graphs` and fails if `exports/` changes, so the graph exports and tool manifest always match the code.
 
-**R24-4 · Branch protection and CODEOWNERS** (Arch §26). Add `.github/CODEOWNERS` for the gate, contracts and prompts, and the pull request template (what changed, why, how it was tested, the evaluation result). Branch protection itself is set by you in GitHub settings; list the required checks in the decisions log. Lands in commit 1.
+**R24-4 · Branch protection and CODEOWNERS** (Arch §26). Add `.github/CODEOWNERS` for the gate, contracts and prompts, and the pull request template (what changed, why, how it was tested, the evaluation result). Branch protection itself is set by you in GitHub settings; list the required checks in the decisions log.
 
 ## Decisions log
 
@@ -70,7 +59,7 @@ _Empty at the start; filled during the build._
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
-| 2026-11-28 | Build the nightly workflow (commit 5)? | **Not now** (you): `nightly.yml` is not built. The full evaluation on both models, the red team and the dependency audit stay manual (`make eval`, `make eval-redteam`) until it is | Vishath |
+| 2026-11-28 | Build the nightly workflow? | **Not now** (you): `nightly.yml` is not built. The full evaluation on both models, the red team and the dependency audit stay manual (`make eval`, `make eval-redteam`) until it is | Vishath |
 | 2026-11-28 | When does a pull request call a real model? | Only the `stack` job, and only when the pull request changes prompts, `config/`, tools, `eval/`, policies, the agent, the gate, the model server, ingestion or the model and prompt layers of py-common, **and** is ready for review (not a draft). A new push cancels the run before it (`concurrency`). The smoke subset costs about $0.40 a run; every other job uses the scripted fake model or none (rule 5) | Vishath |
 | 2026-11-28 | Runner | Standard GitHub-hosted `ubuntu-24.04` (free for a public repository). The `stack` job uses the SPEC-23 laptop settings (rerank 120 s, tool 150 s, fused limit 10, one case at a time, judge off), frees disk for the images and waits on `wait-ready` before testing. A larger or self-hosted runner can come with the nightly workflow | Agent (logged) |
 | 2026-11-28 | Path filters and required checks | Filters run inside the workflow (`dorny/paths-filter` in a `changes` job), never at the trigger, so a check is never left pending. A skipped job counts as passed in GitHub, so `ci-ok` (`if: always()`) fails when any job failed or was cancelled. **Branch protection on `main`, for you to set in GitHub settings:** required checks `ci-ok` and `never-skip (isolation, gate, scan, masking)`; require a pull request with one approval and CODEOWNERS review; no force push; linear history | Agent (logged) |

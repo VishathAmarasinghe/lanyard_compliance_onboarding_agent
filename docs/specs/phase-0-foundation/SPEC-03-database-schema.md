@@ -1,8 +1,8 @@
 # SPEC-03 · Database schema
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 0 · Foundation | Done | Full · Must (scope A4, A6, P1, P2) | `spec/03-database-schema` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 0 · Foundation | Done | Full · Must (scope A4, A6, P1, P2) |
 
 ## Goal
 
@@ -27,7 +27,7 @@ SPEC-02.
 
 ## Builds
 
-- Alembic migrations for all tables in section 16, grouped as in the commit plan.
+- Alembic migrations for all tables in section 16, grouped by area.
 - Row-level security on `tenant_id`; read views for the API (`api_case_list`, `api_case_detail`, `api_approvals` and the rest).
 - An idempotent seed: TalentBridge, Lumio, Orbit and Northbank with settings, rule sets and requirements; a coordinator (Dilini), a compliance lead and an admin with passwords from `.env`.
 
@@ -37,17 +37,6 @@ SPEC-02.
 - [x] A query without a tenant set returns no rows (row-level security test).
 - [x] Running `make seed` twice leaves one copy of everything.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(db): add Alembic with tenant, client and user tables` | Alembic setup, first migration |
-| 2 | `feat(db): add case, document, extraction and decision tables` | Migration |
-| 3 | `feat(db): add outbox, inbox, scheduler and audit tables` | Migration |
-| 4 | `feat(db): add knowledge, tool, MCP and prompt release tables` | Migration |
-| 5 | `feat(db): enable row-level security and API read views` | Migration |
-| 6 | `feat(db): add seed data for TalentBridge and three clients` | Seed script, rule set data |
-
 ## Agent notes
 
 LangGraph creates its own checkpoint tables through the checkpointer's setup call; do not hand-write them.
@@ -56,30 +45,30 @@ LangGraph creates its own checkpoint tables through the checkpointer's setup cal
 
 **R03-1 · Tables the architecture implies but does not list** (REVIEW G01, G02, G03, G25, C11, C13).
 
-| Table | Holds | Lands in |
-| --- | --- | --- |
-| `user_client_assignments` | Which clients each coordinator may see (`user_id`, `client_id`) | Commit 1 |
-| `placements` | One candidate at one client for one role and start date: `candidate_id`, `client_id`, `role`, `contract_type`, `country`, `start_date`, `end_date`, `status` (`active`, `ready`, `started`, `completed`, `withdrawn`), `record` (the final `CaseRecord` JSON written by `save_record`, SPEC-15). `cases.placement_id` references it | Commit 2 |
-| `inbound_emails` | The `InboundEmail` contract: message and thread headers, sender, subject, body text, SPF/DKIM, links found, forwarded sender. Unique on (`tenant_id`, `message_id`) | Commit 2 |
-| `uploads`, `upload_files` | One upload per email or manual upload; one row per file with `sha256`, `source`, `purpose`, `parent_file_id`, quarantine key, intake rejection reason | Commit 2 |
-| `agent_runs` | One row per agent run: `case_id`, `run_id`, model calls, tool calls, tokens in and out, cost, duration, degraded, budget hit, versions used (model snapshots, prompts, index, rule set, settings) | Commit 2 |
-| `rtw_checks` | Coordinator-recorded UK right-to-work checks: method, result, reference, checked by, checked at | Commit 2 |
-| `field_corrections` | Coordinator corrections: extraction, field path, old value, new value, reason, user | Commit 2 |
-| `approvals` | Outbound actions waiting for a person (the `api_approvals` view reads it): `case_id`, action type, payload (the drafted email), status (`pending`, `approved`, `edited`, `rejected`, `sent`), idempotency key, approver, `batch_approval_id` | Commit 3 |
-| `signoff_tokens` | Client sign-off links: token hash only, `case_id`, expiry, `used_at` (SPEC-18) | Commit 3 |
-| `batch_rows` | One row per roster row: `batch_id`, row number, status (`case_created`, `merged_duplicate`, `flagged`, `invalid`), errors, `case_id` (SPEC-19) | Commit 2 |
-| `mailbox_cursors` | The last Gmail `historyId` processed per mailbox, and the watch expiry (SPEC-06 R06-9); written by the API | Commit 3 |
-| `outbox.producer` column | One outbox table for both the API and the workflow (`api`, `workflow`) so one relay drains both | Commit 3 |
+| Table | Holds |
+| --- | --- |
+| `user_client_assignments` | Which clients each coordinator may see (`user_id`, `client_id`) |
+| `placements` | One candidate at one client for one role and start date: `candidate_id`, `client_id`, `role`, `contract_type`, `country`, `start_date`, `end_date`, `status` (`active`, `ready`, `started`, `completed`, `withdrawn`), `record` (the final `CaseRecord` JSON written by `save_record`, SPEC-15). `cases.placement_id` references it |
+| `inbound_emails` | The `InboundEmail` contract: message and thread headers, sender, subject, body text, SPF/DKIM, links found, forwarded sender. Unique on (`tenant_id`, `message_id`) |
+| `uploads`, `upload_files` | One upload per email or manual upload; one row per file with `sha256`, `source`, `purpose`, `parent_file_id`, quarantine key, intake rejection reason |
+| `agent_runs` | One row per agent run: `case_id`, `run_id`, model calls, tool calls, tokens in and out, cost, duration, degraded, budget hit, versions used (model snapshots, prompts, index, rule set, settings) |
+| `rtw_checks` | Coordinator-recorded UK right-to-work checks: method, result, reference, checked by, checked at |
+| `field_corrections` | Coordinator corrections: extraction, field path, old value, new value, reason, user |
+| `approvals` | Outbound actions waiting for a person (the `api_approvals` view reads it): `case_id`, action type, payload (the drafted email), status (`pending`, `approved`, `edited`, `rejected`, `sent`), idempotency key, approver, `batch_approval_id` |
+| `signoff_tokens` | Client sign-off links: token hash only, `case_id`, expiry, `used_at` (SPEC-18) |
+| `batch_rows` | One row per roster row: `batch_id`, row number, status (`case_created`, `merged_duplicate`, `flagged`, `invalid`), errors, `case_id` (SPEC-19) |
+| `mailbox_cursors` | The last Gmail `historyId` processed per mailbox, and the watch expiry (SPEC-06 R06-9); written by the API |
+| `outbox.producer` column | One outbox table for both the API and the workflow (`api`, `workflow`) so one relay drains both |
 
 `cases` also gets `security_flag` (bool) and `rule_set_version` (the version the case started under, Arch §19).
 
 - [x] Every table above exists after `make migrate`, with `tenant_id` and row-level security where it holds tenant data.
 
-**R03-2 · Coordinators see only their clients** (REVIEW G03, scope P1, P2). The API read views join `user_client_assignments`, and a session variable `app.user_id` (set with `SET LOCAL` next to `app.tenant_id`) limits `api_case_list`, `api_case_detail` and `api_approvals` to the user's clients. Admins and the compliance lead see every client. Lands in commit 5.
+**R03-2 · Coordinators see only their clients** (REVIEW G03, scope P1, P2). The API read views join `user_client_assignments`, and a session variable `app.user_id` (set with `SET LOCAL` next to `app.tenant_id`) limits `api_case_list`, `api_case_detail` and `api_approvals` to the user's clients. Admins and the compliance lead see every client.
 
 - [x] A view query as a coordinator assigned only to Lumio returns no Northbank or Orbit rows.
 
-**R03-3 · Database roles per service** (Arch §7). Create one Postgres role per service (`lanyard_api`, `lanyard_workflow`, `lanyard_ingestion`) with grants that match §7: the API reads views and writes only users, sessions, uploads, inbound emails and its outbox rows. Lands in commit 5.
+**R03-3 · Database roles per service** (Arch §7). Create one Postgres role per service (`lanyard_api`, `lanyard_workflow`, `lanyard_ingestion`) with grants that match §7: the API reads views and writes only users, sessions, uploads, inbound emails and its outbox rows.
 
 - [x] The API role cannot `UPDATE cases` (test).
 
@@ -92,11 +81,11 @@ config/clients/lumio/
 └─ templates/           candidate email templates (request, reminder, welcome)
 ```
 
-Policy documents live in `data/policies/<client_id>/` (Arch §26) and are ingested by SPEC-12; `settings.yaml` lists them. Country and agency layers live in `config/shared/rules.yaml` and `data/policies/shared/`. Each file is validated against the contracts before anything is written; an invalid file stops the seed with the file, field and rule named. The seed upserts by natural key, so re-running it is safe and a fourth client is a new folder plus `make seed` (SPEC-27, Could). Lands in commit 6.
+Policy documents live in `data/policies/<client_id>/` (Arch §26) and are ingested by SPEC-12; `settings.yaml` lists them. Country and agency layers live in `config/shared/rules.yaml` and `data/policies/shared/`. Each file is validated against the contracts before anything is written; an invalid file stops the seed with the file, field and rule named. The seed upserts by natural key, so re-running it is safe and a fourth client is a new folder plus `make seed` (SPEC-27, Could).
 
 - [x] A settings file with an unknown destination fails `make seed` with a message naming the file and field, and writes nothing.
 
-**R03-5 · Seed content for the acts** (REVIEW G02, G20, scope A6). Commit 6 seeds:
+**R03-5 · Seed content for the acts** (REVIEW G02, G20, scope A6). The seed writes:
 
 - Users: Dilini (coordinator, Colombo, assigned to Lumio and Orbit), a second coordinator (London, assigned to Northbank), a compliance lead and an admin. Three account roles: `coordinator`, `compliance_lead`, `admin` (REVIEW C09).
 - Client settings from the PRD table: Lumio (auto-approval allowed, sheet + Slack, retention 1 year, friendly), Orbit (auto-approval allowed with items pending until day 14, MCP ticket, retention 90 days, formal), Northbank (never automatic, coordinator then client HR sign-off, secure email to HR, deleted 30 days after start, formal, Northbank branding).

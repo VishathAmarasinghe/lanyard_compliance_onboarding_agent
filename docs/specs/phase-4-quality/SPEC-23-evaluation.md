@@ -1,8 +1,8 @@
 # SPEC-23 · Evaluation
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 4 · Quality | Done (judge and bake-off not run) | Full · Must (scope P5; never cut: with vs. without knowledge, client separation test) | `spec/23-evaluation` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 4 · Quality | Done (judge and bake-off not run) | Full · Must (scope P5; never cut: with vs. without knowledge, client separation test) |
 
 ## Goal
 
@@ -40,41 +40,29 @@ SPEC-15, SPEC-21.
 - [x] Breaking one gate rule on purpose makes the run fail. (`make eval-mutation`: CAUGHT, `RTW_CHECK_NOT_RECORDED` missed on clean-07, clean-08 and act1-northbank)
 - [x] The on/off report shows at least the Act 1 decisions flipping. (act1-lumio: Ready with knowledge, Needs review without; act1-northbank is Needs review either way)
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(eval): add synthetic specimen document generator` | Generator |
-| 2 | `test(eval): add clean, messy and adversarial evaluation cases` | Dataset, generated samples |
-| 3 | `test(eval): add field, evidence, route and trajectory evaluators` | Evaluators (plain Python) |
-| 4 | `test(eval): add retrieval benchmark and faithfulness checks` | ranx; DeepEval faithfulness and reason clarity; judge labels |
-| 5 | `test(eval): add red-team suite for prompt injection` | promptfoo config |
-| 6 | `feat(eval): run experiments in Langfuse with regression gates` | Runner, make targets |
-| 7 | `feat(eval): add retrieval on/off comparison report` | Comparison script |
-
 ## Agent notes
 
 Few-shot examples in prompts must never come from this dataset; keep a separate example pool.
 
 ## Review additions
 
-**R23-1 · Extend the SPEC-11 generator, do not fork it** (REVIEW G47). Commit 1 extends `data/samples/generator/` (started in SPEC-11) with the new types and variants: offer or contract (signed and unsigned), bank letters, NDAs, emergency-contact emails, expired documents, police clearances older than 6 months, a file named "passport" holding a NIC, a page in Sinhala script, and one file with two people's documents.
+**R23-1 · Extend the SPEC-11 generator, do not fork it** (REVIEW G47). Extend `data/samples/generator/` (started in SPEC-11) with the new types and variants: offer or contract (signed and unsigned), bank letters, NDAs, emergency-contact emails, expired documents, police clearances older than 6 months, a file named "passport" holding a NIC, a page in Sinhala script, and one file with two people's documents.
 
-**R23-2 · Security cases run through intake** (REVIEW G38, scope P7 "Proof"). These cases enter through the test email adapter of a running stack (not straight into the agent), because the scan worker and intake are what stop them: the EICAR test file (generated), a ZIP bomb (generated), a PDF with hidden instructions, a roster with a formula cell, a file whose name does not match its content, a password-protected PDF, a corrupt PDF, an unsupported format, and an email with no attachment. Each must end blocked or flagged with the expected route and reason. Lands in commits 2 and 6.
+**R23-2 · Security cases run through intake** (REVIEW G38, scope P7 "Proof"). These cases enter through the test email adapter of a running stack (not straight into the agent), because the scan worker and intake are what stop them: the EICAR test file (generated), a ZIP bomb (generated), a PDF with hidden instructions, a roster with a formula cell, a file whose name does not match its content, a password-protected PDF, a corrupt PDF, an unsupported format, and an email with no attachment. Each must end blocked or flagged with the expected route and reason.
 
 - [x] Every security case in the dataset ends blocked or flagged, and the report lists each one. (10 of 10)
 
-**R23-3 · Cross-client leakage cases** (scope P2, never cut). Cases that run the same documents for two clients and assert no chunk, rule or data from the other client appears in the proposal, citations or trace; plus the API-level check that a coordinator of one client cannot read another's case. Lands in commit 2.
+**R23-3 · Cross-client leakage cases** (scope P2, never cut). Cases that run the same documents for two clients and assert no chunk, rule or data from the other client appears in the proposal, citations or trace; plus the API-level check that a coordinator of one client cannot read another's case.
 
 - [x] The report shows cross-client leakage as 0. (cases and the API check: 3 cross-client reads refused)
 
-**R23-4 · The report the README needs** (REVIEW G38, PRD success metrics). The markdown report includes: wrong-Ready count; missed problems (legal checks separately); field accuracy per document type, split clean vs messy; route accuracy; straight-through rate per client; coordinator touches per case (batch approvals count as one); time to first response; cost per placement per client; retrieval recall@5, MRR and nDCG for dense, hybrid and hybrid with reranking; with vs. without knowledge ("rule value"); cross-client leakage; security cases. `make eval` writes it to `eval/reports/latest.md` for SPEC-27's README. Lands in commits 6 and 7.
+**R23-4 · The report the README needs** (REVIEW G38, PRD success metrics). The markdown report includes: wrong-Ready count; missed problems (legal checks separately); field accuracy per document type, split clean vs messy; route accuracy; straight-through rate per client; coordinator touches per case (batch approvals count as one); time to first response; cost per placement per client; retrieval recall@5, MRR and nDCG for dense, hybrid and hybrid with reranking; with vs. without knowledge ("rule value"); cross-client leakage; security cases. `make eval` writes it to `eval/reports/latest.md` for SPEC-27's README.
 
-**R23-5 · Threshold calibration and the model bake-off** (Arch §15, §28). A script picks each field's confidence threshold as the one with the highest automatic-approval rate at zero wrong-Ready, and writes the result as suggested settings for review. The same runner confirms the provider split decided on 2026-11-27 (OpenAI primary, Anthropic fallback). It runs the dataset on each, with the judge always from the provider not under test. Record the result in SPEC-10's decisions log. If Anthropic beats OpenAI on wrong-Ready or accuracy, raise swapping them (a `models.yaml` change) as a decision for you. Lands in commit 6.
+**R23-5 · Threshold calibration and the model bake-off** (Arch §15, §28). A script picks each field's confidence threshold as the one with the highest automatic-approval rate at zero wrong-Ready, and writes the result as suggested settings for review. The same runner confirms the provider split decided on 2026-11-27 (OpenAI primary, Anthropic fallback). It runs the dataset on each, with the judge always from the provider not under test. Record the result in SPEC-10's decisions log. If Anthropic beats OpenAI on wrong-Ready or accuracy, raise swapping them (a `models.yaml` change) as a decision for you.
 
-**R23-6 · Online evaluators** (REVIEW G40, Arch §23, Should). Langfuse evaluators on the `invoke_agent` and `propose_route` observations of a sample of live runs: reason clarity (judge from the other provider), citation validity, schema validity. New commit 8, or cut if behind.
+**R23-6 · Online evaluators** (REVIEW G40, Arch §23, Should). Langfuse evaluators on the `invoke_agent` and `propose_route` observations of a sample of live runs: reason clarity (judge from the other provider), citation validity, schema validity. May be cut if behind.
 
-**R23-7 · Load test** (REVIEW G39, scope P5, Could; cut line 1). A Locust script sends 200 synthetic placements with the scripted fake LLM and reports drain time per lane and our own overhead, and shows an urgent case finishing while the bulk lane is full. New commit 9, or cut.
+**R23-7 · Load test** (REVIEW G39, scope P5, Could; cut line 1). A Locust script sends 200 synthetic placements with the scripted fake LLM and reports drain time per lane and our own overhead, and shows an urgent case finishing while the bulk lane is full. May be cut.
 
 ## Decisions log
 

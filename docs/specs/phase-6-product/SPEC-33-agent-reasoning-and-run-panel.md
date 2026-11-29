@@ -1,8 +1,8 @@
 # SPEC-33 · The agent thinks out loud: ReAct habits, a saved run trail, and how it is shown
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Built (uncommitted), tests deferred | Full · Should | `spec/33-agent-reasoning` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Built, tests deferred | Full · Should |
 
 ## Goal
 
@@ -87,7 +87,7 @@ SPEC-10 (model layer), SPEC-14 (agent harness), SPEC-17 (case page), SPEC-21 (ob
 
 ### Checked against the pinned libraries (2026-11-29)
 
-Read from the installed sources (rule 6). Re-read before writing each commit.
+Read from the installed sources (rule 6). Re-read before building on them.
 
 | Library | What was checked | What it means here |
 | --- | --- | --- |
@@ -343,32 +343,17 @@ The card shows the latest few entries, with **Open agent steps** linking to the 
 - [ ] With `AGENT_TRACE_THOUGHTS=true`, the run's `chat` generations in Langfuse show the masked thought as output. (Checked by hand on the local stack.)
 - [ ] `make check` passes and `make gen-check` shows no drift.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add SPEC-33 agent reasoning and run trail, and ADR-0052` | This spec, ADR-0052, `docs/adr/README.md`, `docs/specs/README.md` |
-| 2 | `feat(contracts): add agent run events` | Contracts, fixtures, `make gen` outputs |
-| 3 | `feat(db): store agent run events` | Migration, view, grants, retention, tests, the API's generated schema |
-| 4 | `feat(llm): reasoning summaries for the agent role, stored nowhere at the provider` | `py_common.llm` config and factory, usage and ledger, `config/models.yaml`, tests |
-| 5 | `feat(agent): save the run's thoughts, steps and checklist` | `agent/events.py`, `agent/checklist.py`, middleware, harness, gate event, retention, telemetry output, collector test, tests |
-| 6 | `feat(prompts): ReAct habits and a self-check for the case agent` | `prompts/agent/system.yaml`, examples, bundle, prompt tests, the evaluation comparison in the decisions log |
-| 7 | `feat(api): serve and stream agent run events` | `apps/api/src/agent-runs/`, activity `run_id`, stream, config, tests |
-| 8 | `feat(web): show the agent thinking and acting on the case and on Live` | `components/agent-run/`, `components/ai/`, the Agent steps tab, the Live card, API client, tests |
-| 9 | `build(deploy): add agent run trail settings` | `.env.example`, `deploy/compose/app.yml` |
-
 ## Agent notes
 
-- **Re-read the pinned sources before each commit (rule 6).** The table under "Context to read" is what was checked on 2026-11-29. If `uv.lock` has moved, check again.
-- **Commit 4 goes before commit 6.** Turning on reasoning summaries changes nothing about behaviour and can be checked alone. The prompt change is the behaviour change, and the evaluation judges it on its own.
+- **Re-read the pinned sources before building (rule 6).** The table under "Context to read" is what was checked on 2026-11-29. If `uv.lock` has moved, check again.
+- **Reasoning summaries come first.** Turning them on changes nothing about behaviour and can be checked alone. The prompt change is the behaviour change, and the evaluation judges it on its own.
 - **Read reasoning only through `AIMessage.content_blocks`,** never `content[i]["summary"]` or `thinking` directly. That keeps one path for both providers.
 - **Don't add a `think` tool.** It would spend the tool budget and model calls on what the model already does. Notes ride along with real tool calls.
 - **Keep the event writer in the workflow** (`agent/`), not in `lanyard_agent_tools`: the tools package stays free of database code (SPEC-29's rule).
 - **Never store a tool's raw result,** a document excerpt or an email body in an event. Labels come from fixed templates plus the tool name and short arguments: the `search_policy` question, cut to 120 characters and masked, and the document type for `read_document`.
 - **The SPEC-23 trajectory evaluator** checks order only where a case sets it. If the habits break a set order that matters, keep that one line in the prompt rather than loosening the evaluation.
 - **Langfuse runs in events-only mode locally** (v4): use the UI or ClickHouse (`events_full`) to check traces, not `/api/public/traces`.
-- **SPEC-32 runs in parallel and also changes** `agent/harness.py`, `agent/middleware.py` and the migrations (0019). Re-read those files before editing, build on their version, and take the next migration number at commit 3.
-- **Other sessions' uncommitted edits** are in `case-view.tsx`, the Live page and `access.ts`. Re-read them before editing.
+- **SPEC-32 runs in parallel and also changes** `agent/harness.py`, `agent/middleware.py` and the migrations (0019). Re-read those files before editing, build on their version, and take the next migration number.
 
 ## Approaches considered
 

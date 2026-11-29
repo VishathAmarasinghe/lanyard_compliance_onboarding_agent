@@ -1,8 +1,8 @@
 # SPEC-32 · Open MCP: connect any tool server
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Not started | Full · Must | `spec/32-open-mcp` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Not started | Full · Must |
 
 ## Goal
 
@@ -189,22 +189,6 @@ The agent's use of third-party read tools (fencing, budgets, no write tools), an
 - [ ] An issued outward token answers `tools/list` for its client only; after revoke it gets 401 within 60 s. (MCP server test.)
 - [ ] `make check` passes and `make gen-check` shows no drift.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add SPEC-32 open MCP, ADR-0050 and ADR-0051` | This spec, ADRs, READMEs |
-| 2 | `feat(contracts): add MCP auth, tools, approvals, actions and tokens` | Contracts, fixtures, `make gen` |
-| 3 | `feat(db): store MCP credentials, tools, approvals, actions and tokens` | Migration 0019 (including settings and enablement migration), tests, generated schema |
-| 4 | `feat(mcp): connect with any sign-in, behind a URL guard` | Transport (HTTP and SSE), auth variants, sealing, OAuth, refresh, guard, tests |
-| 5 | `feat(mcp): sync tools and pin approvals to the full contract` | Discover, sync, scheduled resync, approval API, gateway checks, tests |
-| 6 | `feat(web): add servers, sign in and approve tools` | MCP connections page, diff view, tests |
-| 7 | `feat(tools): list built-in and MCP tools with per-client switches` | Registry and enablement, tools route and page, tests |
-| 8 | `feat(agent): offer enabled MCP read tools to the agent` | Harness, fencing, budgets, recorder, tests |
-| 9 | `feat(actions): run MCP write tools as mapped hand-off actions` | `plan.py`, adapter, client form section, Orbit config, tests |
-| 10 | `build(egress): let MCP traffic reach public hosts only` | `squid.conf`, compose, `.env.example`, smoke test |
-| 11 | `feat(mcp-server): issue and revoke outside-assistant tokens` | Tokens API and page, server token store, tests |
-
 ## Agent notes
 
 - **Read the current MCP specification** and the pinned Python SDK docs before writing transport or OAuth code (rule 6). Loopwix is TypeScript; port the behaviour, not the code.
@@ -216,10 +200,10 @@ The agent's use of third-party read tools (fencing, budgets, no write tools), an
 
 ## Review additions
 
-| ID | Requirement | Source | Acceptance | Commit |
-| --- | --- | --- | --- | --- |
-| R32-1 | The agent sees only the tools allowed for the case's client | Build scope "MCP and tools": "The agent sees only the allowed tools for the case's client" | The Lumio and Northbank test | 8 |
-| R32-2 | OAuth sign-in for third-party MCP servers | Build scope A7 listed it as out; owner, 2026-11-29: "we give anything can connect" | The OAuth test | 4 |
+| ID | Requirement | Source | Acceptance |
+| --- | --- | --- | --- |
+| R32-1 | The agent sees only the tools allowed for the case's client | Build scope "MCP and tools": "The agent sees only the allowed tools for the case's client" | The Lumio and Northbank test |
+| R32-2 | OAuth sign-in for third-party MCP servers | Build scope A7 listed it as out; owner, 2026-11-29: "we give anything can connect" | The OAuth test |
 
 ## Decisions log
 
@@ -227,5 +211,5 @@ The agent's use of third-party read tools (fencing, budgets, no write tools), an
 | --- | --- | --- | --- |
 | 2026-11-29 | How open should MCP be? | Anything can connect, following Loopwix's implementation | Owner |
 | 2026-11-29 | Egress for MCP | Any public host on 443 through a separate proxy port; private ranges denied; the URL guard as a second layer (option A) | Claude, from the owner's "anything can connect" |
-| 2026-11-29 | Approval per agency or per client? | Proposed: approve once per agency, switch on per client. Confirm before commit 5 | Claude (proposed) |
-| 2026-11-29 | Who may add servers and approve tools? | Proposed: admins only. Confirm before commit 6 | Claude (proposed) |
+| 2026-11-29 | Approval per agency or per client? | Proposed: approve once per agency, switch on per client. Confirm | Claude (proposed) |
+| 2026-11-29 | Who may add servers and approve tools? | Proposed: admins only. Confirm | Claude (proposed) |

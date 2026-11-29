@@ -1,8 +1,8 @@
 # SPEC-04 · Python platform
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 0 · Foundation | Done | Full · Must | `spec/04-python-platform` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 0 · Foundation | Done | Full · Must |
 
 ## Goal
 
@@ -39,35 +39,25 @@ SPEC-01, SPEC-03.
 - [x] A handler that always fails ends in the dead-letter queue after the retry limit.
 - [x] Database calls without a tenant context raise an error.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(py-common): add settings, logging and tenant-scoped sessions` | Settings, logging, db modules |
-| 2 | `feat(py-common): add object storage client` | Storage module |
-| 3 | `feat(py-common): add RabbitMQ publisher and consumer with dedupe` | Messaging module |
-| 4 | `feat(py-common): add transactional outbox and relay` | Outbox module, relay entry point |
-| 5 | `test(py-common): add messaging tests with Testcontainers` | Integration tests |
-
 ## Agent notes
 
 Use aio-pika. Retries use TTL delay queues chained through dead-letter exchanges, not per-message priority.
 
 ## Review additions
 
-**R04-1 · Mask personal data at the source** (REVIEW G28, scope P3, RULES rule 12). The logging module ships a masking filter for NIC numbers (old `9 digits + V/X` and new 12-digit formats), passport numbers, bank account numbers, dates of birth, email addresses and phone numbers. It applies to message text and structured fields before a line is written. Exported as `mask()` for other modules (Slack messages, span attributes). Lands in commit 1.
+**R04-1 · Mask personal data at the source** (REVIEW G28, scope P3, RULES rule 12). The logging module ships a masking filter for NIC numbers (old `9 digits + V/X` and new 12-digit formats), passport numbers, bank account numbers, dates of birth, email addresses and phone numbers. It applies to message text and structured fields before a line is written. Exported as `mask()` for other modules (Slack messages, span attributes).
 
 - [x] A log call containing a synthetic NIC and an email address writes neither in clear.
 
-**R04-2 · Poison messages and ordering** (Arch §17). The consumer base sends a message that fails with the same non-transient error class on every attempt straight to the dead-letter queue, with the failure reason in headers. It exposes the envelope's `expected_case_version` to handlers so SPEC-09 can drop stale events. Lands in commit 3.
+**R04-2 · Poison messages and ordering** (Arch §17). The consumer base sends a message that fails with the same non-transient error class on every attempt straight to the dead-letter queue, with the failure reason in headers. It exposes the envelope's `expected_case_version` to handlers so SPEC-09 can drop stale events.
 
 - [x] A handler raising a validation error dead-letters on the first attempt, not after the retry chain.
 
-**R04-3 · One relay for both outboxes** (REVIEW C11). The relay drains every unsent `outbox` row regardless of `producer`, so the TypeScript API writes rows and this relay publishes them. The relay is a process with its own `Dockerfile` and `deploy/compose/app.yml` entry (RULES rule 11). Lands in commit 4.
+**R04-3 · One relay for both outboxes** (REVIEW C11). The relay drains every unsent `outbox` row regardless of `producer`, so the TypeScript API writes rows and this relay publishes them. The relay is a process with its own `Dockerfile` and `deploy/compose/app.yml` entry (RULES rule 11).
 
 - [x] A row inserted with `producer='api'` is published by the relay.
 
-**R04-4 · Dead-letter replay script** (REVIEW G41, Should). `python -m py_common.dlq replay <queue> [--limit N]` moves messages from `<queue>.dlq` back to `<queue>`, logging each message ID. Lands in commit 5, or cut if behind.
+**R04-4 · Dead-letter replay script** (REVIEW G41, Should). `python -m py_common.dlq replay <queue> [--limit N]` moves messages from `<queue>.dlq` back to `<queue>`, logging each message ID.
 
 - [x] A dead-lettered test message is replayed and consumed once.
 

@@ -1,8 +1,8 @@
 # SPEC-05 · API service skeleton
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 1 · Intake and scan | Done | Simple · Must (scope P1) | `spec/05-api-skeleton` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 1 · Intake and scan | Done | Simple · Must (scope P1) |
 
 ## Goal
 
@@ -39,38 +39,27 @@ SPEC-01, SPEC-03.
 - [x] A `NOTIFY` on case change reaches a connected SSE client.
 - [x] Route tests pass against a real Postgres.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(api): scaffold Fastify app with Zod validation and OpenAPI` | App setup, health routes |
-| 2 | `feat(api): add database access through read views` | Kysely setup, generated types |
-| 3 | `feat(api): add login, sessions, roles and CSRF protection` | Auth routes, middleware |
-| 4 | `feat(api): add case list and detail endpoints` | Case routes |
-| 5 | `feat(api): stream case changes with server-sent events` | Stream route, notify listener |
-| 6 | `test(api): add route tests against a real Postgres` | Tests |
-
 ## Agent notes
 
 The API never holds case logic and never opens file contents (architecture section 7).
 
 ## Review additions
 
-**R05-1 · Coordinators see only their clients** (REVIEW G03, scope P1, P2). Every request transaction sets `app.tenant_id` and `app.user_id` with `SET LOCAL`, so the SPEC-03 views return only the user's assigned clients. The SSE stream filters events the same way. Lands in commits 2 and 5.
+**R05-1 · Coordinators see only their clients** (REVIEW G03, scope P1, P2). Every request transaction sets `app.tenant_id` and `app.user_id` with `SET LOCAL`, so the SPEC-03 views return only the user's assigned clients. The SSE stream filters events the same way.
 
 - [x] Logged in as the Northbank coordinator, `GET /cases/<Kasun's Lumio case>` returns 404 and the stream never carries a Lumio event.
 
-**R05-2 · API conventions from §18** (REVIEW G44). Every POST accepts an `Idempotency-Key` header (stored in Valkey with the response for 24 hours; a repeat returns the stored response). Lists use cursor paging. `GET /cases` defaults to urgency order: priority, then start date, then time left. Lands in commits 1 and 4.
+**R05-2 · API conventions from §18** (REVIEW G44). Every POST accepts an `Idempotency-Key` header (stored in Valkey with the response for 24 hours; a repeat returns the stored response). Lists use cursor paging. `GET /cases` defaults to urgency order: priority, then start date, then time left.
 
 - [x] Two identical POSTs with one `Idempotency-Key` produce one effect and the same response.
 
-**R05-3 · The case record as JSON** (REVIEW G04). `GET /cases/{id}/record` returns the `CaseRecord` contract, the structured JSON the brief asks to see, built from the detail view. Lands in commit 4.
+**R05-3 · The case record as JSON** (REVIEW G04). `GET /cases/{id}/record` returns the `CaseRecord` contract, the structured JSON the brief asks to see, built from the detail view.
 
 - [x] The record for a seeded case validates against the `CaseRecord` schema.
 
-**R05-4 · Outbox rows from the API** (REVIEW C11). The TypeScript outbox writer inserts with `producer='api'`; the SPEC-04 relay publishes them. Lands in commit 1.
+**R05-4 · Outbox rows from the API** (REVIEW C11). The TypeScript outbox writer inserts with `producer='api'`; the SPEC-04 relay publishes them.
 
-**R05-5 · Container** (RULES rule 11). Add the API `Dockerfile` (non-root, read-only root filesystem) and its `deploy/compose/app.yml` entry on the `edge` and `core` networks. Lands in commit 1.
+**R05-5 · Container** (RULES rule 11). Add the API `Dockerfile` (non-root, read-only root filesystem) and its `deploy/compose/app.yml` entry on the `edge` and `core` networks.
 
 ## Decisions log
 

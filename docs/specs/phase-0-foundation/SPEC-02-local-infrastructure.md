@@ -1,8 +1,8 @@
 # SPEC-02 · Local infrastructure
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 0 · Foundation | Done | Simple · Must | `spec/02-local-infrastructure` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 0 · Foundation | Done | Simple · Must |
 
 ## Goal
 
@@ -37,33 +37,23 @@ SPEC-00.
 - [x] Every queue and dead-letter queue exists after start.
 - [x] Both buckets exist; ClamAV answers `PING`.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `build(infra): add compose stack for Postgres, Valkey and Qdrant` | Base compose file, `.env.example` |
-| 2 | `build(infra): add RabbitMQ with lanes and dead-letter queues` | RabbitMQ service, definitions file |
-| 3 | `build(infra): add SeaweedFS with quarantine and clean buckets` | SeaweedFS service, bucket job |
-| 4 | `build(infra): add ClamAV and Mailpit for local development` | Both services |
-| 5 | `build(infra): add Docker networks and health checks` | Network and health-check changes |
-
 ## Agent notes
 
 ClamAV needs several GB of memory while loading signatures, and the first signature download takes minutes; give its health check a long start period.
 
 ## Review additions
 
-**R02-1 · Retry delay queues** (Arch §17). The SPEC-04 consumer retries through TTL delay queues chained by dead-letter exchanges. Declare them here with the other queues: for each consumer queue, `<queue>.retry.1`, `.retry.2`, `.retry.3` with growing TTLs, then `<queue>.dlq`. Lands in commit 2.
+**R02-1 · Retry delay queues** (Arch §17). The SPEC-04 consumer retries through TTL delay queues chained by dead-letter exchanges. Declare them here with the other queues: for each consumer queue, `<queue>.retry.1`, `.retry.2`, `.retry.3` with growing TTLs, then `<queue>.dlq`.
 
 - [x] The definitions file declares the retry chain for every consumer queue.
 
-**R02-2 · App compose file** (REVIEW G36). Create `deploy/compose/app.yml`, included by `make up`, with no services yet. Later specs add one service each (RULES rule 11). `make up` starts infrastructure plus whatever app services exist. Lands in commit 5.
+**R02-2 · App compose file** (REVIEW G36). Create `deploy/compose/app.yml`, included by `make up`, with no services yet. Later specs add one service each (RULES rule 11). `make up` starts infrastructure plus whatever app services exist.
 
 - [x] `make up` works with an empty `app.yml` and with one dummy service added.
 
-**R02-3 · Separate store credentials** (Arch §7, §20). `.env.example` defines a credential per service per store (for example `POSTGRES_API_USER`, `POSTGRES_WORKFLOW_USER`, `QDRANT_READ_KEY`, `QDRANT_WRITE_KEY`, `S3_SCAN_*`, `S3_API_*`), all with dummy values. Roles and grants are created in SPEC-03. Lands in commit 1.
+**R02-3 · Separate store credentials** (Arch §7, §20). `.env.example` defines a credential per service per store (for example `POSTGRES_API_USER`, `POSTGRES_WORKFLOW_USER`, `QDRANT_READ_KEY`, `QDRANT_WRITE_KEY`, `S3_SCAN_*`, `S3_API_*`), all with dummy values. Roles and grants are created in SPEC-03.
 
-**R02-4 · Ingestion and egress networks** (Arch §20). Add the `egress` network now (unrestricted locally; the allow-listing proxy arrives in SPEC-25) so workers that call model providers join it from the start. Lands in commit 5.
+**R02-4 · Ingestion and egress networks** (Arch §20). Add the `egress` network now (unrestricted locally; the allow-listing proxy arrives in SPEC-25) so workers that call model providers join it from the start.
 
 **R02-5 · Provider settings in `.env.example`** (decisions of 2026-11-27). Add dummy values for:
 
@@ -73,7 +63,7 @@ ClamAV needs several GB of memory while loading signatures, and the first signat
 - `GOOGLE_SHEETS_CREDENTIALS`, `LUMIO_SHEET_ID` and `SHEET_BACKEND` (`google` or `xlsx`);
 - `SLACK_WEBHOOK_URL`.
 
-Defaults keep everything local: `EMAIL_MODE=test`, `SHEET_BACKEND=xlsx`, Mailpit for sending. Lands in commit 1.
+Defaults keep everything local: `EMAIL_MODE=test`, `SHEET_BACKEND=xlsx`, Mailpit for sending.
 
 - [x] `make up` with the unchanged `.env.example` needs no Google, OpenAI or Anthropic account.
 

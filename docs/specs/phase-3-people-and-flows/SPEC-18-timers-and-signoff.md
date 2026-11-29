@@ -1,8 +1,8 @@
 # SPEC-18 · Timers and client sign-off
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 3 · People and flows | Done | Simple · Should (scope R9, R11); retention is Must (scope P3) | `spec/18-timers-and-signoff` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 3 · People and flows | Done | Simple · Should (scope R9, R11); retention is Must (scope P3) |
 
 ## Goal
 
@@ -40,43 +40,33 @@ Added in review: `services/workflow/retention/` (R18-1), `data/reference/` (cale
 - [x] A used or expired token is refused.
 - [x] Northbank's Act 1 case goes through sign-off to Ready.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(workflow): add a durable scheduler for case timers` | Scheduler |
-| 2 | `feat(workflow): add reminders, chase limits and review time limits` | Timer handlers |
-| 3 | `feat(calendar): add working-day calendar with Sri Lankan holidays` | Calendar module, data file |
-| 4 | `feat(workflow): add client sign-off with signed single-use links` | Tokens, action, API |
-| 5 | `feat(web): add client sign-off page` | Page |
-
 ## Agent notes
 
 Timers resume the case thread; no process sleeps while a case waits.
 
 ## Review additions
 
-**R18-1 · Retention deletion** (REVIEW G26, scope P3 Must, PRD clients table). A retention job deletes a case's clean files, extracted values and checkpoint payloads when the client's rule says so (Lumio 1 year after close, Orbit 90 days after close, Northbank 30 days after the start date), keeps the audit log and case events (with personal values masked), and moves the case to Closed if it is not already. It runs daily from the scheduler and on demand with `make retention-run [CLIENT=...] [DRY_RUN=1]`. New commit after commit 2: `feat(workflow): delete case documents when retention ends`.
+**R18-1 · Retention deletion** (REVIEW G26, scope P3 Must, PRD clients table). A retention job deletes a case's clean files, extracted values and checkpoint payloads when the client's rule says so (Lumio 1 year after close, Orbit 90 days after close, Northbank 30 days after the start date), keeps the audit log and case events (with personal values masked), and moves the case to Closed if it is not already. It runs daily from the scheduler and on demand with `make retention-run [CLIENT=...] [DRY_RUN=1]`.
 
 - [x] With a frozen clock past Northbank's limit, `make retention-run` removes the clean files and extraction data for that case, and the audit log still shows the deletion.
 
-**R18-2 · Close Ready cases when the placement starts** (Arch §8, PRD lifecycle). A timer on the start date moves Ready cases to Closed and the placement to `started`. Lands in commit 2.
+**R18-2 · Close Ready cases when the placement starts** (Arch §8, PRD lifecycle). A timer on the start date moves Ready cases to Closed and the placement to `started`.
 
-**R18-3 · Escalation before the start date** (REVIEW G27, PRD G27, Arch §15). A case not Ready 5 working days before its start date (client setting) moves to Needs review with reason `START_DATE_AT_RISK` and a Slack message to the coordinator channel; it also moves to the urgent lane. A review not picked up within its time limit is escalated one level (compliance lead). Lands in commit 2.
+**R18-3 · Escalation before the start date** (REVIEW G27, PRD G27, Arch §15). A case not Ready 5 working days before its start date (client setting) moves to Needs review with reason `START_DATE_AT_RISK` and a Slack message to the coordinator channel; it also moves to the urgent lane. A review not picked up within its time limit is escalated one level (compliance lead).
 
 - [x] With a frozen clock 5 working days before Kasun's start, a case in Waiting on candidate moves to Needs review with the at-risk reason.
 
-**R18-4 · Orbit's day-14 deadline** (REVIEW G20). The timer scheduled by the gate for an Orbit item marked `pending_allowed_until_day` fires on day 14 after the start; if the item is still missing, the case moves to Needs review with the rule cited. Lands in commit 2.
+**R18-4 · Orbit's day-14 deadline** (REVIEW G20). The timer scheduled by the gate for an Orbit item marked `pending_allowed_until_day` fires on day 14 after the start; if the item is still missing, the case moves to Needs review with the rule cited.
 
-**R18-5 · Calendar data for both countries** (REVIEW G48). The data file covers Sri Lankan public holidays and Poya days, and England and Wales bank holidays (so Northbank urgency counts working days too), for the current and next year, versioned with a source note. When this lands, SPEC-09's urgency switches from calendar days to working days. Lands in commit 3.
+**R18-5 · Calendar data for both countries** (REVIEW G48). The data file covers Sri Lankan public holidays and Poya days, and England and Wales bank holidays (so Northbank urgency counts working days too), for the current and next year, versioned with a source note. When this lands, SPEC-09's urgency switches from calendar days to working days.
 
 - [x] Working days between two dates skip a known Poya day in Sri Lanka and a known bank holiday in the UK.
 
-**R18-6 · Sign-off details** (Arch §10 flow 4, §15). The sign-off request email to client HR waits for coordinator approval (Northbank: Approve). The sign-off page shows only the case summary and the documents that client may see, never identity numbers in full. Approve moves the case to Ready; reject moves it to Needs review with the HR comment. Both arrive as `case.signoff_decided` through the API outbox. Lands in commits 4 and 5.
+**R18-6 · Sign-off details** (Arch §10 flow 4, §15). The sign-off request email to client HR waits for coordinator approval (Northbank: Approve). The sign-off page shows only the case summary and the documents that client may see, never identity numbers in full. Approve moves the case to Ready; reject moves it to Needs review with the HR comment. Both arrive as `case.signoff_decided` through the API outbox.
 
 - [x] A Northbank HR reject returns the case to Needs review with the comment in history.
 
-**R18-7 · Container** (RULES rule 11). The scheduler loop gets its own `deploy/compose/app.yml` entry (one replica; `SKIP LOCKED` makes a second one safe). Lands in commit 1.
+**R18-7 · Container** (RULES rule 11). The scheduler loop gets its own `deploy/compose/app.yml` entry (one replica; `SKIP LOCKED` makes a second one safe).
 
 ## Decisions log
 

@@ -1,8 +1,8 @@
 # SPEC-29 · Live activity board and newest-first inbox
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 6 · Product | Built (uncommitted); `make check` open on the shared tree | Full · Should | `spec/29-live-activity` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 6 · Product | Built | Full · Should |
 
 ## Goal
 
@@ -113,28 +113,13 @@ The Inbox keeps "urgency and time left" (architecture §18) as its default order
 - [x] `GET /v1/cases?sort=newest` lists the newest case first and pages correctly across equal timestamps; the default order puts triage cases first. The Inbox Sort control switches between them and keeps the choice in the URL. (API tests, web tests.) `activity.int.test.ts`, `helpers.test.ts`, `api.int.test.ts` (triage first).
 - [ ] `make check` passes and `make gen-check` shows no drift.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `docs(specs): add SPEC-29 live activity board and ADR-0046` | This spec, ADR-0046, `docs/adr/README.md`, `docs/specs/README.md` |
-| 2 | `feat(contracts): add activity shapes and inbox sort` | Contracts, fixtures, `make gen` outputs |
-| 3 | `feat(db): add activity cards and steps` | Migration 0014, its tests, `EXPECTED_TABLES`, the API's generated schema |
-| 4 | `feat(api): record email arrivals on the activity board` | `apps/api/src/activity/`, intake service, Gmail sync, `GET /v1/activity`, stream fan-out, config, tests |
-| 5 | `feat(workflow): record scan, match and agent steps live` | `activity.py`, `intake.py`, `checking.py`, agent recorder hook, tests |
-| 6 | `feat(workflow): record timers, sends and activity retention` | Scheduler, action runner, retention, tests |
-| 7 | `feat(web): add the live activity page` | `/live`, navigation, API client, stream hook, tests |
-| 8 | `feat(inbox): sort newest first and put triage first` | Case list query and cursor, inbox Sort control, tests |
-| 9 | `build(deploy): add activity settings` | `.env.example`, `deploy/compose/app.yml` |
-
 ## Agent notes
 
 - Write each card change in the same transaction as the work it describes, and `pg_notify` in that transaction (as `cases.notify` does). The one exception is the agent's tool steps, which have no transaction of their own: write them on a short separate connection from the recorder hook, and accept that a run that later fails leaves its tool steps visible (the card then ends Failed).
 - Keep the hook in the workflow (`agent/`), not in `lanyard_agent_tools`: the tools package stays free of database code.
 - Correlate by `upload_id` from intake to `handle_files_ready`, then by `case_id` and the open card for that case. One case can have two open cards (an email and a timer); each step names its card by ID.
 - Mask the subject before storing it, with `apps/api/src/logging/mask.ts` in the API and `py_common.masking` in the workflow (rule 12); never store the body.
-- The parallel UI session restyles the inbox (`HANDOFF-UI-REVAMP.md` item 3) and owns uncommitted edits in `inbox/page.tsx` and `inbox-table.tsx`, `access.ts` and `nav-icons.tsx`. Re-read them before editing and build on their version.
-- Migration 0014 depends on 0013 (SPEC-28), which depends on 0012 (the UI session): commit them in that order.
+- Migration 0014 depends on 0013 (SPEC-28), which depends on 0012.
 - Notification payloads carry IDs only; the API reads the card from Postgres under the user's tenant before sending it.
 
 ## Approaches considered

@@ -1,8 +1,8 @@
 # SPEC-16 · Review and approvals
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 3 · People and flows | Done | Simple (full behaviour) · Must (scope R10; never cut) | `spec/16-review-and-approvals` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 3 · People and flows | Done | Simple (full behaviour) · Must (scope R10; never cut) |
 
 ## Goal
 
@@ -38,41 +38,31 @@ SPEC-15.
 - [x] An edited email is sent once, with the edits.
 - [x] A replayed decision message changes nothing; a re-run node repeats no side effect.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(workflow): pause cases for review with a review packet` | Review node |
-| 2 | `feat(workflow): resume cases from review decisions` | Consumer, resume logic |
-| 3 | `feat(workflow): require approval for outbound actions` | Act-step interrupts |
-| 4 | `feat(api): add review and approval endpoints` | API routes |
-| 5 | `feat(workflow): record corrections as dataset candidates` | Correction capture |
-
 ## Agent notes
 
 Follow the LangGraph interrupt rules: no broad `try/except` around `interrupt()`, stable order, side effects after the interrupt.
 
 ## Review additions
 
-**R16-1 · Record the UK right-to-work check** (REVIEW G21, PRD human control, Act 2). `POST /cases/{id}/rtw-check` (coordinator or compliance lead) stores the coordinator's result of the official online check (method, date, result, reference) in `rtw_checks` and in case history, then resumes the case for a fresh gate pass. Lanyard never performs the check. Lands in commits 2 and 4.
+**R16-1 · Record the UK right-to-work check** (REVIEW G21, PRD human control, Act 2). `POST /cases/{id}/rtw-check` (coordinator or compliance lead) stores the coordinator's result of the official online check (method, date, result, reference) in `rtw_checks` and in case history, then resumes the case for a fresh gate pass. Lanyard never performs the check.
 
 - [x] After Priya's share code arrives and the coordinator records a passing check, her case moves on to Client sign-off.
 
-**R16-2 · Correct an extracted value** (REVIEW G22, PRD H29). `POST /cases/{id}/corrections` changes one field, stores old and new values with the reason in `field_corrections` and case history, re-runs the code checks that depend on the field and a gate pass without re-reading the documents. Lands in commits 2 and 4.
+**R16-2 · Correct an extracted value** (REVIEW G22, PRD H29). `POST /cases/{id}/corrections` changes one field, stores old and new values with the reason in `field_corrections` and case history, re-runs the code checks that depend on the field and a gate pass without re-reading the documents.
 
 - [x] Correcting a misread date of birth clears the conflict reason and records the change with the reviewer's name.
 
-**R16-3 · Triage and unknown documents** (PRD B6, edge cases). Review decisions `assign_placement` (the coordinator picks the placement for an unmatched or ambiguous email; the case then runs Checking) and `set_document_type` (the coordinator names an `unknown` document; it is re-read with that schema). Lands in commit 2.
+**R16-3 · Triage and unknown documents** (PRD B6, edge cases). Review decisions `assign_placement` (the coordinator picks the placement for an unmatched or ambiguous email; the case then runs Checking) and `set_document_type` (the coordinator names an `unknown` document; it is re-read with that schema).
 
 - [x] A triage case for Kasun's two placements, assigned to Lumio, continues as his Lumio case.
 
-**R16-4 · Batch approval of drafted requests** (REVIEW G23, C03, PRD H31, Act 3). `POST /approvals/batch` approves a list of pending approvals that are all candidate requests rendered from a template (not sign-off requests, not client-system writes). Each item is still previewed in the UI; each gets its own `approvals` status and audit entry; the batch counts as one coordinator touch in metrics. Per-reason case review is never batched. Lands in commit 4.
+**R16-4 · Batch approval of drafted requests** (REVIEW G23, C03, PRD H31, Act 3). `POST /approvals/batch` approves a list of pending approvals that are all candidate requests rendered from a template (not sign-off requests, not client-system writes). Each item is still previewed in the UI; each gets its own `approvals` status and audit entry; the batch counts as one coordinator touch in metrics. Per-reason case review is never batched.
 
 - [x] Batch-approving every drafted Orbit roster request sends each email exactly once; a batch that includes a sign-off request is refused.
 
-**R16-5 · Withdraw, reject and close** (REVIEW G35, Arch §8). Review decision `withdraw` (candidate withdrew) and `reject` move the case to Closed with a reason; Client sign-off `reject` (SPEC-18) returns to Needs review. Lands in commit 2.
+**R16-5 · Withdraw, reject and close** (REVIEW G35, Arch §8). Review decision `withdraw` (candidate withdrew) and `reject` move the case to Closed with a reason; Client sign-off `reject` (SPEC-18) returns to Needs review.
 
-**R16-6 · Sampled audit of automatic approvals** (REVIEW G37, Arch §15, Should). A setting per client (Lumio 5%) puts a random sample of automatically Ready cases into an audit queue for a reviewer after the fact; it does not block Ready. The result is a measured wrong-Ready signal. Lands in commit 5, or cut if behind.
+**R16-6 · Sampled audit of automatic approvals** (REVIEW G37, Arch §15, Should). A setting per client (Lumio 5%) puts a random sample of automatically Ready cases into an audit queue for a reviewer after the fact; it does not block Ready. The result is a measured wrong-Ready signal.
 
 - [x] With the sample rate at 100%, every automatic Ready appears in the audit queue.
 

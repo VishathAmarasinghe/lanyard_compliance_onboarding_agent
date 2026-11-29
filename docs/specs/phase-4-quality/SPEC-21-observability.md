@@ -1,8 +1,8 @@
 # SPEC-21 · Observability
 
-| Phase | Status | Scope level · priority | Branch |
-| --- | --- | --- | --- |
-| 4 · Quality | Done | Full · Must (scope P4) | `spec/21-observability` |
+| Phase | Status | Scope level · priority |
+| --- | --- | --- |
+| 4 · Quality | Done | Full · Must (scope P4) |
 
 ## Goal
 
@@ -37,37 +37,27 @@ SPEC-14.
 - [x] A test fixture containing a NIC produces exported spans without it.
 - [x] The dashboard loads with live data.
 
-## Commit plan
-
-| # | Message | Stage |
-| --- | --- | --- |
-| 1 | `feat(telemetry): instrument API and workers with OpenTelemetry` | SDK setup, spans |
-| 2 | `feat(telemetry): carry trace context through messages` | Envelope changes |
-| 3 | `feat(telemetry): trace agent runs in Langfuse` | Callback handler |
-| 4 | `build(ops): add collector with redaction and the ops stack` | `deploy/otel/`, `ops.yml` |
-| 5 | `build(ops): add Grafana dashboard and alert rules` | `deploy/grafana/` |
-
 ## Agent notes
 
 Langfuse's OTLP endpoint accepts HTTP only, not gRPC. Langfuse v4 evaluates observations, not whole traces.
 
 ## Review additions
 
-**R21-1 · Every span in §23, with its attributes.** `invoke_workflow`, `scan` (verdict, true type, signature age), `invoke_agent` (budget used, proposed route, degraded), `chat` (snapshot, prompt name and version, tokens, cost), `execute_tool` (masked arguments), `retrieval` (collection, filters, rerank scores, "no rule found"), `policy_gate` (proposed and final route, changed conditions), `action` (idempotency key, external ID). Lands in commit 1.
+**R21-1 · Every span in §23, with its attributes.** `invoke_workflow`, `scan` (verdict, true type, signature age), `invoke_agent` (budget used, proposed route, degraded), `chat` (snapshot, prompt name and version, tokens, cost), `execute_tool` (masked arguments), `retrieval` (collection, filters, rerank scores, "no rule found"), `policy_gate` (proposed and final route, changed conditions), `action` (idempotency key, external ID).
 
 - [x] A test trace of Kasun's Lumio case contains each span type above.
 
-**R21-2 · Trace link and cost per client** (REVIEW G24, G25, scope P4, PRD NFR). Store the trace ID on `agent_runs` and the case so the case page (SPEC-17) links to the trace. The dashboard shows cost per case and per client, from `agent_runs` and the `chat` spans. Lands in commits 3 and 5.
+**R21-2 · Trace link and cost per client** (REVIEW G24, G25, scope P4, PRD NFR). Store the trace ID on `agent_runs` and the case so the case page (SPEC-17) links to the trace. The dashboard shows cost per case and per client, from `agent_runs` and the `chat` spans.
 
 - [x] The case page's trace link opens the matching trace.
 
-**R21-3 · Redaction covers what the masking helper covers** (REVIEW G28). The collector's redaction processor masks the same set as `py_common` `mask()` (NIC old and new, passport numbers, bank account numbers, dates of birth, email addresses, phone numbers), as the second layer. Lands in commit 4.
+**R21-3 · Redaction covers what the masking helper covers** (REVIEW G28). The collector's redaction processor masks the same set as `py_common` `mask()` (NIC old and new, passport numbers, bank account numbers, dates of birth, email addresses, phone numbers), as the second layer.
 
 - [x] A span attribute with a synthetic passport number and phone number is exported masked.
 
-**R21-4 · Corrections as Langfuse scores** (SPEC-16 Builds). Coordinator corrections and review decisions are sent as Langfuse scores on the run's observations. Lands in commit 3.
+**R21-4 · Corrections as Langfuse scores** (SPEC-16 Builds). Coordinator corrections and review decisions are sent as Langfuse scores on the run's observations.
 
-**R21-5 · More alerts from §23.** Add: a jump in cost per case, corrections or degraded runs; error-rate spikes; a prompt watchdog mismatch (fired by SPEC-22); a case parked as "model unavailable" too long. Lands in commit 5.
+**R21-5 · More alerts from §23.** Add: a jump in cost per case, corrections or degraded runs; error-rate spikes; a prompt watchdog mismatch (fired by SPEC-22); a case parked as "model unavailable" too long.
 
 ## Decisions log
 
