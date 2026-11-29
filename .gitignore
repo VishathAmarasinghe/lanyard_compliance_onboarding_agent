@@ -12,6 +12,9 @@ credentials*.json
 service-account*.json
 token*.json
 .claude/settings.local.json
+# Plain-text logins kept beside the repo for convenience (never committed), and the VPS note.
+/credentials/
+/VPS.txt
 
 # Python
 __pycache__/

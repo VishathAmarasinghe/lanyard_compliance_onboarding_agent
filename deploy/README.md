@@ -75,6 +75,59 @@ The settings are one SOPS-encrypted dotenv file, `deploy/env/production.sops.env
 - **New VM or new domain:** run `python3 deploy/scripts/new-production-env.py --domain <domain> --openai-key-file .env > /tmp/p.env`, then `sops encrypt --filename-override deploy/env/production.sops.env --input-type dotenv --output-type dotenv /tmp/p.env > deploy/env/production.sops.env`, then `rm /tmp/p.env`. Every secret is freshly generated.
 - **Never** commit the age private key, a decrypted file, `.env` or `VPS.txt`.
 
+## Connect a mailbox
+
+An admin connects the agency's Gmail mailbox at **Settings → Email** (`/admin/email`) with Google's sign-in (SPEC-28, ADR-0045). The API reads new email from that mailbox, and the action runner sends from it. The operator sets up Google Cloud once; after that, connecting, checking, reconnecting and disconnecting are done in the app, with no redeploy.
+
+**1. Google Cloud, once per project** (console.cloud.google.com, the project that will own Lanyard's OAuth app):
+
+1. **APIs:** enable the **Gmail API** and the **Cloud Pub/Sub API**.
+2. **Consent screen** (Google Auth Platform → Branding, Audience, Data access):
+   - User type: **Internal** if the mailbox is on a Google Workspace domain you administer. Otherwise **External**; then add the mailbox's address under Test users.
+   - Scopes: `openid`, `email`, `.../auth/gmail.readonly`, `.../auth/gmail.send`.
+3. **OAuth client** (Clients → Create client): type **Web application**. Authorised redirect URI: `https://<domain>/v1/admin/mailbox/oauth/callback`. This is the **web** domain, not `api.`, because Caddy sends `/v1` to the API there. It must match `GOOGLE_OAUTH_REDIRECT_URI` exactly. Keep the client ID and the client secret.
+4. **Pub/Sub topic:** create a topic, for example `lanyard-gmail`. On the topic, grant `gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role. If an organisation policy restricts sharing to your domain, add an exception for that account.
+5. **Push subscription:** create a service account for the push, for example `lanyard-push`, with no roles. Then create a subscription on the topic:
+   - Delivery type **Push**. Endpoint `https://api.<domain>/v1/webhooks/email`.
+   - **Enable authentication**, with that service account. Audience: `https://api.<domain>/v1/webhooks/email`, the value of `GMAIL_PUSH_AUDIENCE`.
+   - Older projects may also need the Pub/Sub service agent to hold **Service Account Token Creator** on that service account.
+
+**2. Settings** (`sops edit deploy/env/production.sops.env`, see "Configuration"):
+
+```dotenv
+GOOGLE_OAUTH_CLIENT_ID=<client ID>.apps.googleusercontent.com
+LANYARD_SECRET_GOOGLE_OAUTH_CLIENT=<client secret>
+GOOGLE_OAUTH_REDIRECT_URI=https://<domain>/v1/admin/mailbox/oauth/callback
+LANYARD_SECRET_MAILBOX_TOKEN_KEY=<openssl rand -base64 32>   # new-production-env.py makes one
+EMAIL_MODE=push
+GMAIL_MAILBOX=<the mailbox address>
+GMAIL_PUBSUB_TOPIC=projects/<project>/topics/lanyard-gmail
+GMAIL_PUSH_AUDIENCE=https://api.<domain>/v1/webhooks/email
+GMAIL_PUSH_SERVICE_ACCOUNT=lanyard-push@<project>.iam.gserviceaccount.com
+ACTIONS_EMAIL_TRANSPORT=auto
+```
+
+- `ACTIONS_EMAIL_TRANSPORT=auto` sends from the connected mailbox when there is one, and through Mailpit when there is none. `gmail` holds email until a mailbox is connected.
+- A settings file generated before SPEC-28 lacks `LANYARD_SECRET_MAILBOX_TOKEN_KEY`. Add one. In production, with `GOOGLE_OAUTH_CLIENT_ID` set, the API refuses to start with `.env.example`'s dummy key.
+- Changing the key makes the stored sign-in unreadable. The mailbox then shows "Needs reconnecting" and an admin reconnects it. No email is lost.
+- Remove the old `GMAIL_READ_CREDENTIALS` and `GMAIL_SEND_CREDENTIALS` lines if they are still there. Nothing reads them now.
+
+Commit, then release. To apply now, copy the file into the current release and run `$C up -d api api-2 action-runner`.
+
+**3. Connect:** sign in to Lanyard as an admin and open Settings → Email. Click **Connect Gmail** and sign in as the mailbox. Leave both Gmail permissions ticked. The page should show "Connected", "Reads email" and "Sends replies", plus a "Gmail notifications until" date: the watch, which the API renews daily. Send an email with an attachment to the mailbox. It should become a case within a minute.
+
+**On a laptop** (`EMAIL_MODE=pull`, no public endpoint):
+- Use a **Pull** subscription instead of the push one. Give a service account the **Pub/Sub Subscriber** role on it, and put its JSON key, on one line, in `.env` as `LANYARD_SECRET_GMAIL_PUBSUB`.
+- Set `GMAIL_PUBSUB_SUBSCRIPTION`.
+- Add `http://localhost:3000/v1/admin/mailbox/oauth/callback` to the OAuth client's redirect URIs, and set `GOOGLE_OAUTH_REDIRECT_URI` to it.
+
+**Limits while the consent screen is External and in "Testing":**
+- Google expires the refresh token after **7 days**. The page then shows "Needs reconnecting", and one click on Reconnect resumes from where reading stopped.
+- At most **100** test users.
+- An Internal consent screen on Workspace has neither limit. Publishing an External app with the restricted Gmail scopes needs Google's verification.
+
+**Signed test webhook:** while `WEBHOOK_HMAC_SECRET` is set, the signed test webhook keeps working beside push, so the smoke test and `make eval` do not change.
+
 ## Releases
 
 `release.yml` (see the comment at its top):

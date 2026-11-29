@@ -12,6 +12,8 @@
 .env
 .env.*
 !.env.example
+credentials
+VPS.txt
 coverage
 dist
 build

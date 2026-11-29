@@ -37,6 +37,8 @@ SPECIAL = {
     "LANGFUSE_SECRET_KEY",
     "LANGFUSE_ENCRYPTION_KEY",
     "ADMIN_BASIC_AUTH_HASH",
+    "LANYARD_SECRET_GOOGLE_OAUTH_CLIENT",
+    "LANYARD_SECRET_MAILBOX_TOKEN_KEY",
 }
 
 
@@ -109,6 +111,11 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             "LANGFUSE_PUBLIC_KEY": f"pk-lf-{uuid.uuid4()}",
             "LANGFUSE_SECRET_KEY": f"sk-lf-{uuid.uuid4()}",
             "LANGFUSE_ENCRYPTION_KEY": secrets.token_hex(32),
+            # Settings → Email (SPEC-28): the refresh token is sealed under 32 random bytes. The
+            # OAuth client's secret comes from Google Cloud; the operator adds it with the client ID
+            # (deploy/README.md, "Connect a mailbox").
+            "LANYARD_SECRET_MAILBOX_TOKEN_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
+            "LANYARD_SECRET_GOOGLE_OAUTH_CLIENT": "",
         }
     )
 
@@ -123,6 +130,8 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             "S3_ALLOWED_ORIGINS": f"https://{domain}",
             "SIGNOFF_BASE_URL": f"https://{domain}",
             "GMAIL_PUSH_AUDIENCE": f"https://api.{domain}/v1/webhooks/email",
+            # Google's redirect lands on the web origin; Caddy sends /v1 there to the API.
+            "GOOGLE_OAUTH_REDIRECT_URI": f"https://{domain}/v1/admin/mailbox/oauth/callback",
             "ACTIONS_MESSAGE_ID_DOMAIN": domain,
             "MCP_SERVER_ALLOWED_HOSTS": (
                 f"localhost:*,127.0.0.1:*,mcp-server:*,api.{domain},api.{domain}:*"
