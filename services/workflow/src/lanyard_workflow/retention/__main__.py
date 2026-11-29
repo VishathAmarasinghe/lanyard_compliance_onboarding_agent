@@ -25,7 +25,14 @@ async def _run(args: argparse.Namespace) -> int:
         out = []
         for tenant in ServiceSettings(service_name="retention").tenant_ids():
             report = await job.run(tenant, now=now, client=args.client, dry_run=args.dry_run)
-            out.append({"tenant": tenant, "dry_run": report.dry_run, "cases": report.cases})
+            out.append(
+                {
+                    "tenant": tenant,
+                    "dry_run": report.dry_run,
+                    "cases": report.cases,
+                    "policy_files": report.policy_files,
+                }
+            )
         print(json.dumps(out, indent=2, default=str))
     finally:
         await db.dispose()

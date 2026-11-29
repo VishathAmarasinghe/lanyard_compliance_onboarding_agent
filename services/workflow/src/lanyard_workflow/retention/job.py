@@ -12,6 +12,9 @@ transaction per case:
    trigger refuses anything else) and keep the events and the audit log;
 4. close the case if it is still open, and record the deletion in the audit log and the case.
 
+The run also deletes the original files of policy versions deleted on the knowledge screen
+(`policy_files.py`, migration 0015).
+
 `dry_run` lists what would be deleted and changes nothing. Running it twice deletes nothing the
 second time: a case with a `retention_deleted` event is skipped.
 """
@@ -32,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import cases
+from lanyard_workflow.retention.policy_files import purge_policy_files, queued_policy_files
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +50,7 @@ class CleanStore(Protocol):
 class RetentionReport:
     dry_run: bool
     cases: list[dict[str, Any]] = field(default_factory=list)
+    policy_files: list[str] = field(default_factory=list)
 
     @property
     def deleted(self) -> int:
@@ -145,6 +150,13 @@ class RetentionJob:
                 log.exception("retention failed for a case; it is retried next run")
                 continue
             report.cases.append(item)
+        queued = await queued_policy_files(self.db, tenant)
+        if dry_run:
+            report.policy_files = [key for _, key in queued]
+        elif queued:  # the store (and its credentials) only when there is a file to delete
+            report.policy_files = await purge_policy_files(
+                self.db, tenant, self.store(), self.bucket
+            )
         log.info(
             "retention run",
             extra={"tenant": tenant, "cases": report.deleted, "dry_run": dry_run},
