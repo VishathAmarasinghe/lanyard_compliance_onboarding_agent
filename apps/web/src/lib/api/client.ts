@@ -10,11 +10,13 @@ import {
   CaseDetailSchema,
   CaseListResponseSchema,
   CaseRecordSchema,
+  ClientInfoSchema,
   ClientListResponseSchema,
   ClientRulesResponseSchema,
   ClientSettingsResponseSchema,
   CurrentUserSchema,
   DecisionAcceptedSchema,
+  KnowledgeDocumentContentSchema,
   KnowledgeDocumentListSchema,
   KnowledgeDocumentSchema,
   KnowledgeSearchResponseSchema,
@@ -31,6 +33,7 @@ import {
   type ApprovalDecision,
   type CaseListQuery,
   type CaseReviewDecision,
+  type ClientCreate,
   type ClientRulesUpdate,
   type ClientSettings,
   type EmailPurpose,
@@ -170,6 +173,9 @@ export const api = {
 
   // Admin (SPEC-20)
   clients: () => request("/admin/clients", ClientListResponseSchema),
+  createClient: (body: ClientCreate) =>
+    request("/admin/clients", ClientInfoSchema, { method: "POST", body }),
+  deleteClient: (id: string) => request(`/admin/clients/${enc(id)}`, null, { method: "DELETE" }),
   clientSettings: (id: string) =>
     request(`/admin/clients/${enc(id)}/settings`, ClientSettingsResponseSchema),
   saveClientSettings: (id: string, settings: ClientSettings) =>
@@ -192,11 +198,15 @@ export const api = {
   updateUser: (id: string, body: UserUpdate) =>
     request(`/admin/users/${enc(id)}`, UserListResponseSchema, { method: "PUT", body }),
   knowledge: () => request("/admin/knowledge", KnowledgeDocumentListSchema),
+  knowledgeContent: (id: string) =>
+    request(`/admin/knowledge/${enc(id)}/content`, KnowledgeDocumentContentSchema),
   setKnowledgeActive: (id: string, active: boolean) =>
     request(`/admin/knowledge/${enc(id)}`, KnowledgeDocumentSchema, {
       method: "PATCH",
       body: { active },
     }),
+  deleteKnowledge: (id: string) =>
+    request(`/admin/knowledge/${enc(id)}`, null, { method: "DELETE" }),
   searchKnowledge: (body: KnowledgeSearchRequest) =>
     request("/admin/knowledge/search", KnowledgeSearchResponseSchema, { method: "POST", body }),
   uploadPolicy: async (scope: string, file: File) => {

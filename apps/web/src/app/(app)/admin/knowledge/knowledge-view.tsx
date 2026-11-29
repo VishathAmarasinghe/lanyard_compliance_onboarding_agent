@@ -8,16 +8,29 @@ import type {
   ContractType,
   Country,
   IngestionStatus,
+  KnowledgeDocument,
   KnowledgeSearchResponse,
   UserRole,
 } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, Upload } from "lucide-react";
+import { Eye, Search, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { FieldProblems } from "@/components/admin/json-editor";
+import { PageHeader } from "@/components/common/page-header";
+import { PolicyViewer } from "@/components/knowledge/policy-viewer";
 import { ToneBadge } from "@/components/state-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -138,8 +151,81 @@ function UploadCard({ role }: { role: UserRole }) {
   );
 }
 
+/** Why a version cannot be deleted from this row, or null when it can (the API decides the rest:
+ * a version a case decision relied on is refused with its reason). */
+function deleteBlocker(d: KnowledgeDocument): string | null {
+  if (d.status === "scanning" || d.status === "ingesting") return "Wait until it is processed.";
+  if (d.active) return "Switch it off first.";
+  return null;
+}
+
+function DeletePolicy({ doc }: { doc: KnowledgeDocument }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => api.deleteKnowledge(doc.document_id),
+    onSuccess: () => {
+      toast.success(`${doc.title} ${doc.version} deleted.`);
+      setOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "knowledge"] });
+    },
+    onError: (error) => {
+      setOpen(false);
+      toast.error(problemText(error), { duration: 10_000 });
+    },
+  });
+  const blocker = deleteBlocker(doc);
+  return (
+    <>
+      <span title={blocker ?? `Delete ${doc.title} ${doc.version}`}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={`Delete ${doc.title} ${doc.version}`}
+          data-testid={`delete-policy-${doc.document_id}`}
+          className="text-muted-foreground hover:text-destructive"
+          disabled={blocker !== null}
+          onClick={() => setOpen(true)}
+        >
+          <Trash2 />
+        </Button>
+      </span>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {doc.title} {doc.version}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Its indexed passages are removed from the agent&apos;s search at once, and its
+              original file is deleted by the next nightly retention run. This cannot be undone. A
+              version that any case decision relied on is kept so the decision stays explainable;
+              switch it off instead.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="delete-policy-confirm"
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                remove.mutate();
+              }}
+            >
+              {remove.isPending ? "Deleting…" : "Delete version"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 function Versions() {
   const queryClient = useQueryClient();
+  const [opened, setOpened] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["admin", "knowledge"],
     queryFn: () => api.knowledge(),
@@ -174,12 +260,25 @@ function Versions() {
               <TableHead>Effective</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
+              <TableHead className="w-32" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {query.data.items.map((d) => (
               <TableRow key={d.document_id} data-testid={`knowledge-${d.document_id}`}>
-                <TableCell>{d.title}</TableCell>
+                <TableCell className="font-medium">
+                  {d.status === "ready" ? (
+                    <button
+                      type="button"
+                      className="text-left hover:text-primary hover:underline"
+                      onClick={() => setOpened(d.document_id)}
+                    >
+                      {d.title}
+                    </button>
+                  ) : (
+                    d.title
+                  )}
+                </TableCell>
                 <TableCell className="text-xs">{d.version}</TableCell>
                 <TableCell className="text-xs">{d.scope}</TableCell>
                 <TableCell className="text-xs">{d.effective_date}</TableCell>
@@ -194,10 +293,25 @@ function Versions() {
                     onCheckedChange={(active) => activate.mutate({ id: d.document_id, active })}
                   />
                 </TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid={`open-policy-${d.document_id}`}
+                      disabled={d.status !== "ready"}
+                      onClick={() => setOpened(d.document_id)}
+                    >
+                      <Eye /> Open
+                    </Button>
+                    <DeletePolicy doc={d} />
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        <PolicyViewer documentId={opened} onClose={() => setOpened(null)} />
       </CardContent>
     </Card>
   );
@@ -306,7 +420,7 @@ function TestSearch() {
         </form>
         <FieldProblems problems={search.isError ? problemsOf(search.error) : []} />
         {result && result.no_rule_found && (
-          <p className="text-sm text-amber-700" data-testid="search-no-rule">
+          <p className="text-sm text-warning" data-testid="search-no-rule">
             No rule found: nothing scored high enough to cite.
           </p>
         )}
@@ -342,13 +456,10 @@ function TestSearch() {
 export function KnowledgeView({ role }: { role: UserRole }) {
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Knowledge</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Policy documents the agent cites. Uploads are scanned like any untrusted file before
-          ingestion; only active versions are searched.
-        </p>
-      </div>
+      <PageHeader
+        title="Knowledge"
+        description="Policy documents the agent cites. Open one to read the original and the passages the agent searches. Uploads are scanned like any untrusted file before ingestion; only active versions are searched."
+      />
       <UploadCard role={role} />
       <Versions />
       <TestSearch />
