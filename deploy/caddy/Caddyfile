@@ -42,10 +42,14 @@
 }
 
 (admin_gate) {
-	@outside not remote_ip {$ADMIN_ALLOWED_IPS}
-	respond @outside "Forbidden" 403
-	basic_auth {
-		{$ADMIN_BASIC_AUTH_USER} {$ADMIN_BASIC_AUTH_HASH}
+	# `route` keeps this order: outsiders get 403 before any password prompt (Caddy's default
+	# directive order would run basic_auth first).
+	route {
+		@outside not remote_ip {$ADMIN_ALLOWED_IPS}
+		respond @outside "Forbidden" 403
+		basic_auth {
+			{$ADMIN_BASIC_AUTH_USER} {$ADMIN_BASIC_AUTH_HASH}
+		}
 	}
 }
 

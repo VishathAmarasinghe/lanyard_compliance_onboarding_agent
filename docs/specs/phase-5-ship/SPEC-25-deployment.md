@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 5 · Ship | Not started | Simple · Must for one-command local start; hosted deployment is Could (cut line 3) | `spec/25-deployment` |
+| 5 · Ship | Done (the tag path awaits its first tagged run) | Simple · Must for one-command local start; hosted deployment is Could (cut line 3) | `spec/25-deployment` |
 
 ## Goal
 
@@ -36,10 +36,10 @@ SPEC-24.
 
 ## Acceptance
 
-- [ ] Following the runbook takes a fresh VM to a running stack.
+- [x] Following the runbook takes a fresh VM to a running stack. (The VPS was fresh Ubuntu 24.04 on 2026-11-28: bootstrap, then releases `3e6dc7444c78` and `fb0e22c`; all 9 hosts answer with valid certificates.)
 - [ ] A release tag deploys only after approval.
-- [ ] Breaking `/readyz` on purpose triggers a rollback to the previous SHAs.
-- [ ] One backup has been restored successfully.
+- [x] Breaking `/readyz` on purpose triggers a rollback to the previous SHAs. (2026-11-29: release `deadbeef0001` pointed both API replicas at a missing Valkey; `api /readyz failed`, then `rolled back to fb0e22c…`, recorded in `state/history`.)
+- [x] One backup has been restored successfully. (2026-11-29: `restore.sh test` on the first nightly backup; every table's count matched live.)
 
 ## Commit plan
 
@@ -61,7 +61,7 @@ Migrations must be expand-and-contract, so rollback never needs a down-migration
 
 **R25-1 · Every process in the production files** (REVIEW G36). Start from the `deploy/compose/app.yml` entries the service specs added and include every process: API (2 replicas), web, scan worker with ClamAV and freshclam, workflow workers per lane, action runner, outbox relay, scheduler, prompt watchdog, ingestion worker, model server, fake Orbit MCP server (demo), optional Lanyard MCP server, OTel collector. Containers run as non-root with read-only root filesystems where possible, `no-new-privileges` and dropped capabilities (Arch §20). Lands in commit 1.
 
-- [ ] `docker compose config` on the app VM file lists every process above.
+- [x] `docker compose config` on the app VM file lists every process above.
 
 **R25-2 · The egress allow-list** (Arch §20; providers decided 2026-11-27). Lands in commit 2. Allow only:
 
@@ -74,16 +74,16 @@ Migrations must be expand-and-contract, so rollback never needs a down-migration
 
 The API joins `egress` only for the Google hosts (Gmail fetch, pull mode, OIDC key fetch). Workers keep the rest. The Pub/Sub push endpoint is reached through Caddy, as any webhook is.
 
-- [ ] A request from a workflow container to an unlisted host is refused by the proxy.
+- [x] A request from a workflow container to an unlisted host is refused by the proxy. (`example.com` → 403 from the proxy; `api.openai.com` allowed; a direct connection has no route.)
 
-**R25-3 · Queue-depth autoscaler and connection pooling** (REVIEW G46, Arch §22, Could). A small script reads queue depth and oldest-message age per lane and runs `docker compose up --scale` within a minimum and maximum per service; PgBouncer with one pool per service. New commit 8, or cut.
+**R25-3 · Queue-depth autoscaler and connection pooling** (REVIEW G46, Arch §22, Could). **Cut** for this build (decisions log, 2026-11-29). A small script reads queue depth and oldest-message age per lane and runs `docker compose up --scale` within a minimum and maximum per service; PgBouncer with one pool per service. New commit 8, or cut.
 
 **R25-4 · If hosting is cut** (cut line 3). The video is recorded against the local stack (`make up`), and the README says so. `deploy/` still holds the files written so far, marked as untested where they are.
 
 **R25-5 · A database UI at `db.lanyard.vishathamarasinghe.com`** (user request, 2026-11-28). pgAdmin 4, pinned to an exact version, on the internal `admin` network (Caddy's side), `core` (its only route to Lanyard's Postgres) and `langfuse` (Langfuse's), with no published port. Caddy serves it behind the admin gate: basic auth, plus an optional IP allow-list (`ADMIN_ALLOWED_IPS`, open by default because the operators' addresses change; decisions log). pgAdmin keeps its own logins (the first admin's email and password come from the SOPS file). `deploy/pgadmin/servers.json` pre-registers two connections with a password file written by the `ops-setup` job: Lanyard's Postgres as a new `lanyard_readonly` role (SELECT and read-only transactions only, under row-level security with a default tenant, without `sessions` or `users.password_hash`; migration 0011) and Langfuse's Postgres as `langfuse_readonly`. Admin credentials are never pre-registered; a deliberate fix means typing them in. The migration lives in `packages/db` (outside this spec's paths; approved by this addition), with `POSTGRES_READONLY_USER` and `POSTGRES_READONLY_PASSWORD` in `.env.example`. VM only: the laptop already reaches Postgres on a `dev-ports.yml` port. Lands in commit 1 (compose and migration) and commit 2 (Caddy route).
 
-- [ ] Logged in as the read-only connection, an `UPDATE` on any Lanyard table is refused.
-- [ ] `db.lanyard.vishathamarasinghe.com` without the gate's credentials gets 401, and from outside `ADMIN_ALLOWED_IPS` (when set) 403.
+- [x] Logged in as the read-only connection, an `UPDATE` on any Lanyard table is refused. (Live, with pgAdmin's password file: `cannot execute UPDATE in a read-only transaction`; `users.password_hash` denied; Langfuse's role refuses DELETE.)
+- [x] `db.lanyard.vishathamarasinghe.com` without the gate's credentials gets 401, and from outside `ADMIN_ALLOWED_IPS` (when set) 403. (401 live; 403 with and without credentials checked on the same Caddyfile with a narrowed allow-list.)
 
 ## Decisions log
 
@@ -105,3 +105,9 @@ _Filled during the build._
 | 2026-11-29 | Approval before deploy | GitHub refuses required reviewers on this private repository's plan (HTTP 422), and the user asked for no branch rules. So a tag push only checks the images; the deploy runs when a person starts `release` by hand for that tag (workflow_dispatch), and that run is the approval | Claude |
 | 2026-11-29 | The first release | Built on the VM (`deploy.sh <id> --build`) from the working tree: the GHCR images of the committed SHAs cannot be pulled with the CLI's token (no `read:packages`). Later releases pull from GHCR through release.yml | Claude |
 | 2026-11-29 | Backups off the VM | `backup.sh` copies off the VM when `BACKUP_REMOTE` is set; no off-site target exists yet, so backups stay on the VM until the user provides one | Claude |
+| 2026-11-29 | Reranker timeouts on the VM | The first live run was degraded (`reranker failed (ReadTimeout)`): five parallel searches exceed 20 s here too. Production uses the settings SPEC-23 validated (0 of 43 runs degraded, retrieval benchmark unchanged): `SEARCH_RERANK_TIMEOUT_S=120`, `SEARCH_POLICY_TOOL_TIMEOUT_S=150`, `SEARCH_FUSED_LIMIT=10`. The next runs were not degraded | Claude |
+| 2026-11-29 | One-off jobs and paths | The jobs read the whole settings file, whose `.env.example` paths are laptop-relative (`PROMPTS_DIR=prompts`); `prod.yml` pins the four path settings to the images' own locations | Claude |
+| 2026-11-29 | What the smoke test proves | A route counts only from a decision made after the smoke email arrived (the sample's placement keeps one case across runs); a degraded run is reported, not failed, since a provider outage also degrades | Claude |
+| 2026-11-29 | Caddy directive order | The admin gate and Qdrant's redirect sit in `route` blocks: Caddy's default order runs `redir` and `basic_auth` before `respond`, which answered outsiders with a redirect or a password prompt | Claude |
+| 2026-11-29 | R25-3 | Cut: one VPS with the fixed worker pools carries the demo load; recorded as the growth path in architecture §22 | Claude |
+| 2026-11-29 | Follow-ups found live (other specs) | onnxruntime 1.32 sends Microsoft telemetry from the workers (the proxy refuses it; `onnxruntime.disable_telemetry_events()` at start-up belongs in SPEC-13/SPEC-12 code). Langfuse rejects about 1 span in 10 (`body: Invalid input`, ZodError) while the rest arrive (SPEC-21). The act-1 sample's contract date (11 Dec) differs from the seeded placement (14 Dec), so act 1 routes to review until SPEC-27's date-relative demo seed | Claude |
