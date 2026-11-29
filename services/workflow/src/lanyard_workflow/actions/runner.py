@@ -26,6 +26,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from lanyard_contracts.activity import ActivityStatus, ActivityStepStatus
 from lanyard_contracts.common import ActionType
 from lanyard_contracts.events import ActionRequestedEnvelope
 from lanyard_contracts.settings import SettingsError, load_client_settings
@@ -40,7 +41,7 @@ from py_common.telemetry import metrics as m
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from lanyard_workflow import cases
+from lanyard_workflow import activity, cases
 from lanyard_workflow.actions.adapters.base import (
     ActionAdapter,
     ActionContext,
@@ -138,6 +139,7 @@ async def load_case_context(conn: AsyncConnection, case_id: str) -> CaseContext:
 
 
 ESCALATE = frozenset({ActionType.UPDATE_CLIENT_SYSTEM})
+SENT = frozenset({ActionType.SEND_EMAIL, ActionType.NOTIFY_SLACK})
 
 
 class ActionRunner:
@@ -182,10 +184,33 @@ class ActionRunner:
             except Exception as error:
                 m.actions.add(1, {"type": action.type.value, "outcome": "failed"})
                 last = context.attempt >= RETRY_LIMIT
+                final = last or is_permanent(error) or isinstance(error, OutcomeUnknown)
                 if action.type in ESCALATE and (last or is_permanent(error)):
                     await self._escalate(ctx, action, error)
+                await self._card_failed(ctx, error, final=final)
                 raise
             m.actions.add(1, {"type": action.type.value, "outcome": "done"})
+
+    async def _card_failed(self, ctx: ActionContext, error: BaseException, *, final: bool) -> None:
+        """The action's card on the activity board (SPEC-29): retried, or failed for good."""
+        if isinstance(error, OutcomeUnknown):
+            outcome = "It may already have run and cannot be checked; a person must look"
+        elif final:
+            outcome = f"Failed: {mask(type(error).__name__)}"
+        else:
+            outcome = "Failed; it will be tried again"
+        try:
+            async with self.db.transaction(ctx.tenant_id) as conn:
+                await activity.send_finished(
+                    conn,
+                    ctx.tenant_id,
+                    ctx.idempotency_key,
+                    status=ActivityStatus.FAILED if final else ActivityStatus.RUNNING,
+                    outcome=outcome,
+                    step_status=ActivityStepStatus.FAILED if final else ActivityStepStatus.WARNING,
+                )
+        except Exception:
+            log.warning("activity send card not updated", exc_info=True)
 
     async def _escalate(self, ctx: ActionContext, action: Any, error: BaseException) -> None:
         """A write to the client's system failed for good: the case goes to a person as a
@@ -301,6 +326,20 @@ class ActionRunner:
             ).one()
             if row.status == "succeeded":
                 return "succeeded"
+            attempts = (
+                await conn.execute(
+                    text("SELECT attempts FROM action_runs WHERE idempotency_key = :key"),
+                    {"key": ctx.idempotency_key},
+                )
+            ).scalar_one()
+            await activity.send_started(
+                conn,
+                ctx.tenant_id,
+                ctx.case_id,
+                ctx.idempotency_key,
+                action.type.value,
+                int(attempts or 0) + 1,
+            )
             if row.status in ("running", "unknown"):
                 await conn.execute(
                     text(
@@ -383,4 +422,12 @@ class ActionRunner:
                 f"{action.type.value.replace('_', ' ').capitalize()} done",
                 payload={"action": action.type.value, "key": ctx.idempotency_key, **details},
             )
+        await activity.send_finished(
+            conn,
+            ctx.tenant_id,
+            ctx.idempotency_key,
+            status=ActivityStatus.DONE,
+            outcome="Sent" if action.type in SENT else "Done",
+            step_status=ActivityStepStatus.DONE,
+        )
         log.info("action done", extra={"key": ctx.idempotency_key, "action": action.type.value})

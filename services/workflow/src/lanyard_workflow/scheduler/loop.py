@@ -19,13 +19,15 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from lanyard_contracts.events import TimerFired, TimerKind, build_envelope
 from py_common.db import Database
 from py_common.outbox import write_outbox
 from py_common.telemetry import tracer
 from sqlalchemy import text
+
+from lanyard_workflow import activity
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +95,8 @@ class Scheduler:
         clock: Callable[[], datetime] | None = None,
         retention: Callable[[str, datetime], object] | None = None,
         retention_hour: int = 2,
+        activity_retention_hours: int | None = None,
+        activity_sweep_every: timedelta = timedelta(minutes=10),
     ) -> None:
         self.db = db
         self.tenants = tenants
@@ -100,12 +104,40 @@ class Scheduler:
         self.retention = retention
         self.retention_hour = retention_hour
         self._retention_done: dict[str, str] = {}
+        self.activity_retention_hours = activity_retention_hours
+        self.activity_sweep_every = activity_sweep_every
+        self._activity_swept: dict[str, datetime] = {}
+
+    async def sweep_activity(self, tenant: str, now: datetime) -> tuple[int, int]:
+        """The activity board's window (SPEC-29): close day-old running cards as stalled and
+        delete finished cards past `activity_retention_hours`."""
+        if self.activity_retention_hours is None:
+            return 0, 0
+        async with self.db.transaction(tenant) as conn:
+            closed, deleted = await activity.purge(
+                conn, now=now, retention_hours=self.activity_retention_hours
+            )
+        if closed or deleted:
+            log.info(
+                "activity board swept",
+                extra={"tenant_id": tenant, "stalled": closed, "deleted": deleted},
+            )
+        return closed, deleted
 
     async def tick(self) -> int:
         fired = 0
         now = self.clock()
         for tenant in self.tenants:
             fired += await fire_due(self.db, tenant, now=now)
+            last = self._activity_swept.get(tenant)
+            if self.activity_retention_hours is not None and (
+                last is None or now - last >= self.activity_sweep_every
+            ):
+                try:
+                    await self.sweep_activity(tenant, now)
+                except Exception:
+                    log.warning("activity sweep failed", exc_info=True)
+                self._activity_swept[tenant] = now
             day = now.date().isoformat()
             if (
                 self.retention is not None

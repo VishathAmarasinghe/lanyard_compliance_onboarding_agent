@@ -16,13 +16,14 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from lanyard_contracts.activity import ActivityKind, ActivityStage
 from py_common.db import Database
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError, StaleMessage
 from py_common.telemetry import workflow_span
 from sqlalchemy import text
 
-from lanyard_workflow import cases
+from lanyard_workflow import activity, cases
 from lanyard_workflow.graph import CaseThread, uncovered_uploads
 
 log = logging.getLogger(__name__)
@@ -51,6 +52,49 @@ class CaseRunner:
     async def _uncovered(self, tenant: str, case_id: str) -> list[str]:
         async with self._db.transaction(tenant) as conn:
             return await uncovered_uploads(conn, case_id)
+
+    async def _settle(self, tenant: str, case_id: str) -> None:
+        """The run paused: the case's cards on the activity board are done (SPEC-29)."""
+        try:
+            async with self._db.transaction(tenant) as conn:
+                waiting = await uncovered_uploads(conn, case_id)
+                await activity.settle_case(conn, case_id, waiting_uploads=waiting)
+        except Exception:
+            log.warning("activity cards not settled", exc_info=True, extra={"case_id": case_id})
+
+    async def _open_resume_card(self, tenant: str, case_id: str, signal: dict[str, str]) -> None:
+        """A resumed run (a decision, a timer, a sign-off, a withdrawal) gets its own card."""
+        kind = str(signal.get("kind", "signal"))
+        try:
+            async with self._db.transaction(tenant) as conn:
+                client = (
+                    await conn.execute(
+                        text("SELECT client_id FROM cases WHERE id = :id"), {"id": case_id}
+                    )
+                ).scalar_one_or_none()
+                if kind == "timer":
+                    timer = (
+                        await conn.execute(
+                            text("SELECT kind FROM scheduled_jobs WHERE id = CAST(:id AS uuid)"),
+                            {"id": signal.get("job_id")},
+                        )
+                    ).scalar_one_or_none()
+                    title = activity.TIMER_TITLES.get(str(timer), "Timer")
+                    card = await activity.open_card(
+                        conn, tenant, ActivityKind.TIMER, title, case_id=case_id, client_id=client
+                    )
+                    await activity.add_step(
+                        conn, card, ActivityStage.TIMER, "Timer fired", detail=title
+                    )
+                    return
+                title = activity.RESUME_TITLES.get(kind, "Case resumed")
+                card = await activity.open_card(
+                    conn, tenant, ActivityKind.RECHECK, title, case_id=case_id, client_id=client
+                )
+                stage = ActivityStage.SIGNOFF if kind == "signoff" else ActivityStage.REVIEW
+                await activity.add_step(conn, card, stage, f"{title} received")
+        except Exception:
+            log.warning("activity card not opened", exc_info=True, extra={"case_id": case_id})
 
     async def _step(self, tenant: str, case_id: str) -> bool:
         """Advance the thread once; False when there is nothing to do."""
@@ -94,6 +138,7 @@ class CaseRunner:
             if not snapshot.interrupts:
                 log.warning("case thread is not paused; signal not delivered")
                 return False
+            await self._open_resume_card(tenant, case_id, signal)
             await self._invoke(
                 tenant, case_id, str(signal.get("kind", "signal")), Command(resume=signal)
             )
@@ -101,6 +146,8 @@ class CaseRunner:
                 pass
         if await self._uncovered(tenant, case_id):
             await self.run(tenant, case_id)
+        else:
+            await self._settle(tenant, case_id)
         return True
 
     async def run(self, tenant: str, case_id: str) -> int:
@@ -120,6 +167,7 @@ class CaseRunner:
                 while await self._step(tenant, case_id):
                     steps += 1
             if not await self._uncovered(tenant, case_id):
+                await self._settle(tenant, case_id)
                 return steps
 
 

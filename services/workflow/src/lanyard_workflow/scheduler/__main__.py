@@ -35,6 +35,10 @@ class SchedulerSettings(BaseSettings):
     """Run the daily retention sweep (R18-1)."""
     retention_hour: int = Field(default=2, ge=0, le=23)
     """UTC hour after which the day's sweep runs."""
+    activity_retention_hours: int = Field(
+        default=3, ge=1, le=168, validation_alias="ACTIVITY_RETENTION_HOURS"
+    )
+    """How long a finished card stays on the activity board (SPEC-29); shared with the API."""
 
 
 async def serve() -> None:
@@ -61,6 +65,7 @@ async def serve() -> None:
         service.tenant_ids(),
         retention=retention,
         retention_hour=settings.retention_hour,
+        activity_retention_hours=settings.activity_retention_hours,
     )
     log.info("scheduler started", extra={"poll_seconds": settings.poll_seconds})
     try:

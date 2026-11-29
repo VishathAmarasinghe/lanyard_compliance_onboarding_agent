@@ -3,6 +3,7 @@ citation guard and budgets, around LangChain's limits and the model layer's stac
 
 Order, outermost first (`build_middleware`):
 
+    ActivityStepsMiddleware      each tool call shown live on the activity board (SPEC-29)
     TenantContextMiddleware      the server-side context is present and is this case's
     WallClockAndCostBudget       wall-clock and cost caps, before every model call
     RecordingModelCallLimit      ModelCallLimitMiddleware(run_limit, exit 'end'), noted
@@ -52,6 +53,7 @@ from lanyard_agent_tools import (
     validate_proposal,
 )
 from lanyard_tool_registry import ToolContext, ToolError, ToolUnavailable
+from lanyard_workflow.activity import LIVE_STEPS
 from lanyard_workflow.agent.settings import AgentSettings
 from py_common.llm import current_run
 from py_common.llm.middleware import RoleFallbackMiddleware, provider_of
@@ -72,6 +74,37 @@ def _context(runtime: Any) -> ToolContext | None:
 def _recorder(runtime: Any) -> RunRecorder | None:
     ctx = _context(runtime)
     return ctx.run if ctx is not None and isinstance(ctx.run, RunRecorder) else None
+
+
+class ActivityStepsMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
+    """Shows each tool call on the activity board while the run goes on (SPEC-29): a running
+    step when the call starts, finished when it returns. Only the tool's name and whether it
+    worked are written, never its arguments or its result. Outermost, so retries count as one
+    call. A no-op outside a Checking pass (no `LIVE_STEPS`)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tools = []
+
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
+        live = LIVE_STEPS.get()
+        if live is None:
+            return await handler(request)
+        steps = await live.started(str(request.tool_call["name"]))
+        try:
+            result = await handler(request)
+        except BaseException:
+            await live.finished(steps, ok=False, detail="The tool failed")
+            raise
+        failed = isinstance(result, ToolMessage) and result.status == "error"
+        await live.finished(
+            steps, ok=not failed, detail="The tool reported a problem" if failed else None
+        )
+        return result
 
 
 class TenantContextMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
@@ -272,6 +305,7 @@ def build_middleware(
 ) -> list[AgentMiddleware[Any, Any, Any]]:
     """`started` is the run's start (monotonic), so a repair turn shares the run's time."""
     return [
+        ActivityStepsMiddleware(),
         TenantContextMiddleware(tenant_id=tenant_id, client_id=client_id, case_id=case_id),
         WallClockAndCostBudget(
             max_seconds=settings.max_seconds, max_cost_usd=settings.max_cost_usd, started=started

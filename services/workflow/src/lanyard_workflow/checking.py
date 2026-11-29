@@ -25,13 +25,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from lanyard_agent_tools import CaseFacts, ToolServices
+from lanyard_contracts.activity import ActivityStage, ActivityStepStatus
 from lanyard_contracts.case import Reason, Route
 from lanyard_contracts.proposal import ProposedRoute
 from py_common.db import Database
 from py_common.telemetry import metrics as m
 from sqlalchemy import text
 
-from lanyard_workflow import cases
+from lanyard_workflow import activity, cases
 from lanyard_workflow.agent.facts import load_case_facts
 from lanyard_workflow.agent.harness import AgentHarness, AgentRun, RunOutcome
 from lanyard_workflow.agent.persist import (
@@ -217,9 +218,14 @@ class AgentChecker:
                 await write_summary(conn, case, summary)
                 return summary
 
-        run = await self._harness.run(
-            facts, self._services(facts), clock=self._clock, tool_overrides=overrides or None
-        )
+        # The agent's tool calls appear on the activity board while it runs (SPEC-29).
+        live = activity.LIVE_STEPS.set(activity.LiveSteps(self._db, tenant_id, case_id))
+        try:
+            run = await self._harness.run(
+                facts, self._services(facts), clock=self._clock, tool_overrides=overrides or None
+            )
+        finally:
+            activity.LIVE_STEPS.reset(live)
 
         if run.outcome is RunOutcome.MODEL_UNAVAILABLE:
             await self._park(tenant_id, facts, run, pass_number)
@@ -234,6 +240,7 @@ class AgentChecker:
             if again is not None:  # another worker finished the same pass first
                 return again
             await persist_pass(conn, facts, run, summary)
+            await activity.trace_card(conn, case_id, run.trace_id)
         return summary
 
     async def _park(
@@ -244,6 +251,13 @@ class AgentChecker:
             if case is None:
                 return
             await record_run(conn, facts, run)
+            await activity.case_finish_stage(
+                conn,
+                facts.case_id,
+                ActivityStage.AGENT,
+                status=ActivityStepStatus.WARNING,
+                detail="No model is available; the case waits and tries again",
+            )
             first = (
                 await conn.execute(
                     text(

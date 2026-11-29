@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
+from lanyard_contracts.activity import ActivityStage, ActivityStatus, ActivityStepStatus
 from lanyard_contracts.events import (
     FailedVerdict,
     FilesReady,
@@ -37,7 +38,7 @@ from py_common.telemetry import current_trace_id, current_traceparent, set_attri
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from lanyard_workflow import cases
+from lanyard_workflow import activity, cases
 from lanyard_workflow.lanes import choose_lane, lane_queue
 from lanyard_workflow.matching import Match, MatchedBy, UploadFacts, match_upload
 from lanyard_workflow.roster.importer import RosterFile, RosterSource, import_roster, roster_sender
@@ -267,6 +268,73 @@ def _summary(ready: FilesReady, rejected: Sequence[Any]) -> str:
     return "; ".join(parts)
 
 
+def _scan_detail(ready: FilesReady, rejected: Sequence[Any]) -> str:
+    """The scan step's result on the activity board (counts and reasons, never file names)."""
+    passed = sum(isinstance(v, PassedVerdict) for v in ready.verdicts)
+    refused = sum(isinstance(v, FailedVerdict) for v in ready.verdicts) + len(rejected)
+    if passed == 0 and refused == 0:
+        return "No files to check"
+    parts = [f"{passed} file{'s' if passed != 1 else ''} passed"]
+    if refused:
+        parts.append(f"{refused} refused")
+    return ", ".join(parts)
+
+
+MATCH_LABELS: dict[MatchedBy, str] = {
+    MatchedBy.THREAD: "the email thread",
+    MatchedBy.SUBJECT: "the case reference in the subject",
+    MatchedBy.EXPLICIT_CASE: "the case it was uploaded to",
+    MatchedBy.EXPLICIT_PLACEMENT: "the placement it was uploaded to",
+    MatchedBy.SENDER: "the sender's address",
+}
+
+
+async def _activity_steps(
+    conn: AsyncConnection,
+    upload_id: Any,
+    case: cases.CaseRow,
+    ready: FilesReady,
+    rejected: Sequence[Any],
+    match: Match,
+) -> None:
+    """The upload's card (SPEC-29): scanned, matched, and now part of the case."""
+    cards = await activity.link_upload(conn, upload_id, case.id, case.client_id)
+    if not cards:
+        return
+    refused = any(isinstance(v, FailedVerdict) for v in ready.verdicts) or bool(rejected)
+    empty = not ready.verdicts and not rejected
+    client = None
+    if case.client_id:
+        client = (
+            await conn.execute(
+                text("SELECT name FROM clients WHERE id = :id"), {"id": case.client_id}
+            )
+        ).scalar_one_or_none()
+    if match.by is MatchedBy.AMBIGUOUS:
+        matched = ActivityStepStatus.WARNING, "Several placements fit; a person must choose"
+    elif match.by is MatchedBy.NONE:
+        matched = ActivityStepStatus.WARNING, "No placement matches; a person must choose"
+    else:
+        how = MATCH_LABELS.get(match.by, "its details")
+        matched = ActivityStepStatus.DONE, f"{case.id}{f' · {client}' if client else ''}, by {how}"
+    for card in cards:
+        await activity.finish_stage(
+            conn,
+            card,
+            ActivityStage.SCANNED,
+            status=ActivityStepStatus.WARNING if refused or empty else ActivityStepStatus.DONE,
+            detail=_scan_detail(ready, rejected),
+        )
+        await activity.add_step(
+            conn,
+            card,
+            ActivityStage.MATCHED,
+            "Matched to a case",
+            status=matched[0],
+            detail=matched[1],
+        )
+
+
 async def handle_files_ready(context: MessageContext) -> None:
     envelope = context.envelope
     if not isinstance(envelope, FilesReadyEnvelope):
@@ -295,6 +363,11 @@ async def handle_files_ready(context: MessageContext) -> None:
 
         await _record_verdicts(conn, tenant, upload.id, ready)
         if await _import_rosters(conn, tenant, upload, ready, envelope.traceparent):
+            for card in await activity.upload_cards(conn, upload.id):
+                await activity.finish_stage(
+                    conn, card, ActivityStage.SCANNED, detail=_scan_detail(ready, [])
+                )
+                await activity.finish(conn, card, ActivityStatus.DONE, "Imported as a roster")
             return
         match = await match_upload(conn, await _facts(conn, upload, envelope.case_id))
         case_id, created = await resolve_case(conn, tenant, match)
@@ -391,6 +464,7 @@ async def handle_files_ready(context: MessageContext) -> None:
                 {"p": priority.value, "l": lane.value, "id": case_id},
             )
         await cases.notify(conn, case)
+        await _activity_steps(conn, upload.id, case, ready, rejected, match)
 
         run = build_envelope(
             ready,

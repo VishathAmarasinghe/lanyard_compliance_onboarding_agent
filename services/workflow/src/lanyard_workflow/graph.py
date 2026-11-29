@@ -39,13 +39,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
+from lanyard_contracts.activity import ActivityStage, ActivityStepStatus
 from lanyard_contracts.case import CaseState, Route
 from py_common.db import Database
 from py_common.telemetry import genai, tracer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from lanyard_workflow import cases
+from lanyard_workflow import activity, cases
 from lanyard_workflow.checking import Checker, StubChecker
 from lanyard_workflow.gate.apply import apply_gate
 from lanyard_workflow.review.apply import apply_review
@@ -100,6 +101,55 @@ async def uncovered_uploads(conn: AsyncConnection, case_id: str) -> list[str]:
         {"case": case_id},
     )
     return [str(value) for value in result.scalars()]
+
+
+ROUTE_WORDS: dict[Route, str] = {
+    Route.READY: "ready",
+    Route.WAITING_ON_CANDIDATE: "ask the candidate",
+    Route.NEEDS_REVIEW: "a person reviews",
+    Route.CLIENT_SIGNOFF: "the client signs off",
+}
+
+
+def pass_detail(summary: Any) -> str:
+    """The agent step's result on the activity board: counts and the proposal, no content."""
+    if summary.error:
+        return "The agent stopped early; the gate decides from what it found"
+    route = ROUTE_WORDS.get(Route(summary.proposal.route), str(summary.proposal.route))
+    tools = len(summary.tool_sequence or summary.tools_called)
+    parts = [f"Proposed: {route}"]
+    if tools:
+        parts.append(f"{tools} tool call{'s' if tools != 1 else ''}")
+    if summary.degraded:
+        parts.append("degraded")
+    return " · ".join(parts)
+
+
+async def decided_steps(conn: AsyncConnection, case_id: str, route: Route) -> None:
+    """The gate's decision and the actions it planned, on the case's activity cards."""
+    await activity.case_step(
+        conn,
+        case_id,
+        ActivityStage.DECIDED,
+        "Policy gate decided",
+        detail=f"Route: {ROUTE_WORDS.get(route, route.value)}",
+    )
+    planned = (
+        await conn.execute(
+            text(
+                """
+                SELECT payload ->> 'summary' FROM case_events
+                 WHERE case_id = :case AND type = 'actions_planned' AND created_at = now()
+                 ORDER BY seq DESC LIMIT 1
+                """
+            ),
+            {"case": case_id},
+        )
+    ).scalar_one_or_none()
+    if planned:
+        await activity.case_step(
+            conn, case_id, ActivityStage.ACTIONS, "Actions planned", detail=str(planned)
+        )
 
 
 class CaseNodes:
@@ -159,7 +209,25 @@ class CaseNodes:
                         f"Checking pass {number} over {len(covered)} new upload(s)",
                         payload={"pass": number, "upload_ids": covered},
                     )
-            await self._checker.check(tenant, case_id, number, covered)
+                    await activity.case_step(
+                        conn,
+                        case_id,
+                        ActivityStage.AGENT,
+                        f"Agent checking (pass {number})",
+                        status=ActivityStepStatus.RUNNING,
+                        detail=f"{len(covered)} new upload{'s' if len(covered) != 1 else ''}",
+                    )
+            summary = await self._checker.check(tenant, case_id, number, covered)
+            async with self._db.transaction(tenant) as conn:
+                await activity.case_finish_stage(
+                    conn,
+                    case_id,
+                    ActivityStage.AGENT,
+                    status=ActivityStepStatus.WARNING
+                    if summary.degraded or summary.error
+                    else ActivityStepStatus.DONE,
+                    detail=pass_detail(summary),
+                )
         if self._during_check is not None:
             await self._during_check(case_id)
         return {"passes": number, "covered": covered}
@@ -175,6 +243,7 @@ class CaseNodes:
                 now=self._clock,
                 coordinator_channel=self._coordinator_channel,
             )
+            await decided_steps(conn, case_id, route)
         return {"route": route.value}
 
     async def _enter(self, state: CaseThread, to: CaseState, summary: str) -> CaseThread:
@@ -290,6 +359,7 @@ class CaseNodes:
                 coordinator_channel=self._coordinator_channel,
                 attempt=f"review:{review_id}",
             )
+            await decided_steps(conn, state["case_id"], route)
         return {"route": route.value, "next": route.value}
 
     async def timer(self, state: CaseThread) -> CaseThread:
