@@ -363,6 +363,35 @@ services:
       seaweedfs:
         condition: service_healthy
 
+  # Removes every case and the people data behind it, keeping users and the setup: a dry run
+  # unless `--apply` is passed (deploy/README.md, "Clear the case data"; back up first).
+  #   compose.sh run --rm purge-cases            (prints the counts, changes nothing)
+  #   compose.sh run --rm purge-cases --apply    (deletes)
+  purge-cases:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [jobs]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["python", "-m", "lanyard_db.purge_cases"]
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    environment: *job-env
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
   # Langfuse's read-only role and pgAdmin's password file (deploy/scripts/ops-setup.sh).
   ops-setup:
     image: postgres:18.7-alpine

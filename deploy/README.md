@@ -227,6 +227,24 @@ Removes the demo data from a running instance (SPEC-31, ADR-0049): the demo clie
    ```
 8. Update `credentials/production-logins.md` on your laptop to the two logins, and empty `MCP_SERVER_TOKENS` in the settings file (SPEC-32 issues tokens from the app).
 
+## Clear the case data
+
+Removes every case and the people data behind it, and keeps the users and the setup (`lanyard_db.purge_cases`). It deletes all cases with everything under them (documents, extractions, agent runs and their trails, decisions, reviews, approvals, actions, timers, sign-off tokens, right-to-work checks, corrections), every placement, candidate and batch, every case upload and inbound email with their stored files, the Live board cards, the case-related outbox events and checkpoints, and the audit rows about cases. It keeps users, sessions and assignments, clients with their settings, contacts, templates, rule sets and tool switches, the shared rules, every policy (upload, file, Qdrant points), MCP and mailbox connections, knowledge test conversations, prompt releases and the case counter (case IDs are never reused). It cannot be undone, so take a backup first. The release that runs it must include `purge_cases` (deploy it first).
+
+1. **Back up.** `sudo systemctl start lanyard-backup.service && journalctl -u lanyard-backup -n 30`.
+2. **Confirm the restore point.** `sudo -u deploy /opt/lanyard/current/deploy/scripts/restore.sh test /opt/lanyard/backups/<time>`, and check that the row counts match.
+3. **Dry run.** It prints the users it keeps, the rows per table and the storage prefixes, and changes nothing.
+   ```sh
+   sudo -u deploy $C run --rm purge-cases
+   ```
+4. **Apply.**
+   ```sh
+   sudo -u deploy $C run --rm purge-cases --apply
+   ```
+   If storage fails after the database commit, it exits 3 and prints the object prefixes left to delete.
+5. **Restart the workers**, so no process holds a removed case in memory (the same command as in "Start clean", step 7).
+6. **Check.** The Inbox, People, Approvals and Live are empty; Clients, Rules, Knowledge and Users are unchanged. Send one email to see a case run.
+
 ## Troubleshooting
 
 - `sudo -u deploy $C ps`: every service should be `healthy`. `$C logs <service>` shows why one is not.

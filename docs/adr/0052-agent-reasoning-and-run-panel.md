@@ -2,7 +2,7 @@
 
 | Status | Date | Deciders | Supersedes |
 | --- | --- | --- | --- |
-| Proposed | 2026-11-29 | Vishath | ADR-0046 in part: its "no prompts or model output" rule no longer covers the agent's run trail (on Live cards and on the case page); every other card step is unchanged |
+| Accepted | 2026-11-29 | Vishath | ADR-0046 in part: its "no prompts or model output" rule no longer covers the agent's run trail (on Live cards and on the case page); every other card step is unchanged |
 
 ## Context and problem
 
