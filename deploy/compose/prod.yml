@@ -360,7 +360,15 @@ services:
     cap_drop:
       - ALL
     working_dir: /release
-    entrypoint: ["python", "-m", "lanyard_ingestion", "demo", "--dir", "/release/data/policies"]
+    entrypoint:
+      - python
+      - -m
+      - lanyard_ingestion
+      - demo
+      - --dir
+      - /release/data/policies
+      # Keep each original in the clean bucket too, so the knowledge screen can open it.
+      - --store-originals
     env_file:
       - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
     environment:

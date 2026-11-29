@@ -185,7 +185,7 @@ send-email: .env ## Post a sample email to the local webhook (FILE=..., FROM=...
 
 .PHONY: ingest-demo
 ingest-demo: .env ## Index data/policies and the entity lists into Qdrant (after make up, migrate, seed; real OpenAI key)
-	$(UV_ENV) python -m lanyard_ingestion demo $(if $(SCOPE),--scope $(SCOPE))
+	$(UV_ENV) python -m lanyard_ingestion demo --store-originals $(if $(SCOPE),--scope $(SCOPE))
 
 .PHONY: policies
 policies: ## Regenerate the synthetic policies in data/policies (CHECK=1 only checks)

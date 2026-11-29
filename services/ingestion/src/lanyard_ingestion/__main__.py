@@ -97,9 +97,14 @@ async def serve() -> None:
             log.info("ingestion worker stopped")
 
 
-async def demo(tenant_id: str, root: Path, scopes: list[str] | None) -> None:
+async def demo(
+    tenant_id: str, root: Path, scopes: list[str] | None, *, store_originals: bool = False
+) -> None:
+    # The originals go to the clean bucket with the storage admin identity (S3_ADMIN_*), which
+    # only the one-off demo job has; the worker's own identity may only read clean.
+    originals = ObjectStore.from_settings("ADMIN") if store_originals else None
     async with open_runtime() as runtime:
-        await ingest_demo(runtime, tenant_id, root, scopes=scopes)
+        await ingest_demo(runtime, tenant_id, root, scopes=scopes, originals=originals)
 
 
 async def entities(tenant_id: str) -> None:
@@ -115,6 +120,11 @@ def main(argv: list[str] | None = None) -> int:
     demo_parser = sub.add_parser("demo", help="index data/policies and the entity lists")
     demo_parser.add_argument("--dir", type=Path, default=None, help="policies folder")
     demo_parser.add_argument("--scope", action="append", help="only this scope (repeatable)")
+    demo_parser.add_argument(
+        "--store-originals",
+        action="store_true",
+        help="also keep each original in the clean bucket, so the admin screen can open it",
+    )
     sub.add_parser("entities", help="rebuild the entity collections")
     args = parser.parse_args(argv)
 
@@ -124,7 +134,14 @@ def main(argv: list[str] | None = None) -> int:
     tenant = service.tenant_ids()[0]
     try:
         if args.command == "demo":
-            asyncio.run(demo(tenant, args.dir or default_policies_dir(), args.scope))
+            asyncio.run(
+                demo(
+                    tenant,
+                    args.dir or default_policies_dir(),
+                    args.scope,
+                    store_originals=args.store_originals,
+                )
+            )
         elif args.command == "entities":
             asyncio.run(entities(tenant))
         else:

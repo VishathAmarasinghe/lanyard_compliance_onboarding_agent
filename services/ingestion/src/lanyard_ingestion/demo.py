@@ -9,12 +9,20 @@ Running it again builds the next collection version of each scope and moves the 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
+
+from py_common.storage import ObjectStore
 
 from lanyard_ingestion.pipeline import BuildResult, PolicySource
 from lanyard_ingestion.runtime import Runtime
 
 SUFFIXES = {".pdf", ".docx", ".md"}
+MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".md": "text/markdown; charset=utf-8",
+}
 
 
 def default_policies_dir() -> Path:
@@ -39,14 +47,42 @@ def sources(files: Iterable[Path]) -> list[PolicySource]:
     return [PolicySource(filename=f.name, data=f.read_bytes()) for f in files]
 
 
+def original_key(tenant_id: str, scope: str, filename: str) -> str:
+    """Where a demo policy's original is kept in the clean bucket (it is a repository file,
+    trusted, so it skips the scan; uploaded policies get their key from the scan worker)."""
+    return f"{tenant_id}/policies-demo/{scope}/{filename}"
+
+
+async def store_originals(
+    store: ObjectStore, tenant_id: str, scope: str, items: list[PolicySource]
+) -> list[PolicySource]:
+    """Put each original in the clean bucket and return the sources with their clean_key, so
+    the registry records it and the admin screen can open the file (GET .../content)."""
+    stored = []
+    for item in items:
+        key = original_key(tenant_id, scope, item.filename)
+        media = MEDIA_TYPES.get(Path(item.filename).suffix.lower(), "application/octet-stream")
+        await store.put(store.buckets.clean, key, item.data, content_type=media)
+        stored.append(replace(item, clean_key=key, mime=media.split(";")[0]))
+    return stored
+
+
 async def ingest_demo(
-    runtime: Runtime, tenant_id: str, root: Path, *, scopes: list[str] | None = None
+    runtime: Runtime,
+    tenant_id: str,
+    root: Path,
+    *,
+    scopes: list[str] | None = None,
+    originals: ObjectStore | None = None,
 ) -> list[BuildResult]:
     results = []
     for scope, files in discover(root).items():
         if scopes and scope not in scopes:
             continue
-        result = await runtime.ingestor.ingest(tenant_id, scope, sources(files))
+        items = sources(files)
+        if originals is not None:
+            items = await store_originals(originals, tenant_id, scope, items)
+        result = await runtime.ingestor.ingest(tenant_id, scope, items)
         results.append(result)
         print(f"{result.alias}: {result.collection} ({result.points} chunks)")
         for document, count in result.documents.items():
