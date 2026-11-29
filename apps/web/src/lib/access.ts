@@ -63,3 +63,42 @@ export function safeNext(next: string | null | undefined): string {
   }
   return next;
 }
+
+/** The nav item a path belongs to: the longest href the path is, or starts with. A case page
+ * belongs to the inbox it was opened from. */
+export function activeHref(pathname: string, items: readonly NavItem[]): string | null {
+  const path = pathname.startsWith("/cases/") ? "/inbox" : pathname;
+  const match = items
+    .filter((item) => path === item.href || path.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  return match?.href ?? null;
+}
+
+export interface Crumb {
+  label: string;
+  href: string | null;
+}
+
+const SEGMENT_LABEL: Record<string, string> = { review: "Review", admin: "Admin" };
+
+/** The top bar's breadcrumbs for a path: section, then page, then the record (a case reference,
+ * a batch) and its sub-page. The last crumb has no link. */
+export function breadcrumbsFor(pathname: string): Crumb[] {
+  const crumbs: Crumb[] = [];
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] === "cases" && parts[1]) {
+    crumbs.push({ label: "Inbox", href: "/inbox" });
+    crumbs.push({ label: decodeURIComponent(parts[1]), href: `/cases/${parts[1]}` });
+    if (parts[2]) crumbs.push({ label: SEGMENT_LABEL[parts[2]] ?? parts[2], href: null });
+  } else if (parts[0] === "batches" && parts[1]) {
+    crumbs.push({ label: "Batches", href: "/batches" });
+    crumbs.push({ label: `Batch ${parts[1].slice(0, 8)}`, href: null });
+  } else {
+    const item = NAV.find((n) => n.href === `/${parts.join("/")}`);
+    if (parts[0] === "admin") crumbs.push({ label: "Admin", href: null });
+    crumbs.push({ label: item?.label ?? parts.at(-1) ?? "Home", href: null });
+  }
+  const last = crumbs.at(-1);
+  if (last) last.href = null;
+  return crumbs;
+}

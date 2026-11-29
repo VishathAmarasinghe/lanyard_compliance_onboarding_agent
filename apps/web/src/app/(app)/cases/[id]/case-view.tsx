@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
 import { CaseBanners, Checklist, money, ReasonList } from "@/components/case/parts";
+import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -183,10 +184,12 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-mono text-xl font-semibold">{detail.case_id}</h1>
+      <PageHeader
+        mono
+        back={{ href: "/inbox", label: "Inbox" }}
+        title={detail.case_id}
+        badges={
+          <>
             <StateBadge state={detail.state} />
             {detail.priority === "urgent" ? (
               <ToneBadge tone="danger">Urgent</ToneBadge>
@@ -198,8 +201,10 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
                 route: {STATE_LABEL[detail.final_route]}
               </span>
             )}
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
+          </>
+        }
+        description={
+          <>
             {detail.candidate_name ?? "Unknown candidate"} · {detail.role ?? "role not known"} at{" "}
             {detail.client_name ?? "no client yet"}
             {detail.start_date ? ` · starts ${detail.start_date}` : ""}
@@ -207,36 +212,40 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
               ? ` (${startText(detail.working_days_to_start)})`
               : ""}
             {left ? ` · review ${left}` : ""} · lane {detail.lane}
-          </p>
-          {detail.closed_reason && <p className="mt-1 text-sm">Closed: {detail.closed_reason}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {detail.state === "needs_review" && (
-            <Button asChild>
-              <Link href={`/cases/${detail.case_id}/review`}>
-                <Gavel /> Review
-              </Link>
+            {detail.closed_reason && (
+              <span className="mt-1 block text-foreground">Closed: {detail.closed_reason}</span>
+            )}
+          </>
+        }
+        actions={
+          <>
+            {detail.state === "needs_review" && (
+              <Button asChild>
+                <Link href={`/cases/${detail.case_id}/review`}>
+                  <Gavel /> Review
+                </Link>
+              </Button>
+            )}
+            {(detail.pending_approvals ?? 0) > 0 && (
+              <Button variant="outline" asChild>
+                <Link href={`/approvals?case=${detail.case_id}`}>
+                  {detail.pending_approvals} waiting for approval
+                </Link>
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => void downloadRecord(detail.case_id)}>
+              <Download /> Case record
             </Button>
-          )}
-          {(detail.pending_approvals ?? 0) > 0 && (
-            <Button variant="outline" asChild>
-              <Link href={`/approvals?case=${detail.case_id}`}>
-                {detail.pending_approvals} waiting for approval
-              </Link>
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => void downloadRecord(detail.case_id)}>
-            <Download /> Case record
-          </Button>
-          {detail.trace_url && (
-            <Button variant="ghost" asChild>
-              <a href={detail.trace_url} target="_blank" rel="noreferrer noopener">
-                <ExternalLink /> Trace
-              </a>
-            </Button>
-          )}
-        </div>
-      </div>
+            {detail.trace_url && (
+              <Button variant="ghost" asChild>
+                <a href={detail.trace_url} target="_blank" rel="noreferrer noopener">
+                  <ExternalLink /> Trace
+                </a>
+              </Button>
+            )}
+          </>
+        }
+      />
 
       <CaseBanners detail={detail} />
 
@@ -255,7 +264,7 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
             />
             {(detail.failed_files ?? []).length > 0 && (
               <div
-                className="rounded-lg border border-rose-200 p-3 text-sm"
+                className="rounded-lg border border-destructive/40 p-3 text-sm"
                 data-testid="failed-files"
               >
                 <p className="font-medium">Files that could not be used</p>

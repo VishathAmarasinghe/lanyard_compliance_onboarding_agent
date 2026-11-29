@@ -234,3 +234,42 @@ test("a Northbank case is reviewed reason by reason and its sign-off email edite
   );
   expect(await mailCount(`subject:"${subject}"`)).toBe(1);
 });
+
+// Leaving a page that shows a PDF used to replace the whole page with "This page couldn't load":
+// pdf.js 6 moved `destroy()` from the document to its loading task, and the viewer's cleanup
+// threw. The cleanup now never throws; this guards against the regression.
+test("leaving a case that shows a PDF keeps the app working", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await signIn(page, USERS.dilini);
+  const list = await getJson<{ items: { case_id: string }[] }>(
+    page,
+    "/cases?attention=false&limit=100",
+  );
+  let caseId: string | null = null;
+  for (const c of list.items) {
+    const detail = await getJson<{ documents?: { filename: string }[] }>(
+      page,
+      `/cases/${c.case_id}`,
+    );
+    if ((detail.documents ?? [])[0]?.filename.toLowerCase().endsWith(".pdf")) {
+      caseId = c.case_id;
+      break;
+    }
+  }
+  test.skip(caseId === null, "no case of this coordinator shows a PDF first; run make seed");
+
+  for (const path of [`/cases/${caseId}`, `/cases/${caseId}/review`]) {
+    await page.goto(path);
+    await expect(page.getByTestId("pdf-canvas")).toBeVisible();
+    // A client-side navigation unmounts the viewer and runs its cleanup.
+    await page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Inbox" })
+      .click();
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+    await expect(page.getByText(/couldn.t load|hit a problem/i)).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});

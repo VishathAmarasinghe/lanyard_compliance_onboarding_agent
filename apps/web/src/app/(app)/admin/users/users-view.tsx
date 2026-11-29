@@ -9,6 +9,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { FieldProblems } from "@/components/admin/json-editor";
+import { PageHeader } from "@/components/common/page-header";
 import { ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -247,19 +248,19 @@ export function UsersView({ currentUserId }: { currentUserId: string }) {
     clients.data?.items.find((c) => c.client_id === id)?.name ?? id;
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Roles and client assignments.</p>
-        </div>
-        <Button data-testid="user-new" onClick={() => setCreating(true)}>
-          <Plus /> New user
-        </Button>
-      </div>
+      <PageHeader
+        title="Users"
+        description="Who can sign in, their role, and which clients a coordinator works on."
+        actions={
+          <Button data-testid="user-new" onClick={() => setCreating(true)}>
+            <Plus /> New user
+          </Button>
+        }
+      />
       {error && <p className="text-sm text-destructive">{problemText(error)}</p>}
       {users.isPending && <Skeleton className="h-40 w-full" />}
       {users.data && (
-        <div className="rounded-lg border">
+        <div className="rounded-xl border bg-card">
           <Table data-testid="users-table">
             <TableHeader>
               <TableRow>
@@ -274,7 +275,7 @@ export function UsersView({ currentUserId }: { currentUserId: string }) {
             <TableBody>
               {users.data.items.map((u) => (
                 <TableRow key={u.user_id} data-testid={`user-${u.email}`}>
-                  <TableCell>
+                  <TableCell className="font-medium">
                     {u.display_name}
                     {!u.active && (
                       <ToneBadge tone="neutral" className="ml-2">

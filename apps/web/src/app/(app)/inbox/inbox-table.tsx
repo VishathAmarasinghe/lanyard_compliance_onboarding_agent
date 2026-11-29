@@ -193,7 +193,7 @@ export function InboxTable({ clientIds }: { clientIds: string[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-end gap-4 rounded-xl border bg-card px-4 py-3">
         <FilterSelect
           label="Client"
           value={filters.client_id}
@@ -225,7 +225,7 @@ export function InboxTable({ clientIds }: { clientIds: string[] }) {
         </div>
       </div>
 
-      <div className="rounded-lg border">
+      <div className="rounded-xl border bg-card">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((group) => (

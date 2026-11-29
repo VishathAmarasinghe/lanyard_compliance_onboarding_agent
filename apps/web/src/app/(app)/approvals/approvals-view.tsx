@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/common/page-header";
 import { ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -186,7 +187,7 @@ function EditSheet({ item, onClose }: { item: ApprovalSummary | null; onClose: (
             <Label htmlFor="edit-note">Note for the history (optional)</Label>
             <Input id="edit-note" value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
-          {problem && <p className="text-xs text-amber-700">{problem}</p>}
+          {problem && <p className="text-xs text-warning">{problem}</p>}
         </div>
         <SheetFooter>
           <Button
@@ -447,14 +448,11 @@ export function ApprovalsView() {
 
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Approvals</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Outbound actions waiting for you. Preview before you approve; edits are sent exactly as
-          written.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <PageHeader
+        title="Approvals"
+        description="Outbound actions waiting for you. Preview before you approve; edits are sent exactly as written."
+      />
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card px-4 py-3">
         <div className="flex flex-col gap-1">
           <Label>Client</Label>
           <Select value={clientId} onValueChange={setClientId}>
@@ -506,7 +504,10 @@ export function ApprovalsView() {
       {query.isError && <p className="text-sm text-destructive">{problemText(query.error)}</p>}
       {query.isPending && <Skeleton className="h-40 w-full" />}
       {query.data && items.length === 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="approvals-empty">
+        <p
+          className="rounded-xl border border-dashed bg-card px-4 py-10 text-center text-sm text-muted-foreground"
+          data-testid="approvals-empty"
+        >
           Nothing is waiting for approval.
         </p>
       )}

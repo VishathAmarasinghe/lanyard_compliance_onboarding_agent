@@ -1,0 +1,30 @@
+// One icon per navigation item (the shell's sidebar and the command palette). Kept apart from
+// lib/access.ts, which the proxy also imports and so must stay free of React.
+import {
+  BookOpen,
+  Building2,
+  ClipboardCheck,
+  Inbox,
+  Layers,
+  ListChecks,
+  Plug,
+  Users,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+
+const ICONS: Record<string, LucideIcon> = {
+  "/inbox": Inbox,
+  "/approvals": ClipboardCheck,
+  "/batches": Layers,
+  "/admin/rules": ListChecks,
+  "/admin/knowledge": BookOpen,
+  "/admin/clients": Building2,
+  "/admin/tools": Wrench,
+  "/admin/mcp": Plug,
+  "/admin/users": Users,
+};
+
+export function navIcon(href: string): LucideIcon {
+  return ICONS[href] ?? Inbox;
+}

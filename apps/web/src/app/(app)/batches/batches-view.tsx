@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { BatchStatusBadge, StateBreakdown } from "@/components/batch-parts";
+import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -27,19 +28,19 @@ export function BatchesView() {
   });
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Batches</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Rosters sent by client contacts. Each valid row becomes a case on the bulk lane.
-        </p>
-      </div>
+      <PageHeader
+        title="Batches"
+        description="Rosters sent by client contacts. Each valid row becomes a case on the bulk lane."
+      />
       {query.isError && <p className="text-sm text-destructive">{problemText(query.error)}</p>}
       {query.isPending && <Skeleton className="h-40 w-full" />}
       {query.data && query.data.items.length === 0 && (
-        <p className="text-sm text-muted-foreground">No roster has arrived yet.</p>
+        <p className="rounded-xl border border-dashed bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+          No roster has arrived yet.
+        </p>
       )}
       {query.data && query.data.items.length > 0 && (
-        <div className="rounded-lg border">
+        <div className="rounded-xl border bg-card">
           <Table data-testid="batches-table">
             <TableHeader>
               <TableRow>
@@ -59,7 +60,10 @@ export function BatchesView() {
               {query.data.items.map((b) => (
                 <TableRow key={b.batch_id}>
                   <TableCell className="whitespace-nowrap">
-                    <Link href={`/batches/${b.batch_id}`} className="underline">
+                    <Link
+                      href={`/batches/${b.batch_id}`}
+                      className="font-medium text-primary hover:underline"
+                    >
                       {new Date(b.created_at).toLocaleString("en-GB", {
                         dateStyle: "medium",
                         timeStyle: "short",

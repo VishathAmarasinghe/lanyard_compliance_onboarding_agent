@@ -16,13 +16,13 @@ import type {
 } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pencil, Send, X } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
 import { Banner, CaseBanners, Citations } from "@/components/case/parts";
+import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -114,7 +114,7 @@ function DecisionCard({
     </Button>
   );
   return (
-    <Card data-testid={`reason-card-${index}`} className={problem ? "" : "border-emerald-300"}>
+    <Card data-testid={`reason-card-${index}`} className={problem ? "" : "border-success/50"}>
       <CardHeader className="pb-2">
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-mono">{reason.code}</span>
@@ -160,7 +160,7 @@ function DecisionCard({
             data-testid={`note-${index}`}
           />
         )}
-        {problem && draft.decision !== null && <p className="text-xs text-amber-700">{problem}</p>}
+        {problem && draft.decision !== null && <p className="text-xs text-warning">{problem}</p>}
       </CardContent>
     </Card>
   );
@@ -590,17 +590,13 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="font-mono text-xl font-semibold">Review {detail.case_id}</h1>
-        <StateBadge state={detail.state} />
-        <Link href={`/cases/${detail.case_id}`} className="text-sm text-muted-foreground underline">
-          Back to the case
-        </Link>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        {detail.candidate_name} · {detail.role} at {detail.client_name} · decide every reason on its
-        own.
-      </p>
+      <PageHeader
+        mono
+        back={{ href: `/cases/${detail.case_id}`, label: "Back to the case" }}
+        title={`Review ${detail.case_id}`}
+        badges={<StateBadge state={detail.state} />}
+        description={`${detail.candidate_name ?? "Unknown candidate"} · ${detail.role ?? "role not known"} at ${detail.client_name ?? "no client yet"} · decide every reason on its own.`}
+      />
       <CaseBanners detail={detail} />
       {leadOnly && (
         <Banner tone="danger" icon={<X />} title="Only the compliance lead may decide this case" />

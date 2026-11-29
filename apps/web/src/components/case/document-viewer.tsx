@@ -31,8 +31,12 @@ type PdfDocument = {
       cancel(): void;
     };
   }>;
-  destroy(): Promise<void>;
 };
+
+/** What loadPdf returns: the document, and the loading task that owns its worker. Since pdf.js 6
+ * the document has no destroy(); destroying the loading task releases the document and its
+ * worker (calling a missing document.destroy() in an effect cleanup crashed the page on leave). */
+type LoadedPdf = { doc: PdfDocument; destroy(): Promise<void> };
 
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 
@@ -44,7 +48,7 @@ function kindOf(url: string): "pdf" | "image" {
   }
 }
 
-async function loadPdf(url: string): Promise<PdfDocument> {
+async function loadPdf(url: string): Promise<LoadedPdf> {
   const pdfjs = await import("pdfjs-dist");
   if (!pdfjs.GlobalWorkerOptions.workerSrc) {
     pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -53,7 +57,8 @@ async function loadPdf(url: string): Promise<PdfDocument> {
     ).toString();
   }
   const task = pdfjs.getDocument({ url, enableXfa: false });
-  return (await task.promise) as unknown as PdfDocument;
+  const doc = (await task.promise) as unknown as PdfDocument;
+  return { doc, destroy: () => task.destroy() };
 }
 
 function EvidenceBox({ bbox, label }: { bbox: BBox; label: string }) {
@@ -90,18 +95,19 @@ function PdfPage({
 
   useEffect(() => {
     let alive = true;
-    let loaded: PdfDocument | null = null;
+    let loaded: LoadedPdf | null = null;
     loadPdf(url)
       .then((found) => {
         loaded = found;
-        if (!alive) return void found.destroy();
-        setDoc(found);
-        onPages(found.numPages);
+        if (!alive) return void found.destroy().catch(() => undefined);
+        setDoc(found.doc);
+        onPages(found.doc.numPages);
       })
       .catch(() => alive && setFailed("The document could not be opened."));
     return () => {
       alive = false;
-      void loaded?.destroy();
+      // A cleanup must never throw: an error here replaces the whole page.
+      loaded?.destroy().catch(() => undefined);
     };
   }, [url, onPages]);
 

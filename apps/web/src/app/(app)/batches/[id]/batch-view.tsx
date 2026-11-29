@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { BatchStatusBadge, StateBreakdown } from "@/components/batch-parts";
+import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,7 +52,7 @@ export function BatchView({ batchId }: { batchId: string }) {
   const b = query.data;
   const rows = filter === "all" ? b.rows : b.rows.filter((r) => r.status === filter);
   const stat = (label: string, value: number, testId: string) => (
-    <div className="rounded-lg border px-4 py-3">
+    <div className="rounded-xl border bg-card px-4 py-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-2xl font-semibold" data-testid={testId}>
         {value}
@@ -60,22 +61,15 @@ export function BatchView({ batchId }: { batchId: string }) {
   );
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {b.client_name ?? clientLabel(b.client_id)} roster
-        </h1>
-        <BatchStatusBadge status={b.status} />
-        <Link href="/batches" className="text-sm text-muted-foreground underline">
-          All batches
-        </Link>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        {b.filename ?? "Roster"} · received{" "}
-        {new Date(b.created_at).toLocaleString("en-GB", {
-          dateStyle: "medium",
-          timeStyle: "short",
-        })}
-      </p>
+      <PageHeader
+        back={{ href: "/batches", label: "All batches" }}
+        title={`${b.client_name ?? clientLabel(b.client_id)} roster`}
+        badges={<BatchStatusBadge status={b.status} />}
+        description={`${b.filename ?? "Roster"} · received ${new Date(b.created_at).toLocaleString(
+          "en-GB",
+          { dateStyle: "medium", timeStyle: "short" },
+        )}`}
+      />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {stat("Rows", b.row_count, "stat-rows")}
         {stat("Cases", b.cases_created, "stat-cases")}
@@ -107,7 +101,7 @@ export function BatchView({ batchId }: { batchId: string }) {
           ),
         )}
       </div>
-      <div className="rounded-lg border">
+      <div className="rounded-xl border bg-card">
         <Table data-testid="batch-rows">
           <TableHeader>
             <TableRow>
@@ -141,7 +135,10 @@ export function BatchView({ batchId }: { batchId: string }) {
                 <TableCell>
                   {r.case_id ? (
                     <span className="flex items-center gap-2">
-                      <Link href={`/cases/${r.case_id}`} className="font-mono text-xs underline">
+                      <Link
+                        href={`/cases/${r.case_id}`}
+                        className="font-mono text-xs font-medium text-primary hover:underline"
+                      >
                         {r.case_id}
                       </Link>
                       {r.case_state && <StateBadge state={r.case_state} />}

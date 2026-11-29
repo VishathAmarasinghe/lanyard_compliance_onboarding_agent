@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { FieldProblems } from "@/components/admin/json-editor";
 import { Banner } from "@/components/case/parts";
+import { PageHeader } from "@/components/common/page-header";
 import { ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -150,7 +151,7 @@ function ToolReview({
           </div>
           <div>
             <p className="mb-1 text-xs font-medium text-muted-foreground">The server says now</p>
-            <pre className="max-h-64 overflow-auto rounded-md border border-rose-300 bg-rose-50/50 p-2 text-xs whitespace-pre-wrap dark:bg-rose-950/20">
+            <pre className="max-h-64 overflow-auto rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs whitespace-pre-wrap">
               {tool.description}
             </pre>
           </div>
@@ -280,7 +281,7 @@ function Allowlist({ detail }: { detail: McpConnectionDetail }) {
         />
       ))}
       {unread.length > 0 && (
-        <p className="text-xs text-amber-700">
+        <p className="text-xs text-warning">
           Read the description of {unread.join(", ")} before saving.
         </p>
       )}
@@ -359,13 +360,10 @@ export function McpView() {
   const chosen = selected ?? query.data?.items[0]?.connection_id ?? null;
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">MCP connections</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          External tool servers. Read every tool description before allowing it; a changed
-          description turns the tool off until you approve it again.
-        </p>
-      </div>
+      <PageHeader
+        title="MCP connections"
+        description="External tool servers. Read every tool description before allowing it; a changed description turns the tool off until you approve it again."
+      />
       <Register onCreated={setSelected} />
       {query.isError && <p className="text-sm text-destructive">{problemText(query.error)}</p>}
       {query.data && query.data.items.length > 0 && (

@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { FieldProblems, JsonEditor } from "@/components/admin/json-editor";
+import { PageHeader } from "@/components/common/page-header";
 import { ToneBadge } from "@/components/state-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -265,15 +266,13 @@ export function RulesView() {
   const chosen = clientId || clients.data?.items[0]?.client_id || "";
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Rules</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Required items per client and contract type, versioned with an effective date.
-        </p>
-      </div>
+      <PageHeader
+        title="Rules"
+        description="Required items per client and contract type, versioned with an effective date."
+      />
       {clients.isError && <p className="text-sm text-destructive">{problemText(clients.error)}</p>}
       {clients.data && (
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 rounded-xl border bg-card px-4 py-3">
           <Label>Client</Label>
           <Select value={chosen} onValueChange={setClientId}>
             <SelectTrigger className="w-56" data-testid="rules-client">

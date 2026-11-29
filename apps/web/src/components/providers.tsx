@@ -1,6 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "next-themes";
 import { useState, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -23,9 +24,12 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
   return (
-    <QueryClientProvider client={client}>
-      <TooltipProvider>{children}</TooltipProvider>
-      <Toaster richColors position="top-right" />
-    </QueryClientProvider>
+    // Light by default; the top bar and the avatar menu switch to dark or follow the system.
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
+      <QueryClientProvider client={client}>
+        <TooltipProvider>{children}</TooltipProvider>
+        <Toaster richColors position="bottom-right" />
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }
