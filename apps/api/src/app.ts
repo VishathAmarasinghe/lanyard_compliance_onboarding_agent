@@ -179,7 +179,7 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
       });
       await v1.register(reviewRoutes, { db: deps.db });
       await v1.register(batchRoutes, { db: deps.db });
-      await v1.register(adminRoutes, { db: deps.db, rpc });
+      await v1.register(adminRoutes, { db: deps.db, rpc, signer });
       await v1.register(signoffRoutes, {
         db: deps.db,
         tenantId: config.tenantId,

@@ -2,7 +2,11 @@
 //
 //   GET   /admin/knowledge            every policy version with its scan and ingestion status
 //   PATCH /admin/knowledge/{id}       switch a version on or off (the ingestion worker does it)
+//   DELETE /admin/knowledge/{id}      delete a switched-off version no case decision relied on
+//                                     (the ingestion worker does it; migration 0015)
 //   POST  /admin/knowledge/search     a test search, exactly as the agent searches
+//   GET   /admin/knowledge/{id}/content   a version's original file (signed link) and its
+//                                     indexed text, chunk by chunk (the ingestion worker reads it)
 //   GET   /admin/tools                the tool registry and the clients each tool is on for
 //   PUT   /admin/tools/{name}/enablement   switch a tool on or off for one client
 //
@@ -11,6 +15,8 @@
 // activation go to the ingestion worker over a request and reply queue (ADR-0040): it alone holds
 // the Qdrant write key.
 import {
+  KnowledgeChunkViewSchema,
+  KnowledgeDocumentContentSchema,
   KnowledgeDocumentListSchema,
   KnowledgeDocumentSchema,
   KnowledgePatchSchema,
@@ -29,16 +35,62 @@ import { authOf, requireRole } from "../auth/plugin.js";
 import type { Database, Tx } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
 import type { RpcClient } from "../rpc/client.js";
+import type { CleanUrlSigner } from "../storage/signer.js";
 import { ADMIN, iso, LEAD_OR_ADMIN, scope, UuidParams } from "./common.js";
 
 export const KNOWLEDGE_QUEUE = "rpc.knowledge";
 
 const ToolParams = z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
 const Activated = z.strictObject({ document_id: z.uuid(), active: z.boolean() });
+const DeleteReply = z.union([
+  z.strictObject({
+    document_id: z.uuid(),
+    deleted: z.literal(true),
+    collections: z.array(z.string()),
+  }),
+  z.strictObject({
+    document_id: z.uuid(),
+    deleted: z.literal(false),
+    reason: z.enum(["not_found", "not_allowed", "in_use"]),
+    message: z.string(),
+  }),
+]);
+
+/** The API's answer to a delete the worker refused, in plain words. */
+export function refusalProblem(reason: "not_found" | "not_allowed" | "in_use", message: string) {
+  if (reason === "not_found") return new HttpProblem(404, "No such policy version.");
+  if (reason === "in_use") {
+    return new HttpProblem(
+      409,
+      `This version cannot be deleted: ${message}. Decisions must stay explainable, so it is kept; switch it off instead.`,
+    );
+  }
+  const sentence = message.charAt(0).toUpperCase() + message.slice(1);
+  return new HttpProblem(409, `${sentence}.`);
+}
 
 export interface AdminRpcOptions {
   db: Database;
   rpc: RpcClient;
+}
+
+export interface KnowledgeAdminOptions extends AdminRpcOptions {
+  signer: CleanUrlSigner;
+}
+
+const ContentReply = z.strictObject({ chunks: z.array(KnowledgeChunkViewSchema) });
+
+const MEDIA_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  md: "text/markdown",
+  txt: "text/plain",
+};
+
+/** The media type a policy file is served as, from its name. */
+export function mediaTypeOf(filename: string): string {
+  const extension = filename.split(".").pop()?.toLowerCase() ?? "";
+  return MEDIA_TYPES[extension] ?? "application/octet-stream";
 }
 
 async function documents(trx: Tx) {
@@ -97,10 +149,78 @@ async function documents(trx: Tx) {
   ];
 }
 
-export const knowledgeAdminRoutes: FastifyPluginAsyncZod<AdminRpcOptions> = async (
+export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> = async (
   app,
-  { db, rpc },
+  { db, rpc, signer },
 ) => {
+  app.get(
+    "/admin/knowledge/:id/content",
+    {
+      preValidation: requireRole(...LEAD_OR_ADMIN),
+      schema: {
+        tags: ["admin"],
+        summary: "A policy version's original file (short-lived link) and its indexed text",
+        params: UuidParams,
+        response: {
+          200: KnowledgeDocumentContentSchema,
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+          503: ProblemSchema,
+          504: ProblemSchema,
+        },
+      },
+    },
+    async (request) => {
+      const auth = authOf(request);
+      const doc = await db.transaction(scope(auth), (trx) =>
+        trx
+          .selectFrom("knowledge_documents as k")
+          .leftJoin("upload_files as f", "f.id", "k.file_id")
+          .select([
+            "k.id",
+            "k.scope",
+            "k.title",
+            "k.version",
+            "k.status",
+            "k.clean_key",
+            "f.filename",
+          ])
+          .where("k.id", "=", request.params.id)
+          .executeTakeFirst(),
+      );
+      if (!doc) throw new HttpProblem(404, "No such policy version.");
+      let file = null;
+      if (doc.clean_key) {
+        const filename = (doc.filename ?? doc.clean_key.split("/").pop() ?? "policy").slice(0, 200);
+        const link = await signer.sign(doc.clean_key, filename);
+        file = {
+          url: link.url,
+          filename,
+          media_type: mediaTypeOf(filename),
+          expires_at: link.expiresAt.toISOString(),
+        };
+      }
+      const { chunks } =
+        doc.status === "ready"
+          ? await rpc.request(
+              KNOWLEDGE_QUEUE,
+              auth.tenantId,
+              { op: "content", document_id: doc.id },
+              ContentReply,
+            )
+          : { chunks: [] };
+      return KnowledgeDocumentContentSchema.parse({
+        document_id: doc.id,
+        scope: doc.scope,
+        title: doc.title,
+        version: doc.version,
+        file,
+        chunks,
+      });
+    },
+  );
+
   app.get(
     "/admin/knowledge",
     {
@@ -177,6 +297,69 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<AdminRpcOptions> = asyn
           uploaded_at: iso(row.uploaded_at),
         });
       });
+    },
+  );
+
+  app.delete(
+    "/admin/knowledge/:id",
+    {
+      preValidation: requireRole(...LEAD_OR_ADMIN),
+      schema: {
+        tags: ["admin"],
+        summary:
+          "Delete a switched-off policy version that no case decision relied on (its chunks and original file go too)",
+        params: UuidParams,
+        response: {
+          204: z.null(),
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+          409: ProblemSchema,
+          503: ProblemSchema,
+          504: ProblemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = authOf(request);
+      const id = request.params.id;
+      const doc = await db.transaction(scope(auth), (trx) =>
+        trx
+          .selectFrom("api_knowledge_documents")
+          .select("document_id")
+          .where("document_id", "=", id)
+          .executeTakeFirst(),
+      );
+      if (!doc) {
+        // The list also shows policy uploads not yet in the registry (scanning, or refused by
+        // the scan). Their upload record is intake's, kept as the record of the scan.
+        const upload = await db.transaction(scope(auth), (trx) =>
+          trx
+            .selectFrom("upload_files as f")
+            .innerJoin("uploads as u", "u.id", "f.upload_id")
+            .select("f.id")
+            .where("f.id", "=", id)
+            .where("u.purpose", "=", "policy")
+            .executeTakeFirst(),
+        );
+        if (upload) {
+          throw new HttpProblem(
+            409,
+            "This upload is not a policy version yet: it is still being scanned, or the scan refused it. A refused upload is kept as the record of the scan and leaves this list after 30 days.",
+          );
+        }
+        throw new HttpProblem(404, "No such policy version.");
+      }
+      const result = await rpc.request(
+        KNOWLEDGE_QUEUE,
+        auth.tenantId,
+        { op: "delete", document_id: id, actor: auth.userId },
+        DeleteReply,
+      );
+      if (!result.deleted) throw refusalProblem(result.reason, result.message);
+      // The worker's transaction wrote the `knowledge.deleted` audit entry with the delete
+      // itself, so it is there even if this request timed out while the worker finished.
+      return reply.code(204).send(null);
     },
   );
 

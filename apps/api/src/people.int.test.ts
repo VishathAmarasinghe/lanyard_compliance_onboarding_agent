@@ -43,6 +43,7 @@ const settingsFixture = (client: string): Record<string, unknown> =>
 let tenant: TestTenant;
 let api: TestApp;
 let rpc: FakeRpcClient;
+let usedPolicy = "";
 let dilini: Session;
 let tom: Session;
 let lead: Session;
@@ -68,7 +69,7 @@ async function sql<T = Record<string, unknown>>(
 }
 
 const call = (
-  method: "GET" | "POST" | "PUT" | "PATCH",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   url: string,
   session?: Session,
   payload?: unknown,
@@ -83,7 +84,7 @@ const call = (
 beforeAll(async () => {
   tenant = await createTenant();
   rpc = new FakeRpcClient((queue, body) => {
-    const request = body as { op?: string; connection_id?: string };
+    const request = body as { op?: string; connection_id?: string; document_id?: string };
     if (queue === "rpc.knowledge" && request.op === "search") {
       return {
         no_rule_found: false,
@@ -102,6 +103,25 @@ beforeAll(async () => {
           },
         ],
       };
+    }
+    if (queue === "rpc.knowledge" && request.op === "content") {
+      return {
+        chunks: [
+          { index: 0, section_path: ["Documents"], clause: "4.1", page: 1, text: "Photo ID." },
+          { index: 1, section_path: ["Documents"], clause: "4.2", page: 2, text: "A signed NDA." },
+        ],
+      };
+    }
+    if (queue === "rpc.knowledge" && request.op === "delete") {
+      // The worker's function refuses a version an agent run used (tested in packages/db).
+      return usedPolicy === request.document_id
+        ? {
+            document_id: request.document_id,
+            deleted: false,
+            reason: "in_use",
+            message: "case decisions relied on this version (3 agent runs)",
+          }
+        : { document_id: request.document_id, deleted: true, collections: ["policies__lumio__v1"] };
     }
     if (queue === "rpc.mcp.discover") {
       return { connection_id: request.connection_id, tools: [] };
@@ -479,6 +499,133 @@ describe("admin (SPEC-20)", () => {
     });
     const actions = await auditActions();
     expect(actions).toEqual(expect.arrayContaining(["mcp.registered", "mcp.allowlisted"]));
+  });
+
+  it("adds a client started from another, with automation off and no copied contacts", async () => {
+    const body = {
+      client_id: "acme",
+      name: "Acme Retail",
+      country: "LK",
+      copy_from: "lumio",
+      hr_contact: "people@acme.example.test",
+    };
+    expect((await call("POST", "/v1/admin/clients", lead, body)).statusCode).toBe(403);
+    const created = await call("POST", "/v1/admin/clients", admin, body);
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ client_id: "acme", automation_enabled: false });
+    const settings = await call("GET", "/v1/admin/clients/acme/settings", admin);
+    expect(settings.json()).toMatchObject({
+      version: 1,
+      settings: {
+        client_id: "acme",
+        name: "Acme Retail",
+        automation_enabled: false,
+        handoff_destinations: ["email"],
+        handoff_email: "people@acme.example.test",
+        sheet: null,
+        slack_channel: null,
+      },
+    });
+    expect((await call("POST", "/v1/admin/clients", admin, body)).statusCode).toBe(409);
+    const unknown = await call("POST", "/v1/admin/clients", admin, {
+      ...body,
+      client_id: "other",
+      copy_from: "nobody",
+    });
+    expect(unknown.statusCode).toBe(422);
+    expect(await auditActions()).toContain("client.created");
+  });
+
+  it("removes a client with no history, and refuses one with cases", async () => {
+    await call("POST", "/v1/admin/clients", admin, {
+      client_id: "temp-client",
+      name: "Temporary",
+      country: "GB",
+      copy_from: "northbank",
+      hr_contact: "hr@temp.example.test",
+    });
+    expect((await call("DELETE", "/v1/admin/clients/temp-client", lead)).statusCode).toBe(403);
+    expect((await call("DELETE", "/v1/admin/clients/temp-client", admin)).statusCode).toBe(204);
+    expect((await call("DELETE", "/v1/admin/clients/temp-client", admin)).statusCode).toBe(404);
+    const [row] = await sql<{ cases: string }>(
+      "SELECT count(*) AS cases FROM cases WHERE client_id = 'lumio'",
+    );
+    if (Number(row?.cases ?? 0) > 0) {
+      const refused = await call("DELETE", "/v1/admin/clients/lumio", admin);
+      expect(refused.statusCode).toBe(409);
+      expect((refused.json() as { detail: string }).detail).toMatch(
+        /cannot be removed: it has .*cases/,
+      );
+    }
+    expect(await auditActions()).toContain("client.removed");
+  });
+
+  it("opens a policy version: a signed link to the original and its indexed text", async () => {
+    const [doc] = await sql<{ id: string }>(
+      `INSERT INTO knowledge_documents
+         (tenant_id, scope, title, version, effective_date, active, status, collection, clean_key)
+       VALUES ($1, 'lumio', 'Lumio onboarding policy', '2026.1', '2026-01-01', true, 'ready',
+               'policies__lumio__v1', $2)
+       RETURNING id`,
+      [tenant.tenantId, `${tenant.tenantId}/policies-demo/lumio/onboarding-policy.pdf`],
+    );
+    expect((await call("GET", `/v1/admin/knowledge/${doc!.id}/content`, dilini)).statusCode).toBe(
+      403,
+    );
+    const response = await call("GET", `/v1/admin/knowledge/${doc!.id}/content`, lead);
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as {
+      file: { url: string; filename: string; media_type: string } | null;
+      chunks: { index: number; text: string }[];
+    };
+    expect(body.file?.filename).toBe("onboarding-policy.pdf");
+    expect(body.file?.media_type).toBe("application/pdf");
+    expect(body.file?.url).toContain("policies-demo/lumio/onboarding-policy.pdf");
+    expect(body.chunks.map((c) => c.index)).toEqual([0, 1]);
+    expect(rpc.calls.at(-1)?.queue).toBe("rpc.knowledge");
+    const missing = await call(
+      "GET",
+      "/v1/admin/knowledge/0192f5f8-0000-7000-8000-000000000009/content",
+      lead,
+    );
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it("deletes an unused policy version, and refuses a used one with a reason", async () => {
+    const insert = async (version: string) => {
+      const [row] = await sql<{ id: string }>(
+        `INSERT INTO knowledge_documents
+           (tenant_id, scope, title, version, effective_date, active, status, collection)
+         VALUES ($1, 'lumio', 'Lumio leave policy', $2, '2026-01-01', false, 'ready',
+                 'policies__lumio__v1')
+         RETURNING id`,
+        [tenant.tenantId, version],
+      );
+      return row!.id;
+    };
+    const unused = await insert("1.0");
+    usedPolicy = await insert("2.0");
+    expect((await call("DELETE", `/v1/admin/knowledge/${unused}`, dilini)).statusCode).toBe(403);
+    expect((await call("DELETE", `/v1/admin/knowledge/${unused}`, lead)).statusCode).toBe(204);
+    // The worker audits the delete in its own transaction (packages/db test_db_knowledge.py),
+    // so the API names who asked.
+    expect(rpc.calls.at(-1)?.body).toEqual({
+      op: "delete",
+      document_id: unused,
+      actor: expect.any(String),
+    });
+
+    const refused = await call("DELETE", `/v1/admin/knowledge/${usedPolicy}`, admin);
+    expect(refused.statusCode).toBe(409);
+    expect((refused.json() as { detail: string }).detail).toMatch(
+      /cannot be deleted: case decisions relied on this version.*switch it off instead/,
+    );
+    const missing = await call(
+      "DELETE",
+      "/v1/admin/knowledge/0192f5f8-0000-7000-8000-000000000009",
+      lead,
+    );
+    expect(missing.statusCode).toBe(404);
   });
 
   it("switches a tool on for one client", async () => {
