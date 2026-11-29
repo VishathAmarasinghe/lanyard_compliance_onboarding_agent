@@ -6,7 +6,9 @@
    before anything else touches them.
 4. ClamAV `INSTREAM`, for every file whatever its type, so an infected file is always reported
    as infected (and raises a security alert) rather than merely unsupported.
-5. Refusals by type: unsupported content, macro-enabled Office types.
+5. Refusals by type: unsupported content, macro-enabled Office types, and anything not
+   accepted for the upload's purpose. A policy upload takes PDF, DOCX, Markdown (UTF-8 text
+   named `.md` or `.markdown`) and ZIP; a case upload never takes plain text.
 6. Archive members, each through every check again, one level of nesting.
 7. Office macros and active content (oletools).
 8. PDF encryption and active content (PyMuPDF).
@@ -28,7 +30,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from lanyard_contracts.events import FailedVerdict, FailureReason, PassedVerdict
-from lanyard_contracts.intake import FileSource
+from lanyard_contracts.intake import FileSource, UploadPurpose
 from opentelemetry import metrics
 
 from lanyard_scan import archive, images, office, pdf
@@ -52,7 +54,25 @@ _updater_silence = _meter.create_gauge(
     description="Time since the signature updater's last successful check (ADR-0044)",
 )
 
-_EXTENSION = {Kind.PDF: "pdf", Kind.DOCX: "docx", Kind.XLSX: "xlsx", Kind.CSV: "csv"}
+_EXTENSION = {
+    Kind.PDF: "pdf",
+    Kind.DOCX: "docx",
+    Kind.XLSX: "xlsx",
+    Kind.CSV: "csv",
+    Kind.MARKDOWN: "md",
+}
+
+# What a policy upload may hold (the knowledge screen: PDF, DOCX or Markdown). Markdown has no
+# signature: it is UTF-8 text (detected as text, or as CSV when its first line has a comma)
+# whose name says Markdown. ZIP is a container; each member is checked against this list.
+_POLICY_KINDS = frozenset({Kind.PDF, Kind.DOCX, Kind.ZIP})
+_TEXT_KINDS = frozenset({Kind.TEXT, Kind.CSV})
+_MARKDOWN_SUFFIXES = (".md", ".markdown")
+_POLICY_FORMATS = "a policy must be a PDF, DOCX or Markdown (.md) file"
+
+
+def _markdown_name(filename: str) -> bool:
+    return filename.lower().endswith(_MARKDOWN_SUFFIXES)
 
 
 class VirusScanner(Protocol):
@@ -149,11 +169,23 @@ class Scanner:
         return self._freshness.age_s
 
     async def scan(
-        self, item: Item, data: bytes, *, tenant_id: str, upload_id: uuid.UUID
+        self,
+        item: Item,
+        data: bytes,
+        *,
+        tenant_id: str,
+        upload_id: uuid.UUID,
+        purpose: UploadPurpose = UploadPurpose.CASE,
     ) -> list[ScanOutput]:
         """Every check for one uploaded file; an archive yields one output per member."""
         await self.ensure_fresh_signatures()
-        return await self._scan(item, data, depth=1, prefix=f"{tenant_id}/{upload_id}")
+        return await self._scan(
+            item,
+            data,
+            depth=1,
+            prefix=f"{tenant_id}/{upload_id}",
+            policy=purpose is UploadPurpose.POLICY,
+        )
 
     # ------------------------------------------------------------------------------ internals
 
@@ -180,7 +212,9 @@ class Scanner:
         log.info("file refused", extra={"file_id": str(item.file_id), "reason": reason.value})
         return [ScanOutput(verdict, None)]
 
-    async def _scan(self, item: Item, data: bytes, *, depth: int, prefix: str) -> list[ScanOutput]:
+    async def _scan(
+        self, item: Item, data: bytes, *, depth: int, prefix: str, policy: bool
+    ) -> list[ScanOutput]:
         if len(data) > self._settings.max_file_bytes:
             return self._failed(item, FailureReason.TOO_LARGE, f"{len(data)} bytes")
 
@@ -211,6 +245,20 @@ class Scanner:
             return self._failed(
                 item, FailureReason.MACRO, detection.detail or "", detection=detection
             )
+        if policy:
+            if detection.kind in _TEXT_KINDS and _markdown_name(item.filename):
+                detection = Detection(Kind.MARKDOWN, MIME[Kind.MARKDOWN])
+            elif detection.kind not in _POLICY_KINDS:
+                return self._failed(
+                    item,
+                    FailureReason.UNSUPPORTED,
+                    f"{detection.mime or detection.kind.value}: {_POLICY_FORMATS}",
+                    detection=detection,
+                )
+        elif detection.kind is Kind.TEXT:
+            return self._failed(
+                item, FailureReason.UNSUPPORTED, "plain text file", detection=detection
+            )
 
         if members is not None:
             parent = item.parent_file_id or item.file_id
@@ -223,7 +271,11 @@ class Scanner:
                     source=FileSource.ARCHIVE_MEMBER,
                     parent_file_id=parent,
                 )
-                outputs.extend(await self._scan(child, member.data, depth=depth + 1, prefix=prefix))
+                outputs.extend(
+                    await self._scan(
+                        child, member.data, depth=depth + 1, prefix=prefix, policy=policy
+                    )
+                )
             return outputs
 
         try:

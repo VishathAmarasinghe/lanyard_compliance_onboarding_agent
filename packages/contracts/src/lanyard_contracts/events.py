@@ -180,11 +180,25 @@ class FilesReady(ContractModel):
 
 
 class IngestRequested(ContractModel):
-    """Policy files passed the scan; index them for retrieval (REVIEW C12)."""
+    """A policy upload is settled: index the files that passed the scan (REVIEW C12), and record
+    every verdict on the upload, so a refused policy shows as refused rather than still scanning.
+    Sent even when no file passed."""
 
     upload_id: UUID
     client_id: KnowledgeScope
-    files: list[PassedVerdict] = Field(min_length=1)
+    files: list[PassedVerdict] = Field(
+        default_factory=list, description="Files that passed the scan: these are indexed."
+    )
+    refused: list[FailedVerdict] = Field(
+        default_factory=list,
+        description="Files the scan refused: recorded on the upload, never read.",
+    )
+
+    @model_validator(mode="after")
+    def _some_file(self) -> Self:
+        if not self.files and not self.refused:
+            raise ValueError("an ingest request names at least one file")
+        return self
 
 
 # ------------------------------------------------------------------------- people and timers

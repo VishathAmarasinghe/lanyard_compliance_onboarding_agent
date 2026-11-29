@@ -87,6 +87,8 @@ class PreparedDocument:
 class FailedFile:
     filename: str
     reason: str
+    file_id: UUID | None = None
+    registered: bool = False  # a registry row exists and is marked failed
 
 
 @dataclass
@@ -269,7 +271,9 @@ class PolicyIngestor:
         except PERMANENT_FILE_ERRORS as exc:
             reason = str(exc)[:500]
             log.warning("policy file refused", extra={"file": source.filename, "reason": reason})
-            result.failed.append(FailedFile(source.filename, reason))
+            result.failed.append(
+                FailedFile(source.filename, reason, source.file_id, registered=row is not None)
+            )
             if row is not None:
                 async with self._db.transaction(tenant_id) as connection:
                     await registry.mark_failed(connection, row.id)

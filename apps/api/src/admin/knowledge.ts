@@ -93,6 +93,19 @@ export function mediaTypeOf(filename: string): string {
   return MEDIA_TYPES[extension] ?? "application/octet-stream";
 }
 
+/** What the version column says for a policy file that has no version yet. */
+function pendingNote(f: {
+  scan_status: string;
+  scan_failure_reason: string | null;
+  ingest_failure_reason: string | null;
+}): string {
+  if (f.scan_status === "failed") {
+    return `refused by the scan: ${(f.scan_failure_reason ?? "refused").replaceAll("_", " ")}`;
+  }
+  if (f.ingest_failure_reason) return `could not be read: ${f.ingest_failure_reason}`;
+  return f.scan_status === "passed" ? "being indexed" : "waiting for the scan";
+}
+
 async function documents(trx: Tx) {
   const ingested = await trx
     .selectFrom("api_knowledge_documents")
@@ -101,11 +114,20 @@ async function documents(trx: Tx) {
     .orderBy("title")
     .orderBy("effective_date", "desc")
     .execute();
-  // Policy files not yet in the registry: still scanning, or refused by the scan.
+  // Policy files not yet in the registry: still scanning or ingesting, refused by the scan, or
+  // refused by ingestion before a version existed (no control block, unreadable).
   const pending = await trx
     .selectFrom("upload_files as f")
     .innerJoin("uploads as u", "u.id", "f.upload_id")
-    .select(["f.id", "f.filename", "f.scan_status", "u.knowledge_scope", "f.created_at"])
+    .select([
+      "f.id",
+      "f.filename",
+      "f.scan_status",
+      "f.scan_failure_reason",
+      "f.ingest_failure_reason",
+      "u.knowledge_scope",
+      "f.created_at",
+    ])
     .where("u.purpose", "=", "policy")
     .where(({ not, exists, selectFrom }) =>
       not(
@@ -125,11 +147,11 @@ async function documents(trx: Tx) {
       document_id: f.id,
       scope: f.knowledge_scope ?? "shared",
       title: f.filename.slice(0, 200),
-      version: f.scan_status === "failed" ? "refused by the scan" : "waiting for the scan",
+      version: pendingNote(f).slice(0, 200),
       effective_date: iso(f.created_at)?.slice(0, 10),
       active: false,
       status:
-        f.scan_status === "failed"
+        f.scan_status === "failed" || f.ingest_failure_reason
           ? "failed"
           : f.scan_status === "passed"
             ? "ingesting"

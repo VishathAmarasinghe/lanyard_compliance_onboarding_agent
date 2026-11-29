@@ -971,12 +971,19 @@ export interface InboundEmail {
  */
 export type InboxSort = "urgency" | "newest";
 
-/** Policy files passed the scan; index them for retrieval (REVIEW C12). */
+/**
+ * A policy upload is settled: index the files that passed the scan (REVIEW C12), and record
+ * every verdict on the upload, so a refused policy shows as refused rather than still scanning.
+ * Sent even when no file passed.
+ */
 export interface IngestRequested {
   upload_id: string;
   /** A client slug, or 'shared' for the agency standard and country rules. */
   client_id: string;
-  files: Array<PassedVerdict>;
+  /** Files that passed the scan: these are indexed. */
+  files?: Array<PassedVerdict>;
+  /** Files the scan refused: recorded on the upload, never read. */
+  refused?: Array<FailedVerdict>;
 }
 
 /** Envelope for `ingest.requested`. */

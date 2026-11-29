@@ -1310,11 +1310,16 @@ export const InboundEmailSchema = z.strictObject({
   forwarded_from: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
 }) satisfies z.ZodType<T.InboundEmail>;
 
-/** Policy files passed the scan; index them for retrieval (REVIEW C12). */
+/**
+ * A policy upload is settled: index the files that passed the scan (REVIEW C12), and record
+ * every verdict on the upload, so a refused policy shows as refused rather than still scanning.
+ * Sent even when no file passed.
+ */
 export const IngestRequestedSchema = z.strictObject({
   upload_id: z.uuid(),
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  files: z.array(PassedVerdictSchema).min(1),
+  files: z.array(PassedVerdictSchema).optional(),
+  refused: z.array(FailedVerdictSchema).optional(),
 }) satisfies z.ZodType<T.IngestRequested>;
 
 /** Status of one required item of the client's rule set, with its evidence. */

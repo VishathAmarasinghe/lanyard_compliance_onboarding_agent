@@ -136,6 +136,36 @@ async def test_policy_uploads_go_to_ingestion_with_passed_files_only(clamd: Fake
     assert isinstance(ingest, IngestRequestedEnvelope)
     assert ingest.payload.client_id == "lumio"
     assert [f.filename for f in ingest.payload.files] == ["policy.pdf"]
+    assert [f.filename for f in ingest.payload.refused] == ["bad.pdf"]
+
+
+async def test_a_policy_upload_with_every_file_refused_still_settles(clamd: FakeClamd) -> None:
+    # Ingestion records the refusal, so the knowledge screen never shows it as scanning forever.
+    store, publisher = MemoryObjectStore(), RecordingPublisher()
+    upload = uuid.uuid4()
+    await worker(store, clamd, publisher).handle(
+        request(store, upload, "notes.txt", b"plain words", 1, purpose=UploadPurpose.POLICY)
+    )
+    (ingest,) = publisher.of(EventType.INGEST_REQUESTED)
+    assert isinstance(ingest, IngestRequestedEnvelope)
+    assert ingest.payload.files == []
+    (refused,) = ingest.payload.refused
+    assert refused.filename == "notes.txt"
+    assert refused.reason.value == "unsupported"
+
+
+async def test_a_markdown_policy_reaches_ingestion(clamd: FakeClamd) -> None:
+    store, publisher = MemoryObjectStore(), RecordingPublisher()
+    upload = uuid.uuid4()
+    data = b"# Policy\n\nVersion: 1.0\nEffective date: 2026-01-01\n"
+    await worker(store, clamd, publisher).handle(
+        request(store, upload, "policy.md", data, 1, purpose=UploadPurpose.POLICY)
+    )
+    (ingest,) = publisher.of(EventType.INGEST_REQUESTED)
+    assert isinstance(ingest, IngestRequestedEnvelope)
+    (file,) = ingest.payload.files
+    assert file.true_type == "text/markdown"
+    assert ingest.payload.refused == []
 
 
 async def test_with_clamav_down_nothing_reaches_clean_and_nothing_settles(clamd: FakeClamd) -> None:

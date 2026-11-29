@@ -38,6 +38,8 @@ from ingestion_testkit import (
 from langchain_core.messages import AIMessage
 from lanyard_contracts.events import (
     EventType,
+    FailedVerdict,
+    FailureReason,
     IngestRequested,
     PassedVerdict,
     build_envelope,
@@ -398,29 +400,108 @@ async def test_ingest_requested_indexes_the_clean_copies_of_the_upload(
         idempotency_key=f"ingest.requested:{upload_id}",
     )
     assert envelope.type is EventType.INGEST_REQUESTED
-    with pg.admin.begin() as conn:  # the rows the API wrote when the policy was uploaded
-        conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": TENANT})
-        conn.execute(
-            text(
-                "INSERT INTO uploads (id, tenant_id, purpose, knowledge_scope, "
-                "expected_file_count) VALUES (:u, :t, 'policy', 'orbit', 1)"
-            ),
-            {"u": upload_id, "t": TENANT},
-        )
-        conn.execute(
-            text(
-                "INSERT INTO upload_files (id, tenant_id, upload_id, sha256, filename, "
-                "declared_type, size, source) VALUES (:f, :t, :u, :s, 'orbit-policy.md', "
-                "'text/markdown', 100, 'manual_upload')"
-            ),
-            {"f": file_id, "t": TENANT, "u": upload_id, "s": "0" * 64},
-        )
+    _uploaded(pg, upload_id, [(file_id, "orbit-policy.md")])
     worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({key: NORTHBANK_V1}))  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     assert await _alias(qdrant, "policies__orbit") == "policies__orbit__v1"
     rows = _rows(pg, "SELECT upload_id, file_id, clean_key, status FROM knowledge_documents")
     assert rows == [(upload_id, file_id, key, "ready")]
+    assert _file_rows(pg) == [("orbit-policy.md", "passed", None, key, None)]
+
+
+def _uploaded(pg: PgEnv, upload_id: uuid.UUID, files: list[tuple[uuid.UUID, str]]) -> None:
+    """The rows the API wrote when the policy was uploaded."""
+    with pg.admin.begin() as conn:
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": TENANT})
+        conn.execute(
+            text(
+                "INSERT INTO uploads (id, tenant_id, purpose, knowledge_scope, "
+                "expected_file_count) VALUES (:u, :t, 'policy', 'orbit', :n)"
+            ),
+            {"u": upload_id, "t": TENANT, "n": len(files)},
+        )
+        for file_id, name in files:
+            conn.execute(
+                text(
+                    "INSERT INTO upload_files (id, tenant_id, upload_id, sha256, filename, "
+                    "declared_type, size, source) VALUES (:f, :t, :u, :s, :name, "
+                    "'text/markdown', 100, 'manual_upload')"
+                ),
+                {"f": file_id, "t": TENANT, "u": upload_id, "s": "0" * 64, "name": name},
+            )
+
+
+def _file_rows(pg: PgEnv) -> list[Any]:
+    return _rows(
+        pg,
+        "SELECT filename, scan_status, scan_failure_reason, clean_key, ingest_failure_reason "
+        "FROM upload_files ORDER BY filename",
+    )
+
+
+async def test_a_policy_refused_by_the_scan_is_recorded_as_refused(
+    pg: PgEnv, qdrant: AsyncQdrantClient
+) -> None:
+    upload_id, file_id = uuid.uuid4(), uuid.uuid4()
+    refused = FailedVerdict(
+        file_id=file_id,
+        filename="notes.txt",
+        sha256="0" * 64,
+        source="manual_upload",
+        reason=FailureReason.UNSUPPORTED,
+        true_type="text/plain",
+    )
+    envelope = build_envelope(
+        IngestRequested(upload_id=upload_id, client_id="orbit", refused=[refused]),
+        tenant_id=TENANT,
+        idempotency_key=f"ingest.requested:{upload_id}",
+    )
+    _uploaded(pg, upload_id, [(file_id, "notes.txt")])
+    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({}))  # type: ignore[arg-type]
+    async with pg.db.transaction(TENANT) as connection:
+        await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
+    assert _file_rows(pg) == [("notes.txt", "failed", "unsupported", None, None)]
+    assert _rows(pg, "SELECT count(*) FROM knowledge_documents") == [(0,)]
+    assert await _alias(qdrant, "policies__orbit") is None, "nothing was indexed"
+
+
+async def test_a_markdown_policy_without_a_control_block_is_recorded_as_unreadable(
+    pg: PgEnv, qdrant: AsyncQdrantClient
+) -> None:
+    upload_id, good_id, bad_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    good_key = f"{TENANT}/{upload_id}/{good_id}.md"
+    bad_key = f"{TENANT}/{upload_id}/{bad_id}.md"
+    files = [
+        PassedVerdict(
+            file_id=file_id,
+            filename=name,
+            sha256="0" * 64,
+            source="manual_upload",
+            clean_key=key,
+            true_type="text/markdown",
+        )
+        for file_id, name, key in (
+            (good_id, "northbank.md", good_key),
+            (bad_id, "notes.md", bad_key),
+        )
+    ]
+    envelope = build_envelope(
+        IngestRequested(upload_id=upload_id, client_id="orbit", files=files),
+        tenant_id=TENANT,
+        idempotency_key=f"ingest.requested:{upload_id}",
+    )
+    _uploaded(pg, upload_id, [(good_id, "northbank.md"), (bad_id, "notes.md")])
+    store = MemoryStore({good_key: NORTHBANK_V1, bad_key: b"# Notes\n\nNo control block.\n"})
+    worker = IngestWorker(_ingestor(pg, qdrant), store)  # type: ignore[arg-type]
+    async with pg.db.transaction(TENANT) as connection:
+        await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
+    (good, bad) = _file_rows(pg)
+    assert good == ("northbank.md", "passed", None, good_key, None)
+    assert bad[:4] == ("notes.md", "passed", None, bad_key)
+    assert "control block" in bad[4], "the reason shows on the knowledge screen"
+    rows = _rows(pg, "SELECT file_id, status FROM knowledge_documents")
+    assert rows == [(good_id, "ready")], "the good file is still indexed"
 
 
 # ------------------------------------------------------------- R12-3: the stamp check at start

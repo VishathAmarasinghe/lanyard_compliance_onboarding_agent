@@ -1,8 +1,10 @@
 """True file type from content, against an exact allow-list (SPEC-07 R07-1, PRD A1, A3).
 
 Allowed: PDF, JPEG, PNG, HEIC/HEIF, DOCX, XLSX, CSV (UTF-8 text), and ZIP as a container only.
-Everything else is `unsupported` (Apple Pages, RAR, 7z, video, executables, legacy Office,
-OpenDocument...). Macro-enabled Office types are recognised here and refused later as `macro`.
+Other UTF-8 text is detected as `text`; the pipeline accepts it only as a Markdown policy (a
+policy upload named `.md` or `.markdown`) and refuses it on a case. Everything else is
+`unsupported` (Apple Pages, RAR, 7z, video, executables, legacy Office, OpenDocument...).
+Macro-enabled Office types are recognised here and refused later as `macro`.
 The file name never decides the type; when it claims another type, the verdict says so.
 
 Detection reads magic bytes and, for ZIP-based formats, only the archive's directory and
@@ -28,6 +30,8 @@ class Kind(enum.StrEnum):
     DOCX = "docx"
     XLSX = "xlsx"
     CSV = "csv"
+    TEXT = "text"
+    MARKDOWN = "markdown"
     ZIP = "zip"
     OFFICE_MACRO = "office_macro"
     UNSUPPORTED = "unsupported"
@@ -41,6 +45,8 @@ MIME: dict[Kind, str] = {
     Kind.DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     Kind.XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     Kind.CSV: "text/csv",
+    Kind.TEXT: "text/plain",
+    Kind.MARKDOWN: "text/markdown",
     Kind.ZIP: "application/zip",
 }
 
@@ -52,6 +58,8 @@ EXTENSIONS: dict[Kind, frozenset[str]] = {
     Kind.DOCX: frozenset({"docx"}),
     Kind.XLSX: frozenset({"xlsx"}),
     Kind.CSV: frozenset({"csv"}),
+    Kind.TEXT: frozenset({"txt", "text", "md", "markdown"}),
+    Kind.MARKDOWN: frozenset({"md", "markdown"}),
     Kind.ZIP: frozenset({"zip"}),
     Kind.OFFICE_MACRO: frozenset({"docm", "xlsm", "dotm", "xltm", "xlam", "pptm"}),
 }
@@ -75,7 +83,8 @@ class Detection:
 
     @property
     def allowed(self) -> bool:
-        return self.kind not in {Kind.UNSUPPORTED, Kind.OFFICE_MACRO}
+        """Accepted on its own content. `text` is not: it passes only as a Markdown policy."""
+        return self.kind not in {Kind.UNSUPPORTED, Kind.OFFICE_MACRO, Kind.TEXT}
 
 
 def name_mismatch(filename: str, detection: Detection) -> bool:
@@ -181,15 +190,20 @@ def _classify_zip(data: bytes) -> Detection:
     return Detection(Kind.ZIP, MIME[Kind.ZIP])
 
 
-def _looks_like_csv(data: bytes) -> bool:
+def _as_text(data: bytes) -> str | None:
+    """The content as UTF-8 text, or None when it is binary (a NUL or a control character)."""
     if not data or b"\x00" in data:
-        return False
+        return None
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return False
+        return None
     if any(ord(c) < 32 and c not in "\t\r\n" for c in text[:65_536]):
-        return False
+        return None
+    return text
+
+
+def _looks_like_csv(text: str) -> bool:
     first_line = text.lstrip().splitlines()[0] if text.strip() else ""
     if not any(delimiter in first_line for delimiter in ",;\t"):
         return False
@@ -218,6 +232,9 @@ def detect(data: bytes) -> Detection:
     for magic, detail, mime in _SIGNATURES:
         if data.startswith(magic):
             return _unsupported(detail, mime)
-    if _looks_like_csv(data):
-        return Detection(Kind.CSV, MIME[Kind.CSV])
+    text = _as_text(data)
+    if text is not None:
+        if _looks_like_csv(text):
+            return Detection(Kind.CSV, MIME[Kind.CSV])
+        return Detection(Kind.TEXT, MIME[Kind.TEXT])
     return _unsupported("unrecognised content")

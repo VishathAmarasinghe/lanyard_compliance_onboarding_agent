@@ -34,13 +34,23 @@ def test_allowed_and_macro_types_are_recognised(data: bytes, kind: Kind) -> None
         b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + bytes(64),
         b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(512),
         zip_bytes({"Index/Document.iwa": b"pages", "Metadata/Properties.plist": b"x"}),
-        b"plain words with no delimiter",
         "name,city\nJosé,Kandy\n".encode("latin-1"),
         b"",
     ],
 )
 def test_everything_else_is_unsupported(data: bytes) -> None:
     assert detect(data).kind is Kind.UNSUPPORTED
+
+
+def test_other_utf8_text_is_text_and_not_accepted_on_its_own() -> None:
+    # Markdown has no signature: the pipeline accepts text only as a named Markdown policy.
+    for data in (b"plain words with no delimiter", b"# Policy\n\nVersion: 1.0\n"):
+        detection = detect(data)
+        assert detection.kind is Kind.TEXT
+        assert detection.mime == "text/plain"
+        assert detection.allowed is False
+    assert name_mismatch("policy.md", detect(b"# Policy")) is False
+    assert name_mismatch("passport.pdf", detect(b"# Policy")) is True
 
 
 def test_the_name_is_compared_but_never_trusted() -> None:

@@ -591,6 +591,56 @@ describe("admin (SPEC-20)", () => {
     expect(missing.statusCode).toBe(404);
   });
 
+  it("lists policy files with no version yet: scanning, indexing, refused, unreadable", async () => {
+    const upload = randomUUID();
+    await sql(
+      `INSERT INTO uploads (id, tenant_id, purpose, knowledge_scope, expected_file_count)
+       VALUES ($1, $2, 'policy', 'lumio', 4)`,
+      [upload, tenant.tenantId],
+    );
+    const file = async (
+      name: string,
+      status: string,
+      reason: string | null,
+      ingestFailure: string | null,
+    ) =>
+      sql(
+        `INSERT INTO upload_files (tenant_id, upload_id, sha256, filename, declared_type, size,
+           source, scan_status, scan_failure_reason, clean_key, ingest_failure_reason)
+         VALUES ($1, $2, $3, $4, 'text/markdown', 10, 'manual_upload', $5, $6, $7, $8)`,
+        [
+          tenant.tenantId,
+          upload,
+          SHA,
+          name,
+          status,
+          reason,
+          status === "passed" ? `clean/${name}` : null,
+          ingestFailure,
+        ],
+      );
+    await file("pending-policy.md", "pending", null, null);
+    await file("indexing-policy.md", "passed", null, null);
+    await file("refused-policy.txt", "failed", "unsupported", null);
+    await file("unreadable-policy.md", "passed", null, "document control block has no version");
+
+    const response = await call("GET", "/v1/admin/knowledge", lead);
+    expect(response.statusCode).toBe(200);
+    const items = (
+      response.json() as { items: { title: string; version: string; status: string }[] }
+    ).items.filter((i) => i.title.endsWith("-policy.md") || i.title.endsWith("-policy.txt"));
+    const byTitle = Object.fromEntries(items.map((i) => [i.title, [i.status, i.version]]));
+    expect(byTitle).toEqual({
+      "pending-policy.md": ["scanning", "waiting for the scan"],
+      "indexing-policy.md": ["ingesting", "being indexed"],
+      "refused-policy.txt": ["failed", "refused by the scan: unsupported"],
+      "unreadable-policy.md": [
+        "failed",
+        "could not be read: document control block has no version",
+      ],
+    });
+  });
+
   it("deletes an unused policy version, and refuses a used one with a reason", async () => {
     const insert = async (version: string) => {
       const [row] = await sql<{ id: string }>(

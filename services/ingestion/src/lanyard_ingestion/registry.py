@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
+from lanyard_contracts.events import FailedVerdict, PassedVerdict
 from py_common.llm.embeddings import EmbeddingStamp
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -107,6 +108,56 @@ async def register_version(
         },
     )
     return _row(result.one())
+
+
+async def record_scan_verdict(
+    connection: AsyncConnection, upload_id: UUID, verdict: PassedVerdict | FailedVerdict
+) -> bool:
+    """Write one file's scan result on its upload row, as the workflow does for case uploads,
+    so the knowledge screen shows a refused policy as refused. Migration 0016 lets this role
+    update only these columns, and only on policy uploads. False when no row matched (an
+    archive member: the API records the uploaded archive only)."""
+    passed = isinstance(verdict, PassedVerdict)
+    result = await connection.execute(
+        text(
+            """
+            UPDATE upload_files
+               SET scan_status = :status,
+                   scan_failure_reason = :reason,
+                   clean_key = :clean_key,
+                   true_type = :true_type,
+                   page_count = :pages,
+                   name_mismatch = :mismatch,
+                   scanned_at = now()
+             WHERE id = :id AND upload_id = :upload
+            """
+        ),
+        {
+            "status": "passed" if passed else "failed",
+            "reason": None if isinstance(verdict, PassedVerdict) else verdict.reason.value,
+            "clean_key": verdict.clean_key if isinstance(verdict, PassedVerdict) else None,
+            "true_type": verdict.true_type,
+            "pages": verdict.page_count if isinstance(verdict, PassedVerdict) else None,
+            "mismatch": verdict.name_mismatch,
+            "id": verdict.file_id,
+            "upload": upload_id,
+        },
+    )
+    return bool(result.rowcount)
+
+
+async def record_ingest_failure(
+    connection: AsyncConnection, upload_id: UUID, file_id: UUID, reason: str
+) -> None:
+    """Why ingestion refused a file before any version row existed (no control block, a file
+    Docling cannot read), so the knowledge screen shows it as failed, not as ingesting."""
+    await connection.execute(
+        text(
+            "UPDATE upload_files SET ingest_failure_reason = :reason "
+            "WHERE id = :id AND upload_id = :upload"
+        ),
+        {"reason": reason[:500], "id": file_id, "upload": upload_id},
+    )
 
 
 async def mark_failed(connection: AsyncConnection, document_id: UUID) -> None:

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from lanyard_contracts.events import FailedVerdict, FailureReason, PassedVerdict
-from lanyard_contracts.intake import FileSource
+from lanyard_contracts.intake import FileSource, UploadPurpose
 from lanyard_scan.errors import ScannerUnavailable
 from lanyard_scan.pipeline import Scanner, ScanOutput, member_id
 from lanyard_scan.settings import ScanSettings
@@ -28,10 +28,15 @@ UPLOAD = uuid.uuid4()
 
 
 async def scan(
-    settings: ScanSettings, clamd: FakeClamd, name: str, data: bytes
+    settings: ScanSettings,
+    clamd: FakeClamd,
+    name: str,
+    data: bytes,
+    *,
+    purpose: UploadPurpose = UploadPurpose.CASE,
 ) -> list[ScanOutput]:
     return await Scanner(settings, clamd).scan(
-        item(name, data), data, tenant_id="talentbridge", upload_id=UPLOAD
+        item(name, data), data, tenant_id="talentbridge", upload_id=UPLOAD, purpose=purpose
     )
 
 
@@ -170,6 +175,62 @@ async def test_an_executable_named_pdf_fails_as_unsupported(
     verdict = failed(await scan(settings, clamd, "passport.pdf", b"MZ\x90\x00" + bytes(1024)))
     assert verdict.reason is FailureReason.UNSUPPORTED
     assert verdict.name_mismatch is True
+
+
+# ------------------------------------------------------------- what each upload purpose accepts
+
+POLICY = UploadPurpose.POLICY
+MARKDOWN = b"# Lumio onboarding policy\n\nVersion: 1.0  \nEffective date: 2026-01-01\n"
+
+
+async def test_a_markdown_policy_passes_as_markdown(
+    settings: ScanSettings, clamd: FakeClamd
+) -> None:
+    outputs = await scan(settings, clamd, "onboarding-policy.md", MARKDOWN, purpose=POLICY)
+    verdict = passed(outputs)
+    assert verdict.true_type == "text/markdown"
+    assert verdict.name_mismatch is False
+    assert verdict.clean_key.endswith(".md")
+    assert outputs[0].clean is not None and outputs[0].clean.data == MARKDOWN
+    assert clamd.scanned, "text is virus-scanned like any file"
+
+
+async def test_a_markdown_policy_whose_first_line_has_a_comma_still_passes(
+    settings: ScanSettings, clamd: FakeClamd
+) -> None:
+    data = b"Name,Version\nLumio policy,1.0\n"  # sniffs as CSV; the policy name says Markdown
+    verdict = passed(await scan(settings, clamd, "policy.markdown", data, purpose=POLICY))
+    assert verdict.true_type == "text/markdown"
+
+
+async def test_a_policy_must_be_pdf_docx_or_markdown(
+    settings: ScanSettings, clamd: FakeClamd
+) -> None:
+    for name, data in (
+        ("notes.txt", b"plain words"),  # text without a Markdown name
+        ("rules.csv", b"a,b\n1,2\n"),
+        ("scan.png", image_bytes("PNG")),
+    ):
+        verdict = failed(await scan(settings, clamd, name, data, purpose=POLICY))
+        assert verdict.reason is FailureReason.UNSUPPORTED
+        assert "PDF, DOCX or Markdown" in (verdict.detail or "")
+    assert passed(await scan(settings, clamd, "policy.pdf", pdf_bytes(), purpose=POLICY))
+
+
+async def test_infected_markdown_is_still_infected(
+    settings: ScanSettings, clamd: FakeClamd
+) -> None:
+    verdict = failed(await scan(settings, clamd, "policy.md", eicar(), purpose=POLICY))
+    assert verdict.reason is FailureReason.INFECTED
+
+
+async def test_markdown_on_a_case_upload_is_refused(
+    settings: ScanSettings, clamd: FakeClamd
+) -> None:
+    verdict = failed(await scan(settings, clamd, "notes.md", MARKDOWN))
+    assert verdict.reason is FailureReason.UNSUPPORTED
+    assert verdict.detail == "plain text file"
+    assert verdict.name_mismatch is False
 
 
 async def test_heic_becomes_jpeg_with_no_metadata(settings: ScanSettings, clamd: FakeClamd) -> None:

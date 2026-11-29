@@ -679,6 +679,10 @@ export interface UploadFiles {
   filename: string;
   id: Generated<string>;
   image_quality: Json | null;
+  /**
+   * Policy files only: why ingestion refused a file that passed the scan.
+   */
+  ingest_failure_reason: string | null;
   intake_rejection_reason: string | null;
   name_mismatch: Generated<boolean>;
   page_count: number | null;

@@ -2,7 +2,8 @@
 
 For one file: read it from quarantine, check it, write clean copies, record its marker, publish
 `scan.passed` or `scan.failed` for each verdict, then, if the upload is settled, publish
-`case.files_ready` (case uploads) or `ingest.requested` (policy uploads, passed files only).
+`case.files_ready` (case uploads) or `ingest.requested` (policy uploads: the passed files to
+index and the refused ones to record).
 
 The worker has no database, so every effect is idempotent by construction: object keys and
 message IDs are derived from the file and upload IDs. A redelivered job finds its marker,
@@ -146,7 +147,11 @@ class ScanWorker:
             ]
         else:
             outputs = await self._scanner.scan(
-                item, data, tenant_id=envelope.tenant_id, upload_id=file.upload_id
+                item,
+                data,
+                tenant_id=envelope.tenant_id,
+                upload_id=file.upload_id,
+                purpose=file.purpose,
             )
         # Clean copies first, then the marker: a marker always means its copies exist.
         for output in outputs:
@@ -211,11 +216,16 @@ class ScanWorker:
             return
         verdicts = [verdict for marker in markers for verdict in marker.verdicts]
         if request.file.purpose is UploadPurpose.POLICY:
-            passed = [v for v in verdicts if isinstance(v, PassedVerdict)]
-            if not passed or request.client_id is None:
-                log.warning("policy upload settled with no passed file; nothing to ingest")
-                return
-            ingest = IngestRequested(upload_id=upload_id, client_id=request.client_id, files=passed)
+            if request.client_id is None:  # the contract forbids it; never drop silently
+                raise PermanentError("a policy upload settled without its knowledge scope")
+            # Sent even when every file was refused: ingestion records each verdict on the
+            # upload, so a refused policy shows as refused instead of scanning forever.
+            ingest = IngestRequested(
+                upload_id=upload_id,
+                client_id=request.client_id,
+                files=[v for v in verdicts if isinstance(v, PassedVerdict)],
+                refused=[v for v in verdicts if isinstance(v, FailedVerdict)],
+            )
             await self._publish(envelope, ingest, "ingest.requested", upload_id)
         else:
             ready = FilesReady(upload_id=upload_id, verdicts=verdicts)
