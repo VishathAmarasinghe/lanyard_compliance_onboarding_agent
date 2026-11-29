@@ -1,4 +1,10 @@
-"""`send_email` (R15-4, R15-8; ADR-0031): Mailpit (SMTP) locally, the Gmail API on the VM.
+"""`send_email` (R15-4, R15-8; ADR-0031, ADR-0045): Mailpit (SMTP) locally, and the mailbox an
+admin connected in Settings → Email (SPEC-28) when one is.
+
+Who sends (`ACTIONS_EMAIL_TRANSPORT`): `smtp` always Mailpit; `gmail` always the connected
+mailbox (none connected: refused); `auto` the connected mailbox when there is one, Mailpit when
+there is none. A connected mailbox that needs reconnecting or may not send is refused in both
+`gmail` and `auto`, so mail meant for a real inbox never goes somewhere else.
 
 Safety first: every recipient must be an address already on the case (the candidate's email
 for candidate mail, the client's HR contacts for client mail). Anything else is refused before
@@ -7,9 +13,9 @@ and `In-Reply-To`/`References` from the case's last message (and the Gmail `thre
 candidate's reply lands on the same thread and SPEC-09 matches it to the case. The runner
 stores the Message-ID on the outbox row, which is where thread matching looks.
 
-Neither transport can tell afterwards whether a timed-out send went out (the Gmail credential
-has the `gmail.send` scope only), so a send whose outcome is unknown is never retried: it is
-dead-lettered for a person.
+Neither transport can tell afterwards whether a timed-out send went out (the runner's Gmail
+access tokens carry the `gmail.send` scope only), so a send whose outcome is unknown is never
+retried: it is dead-lettered for a person.
 """
 
 from __future__ import annotations
@@ -17,10 +23,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import json
 import logging
 import smtplib
 import socket
+from collections.abc import Callable
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate
 from typing import Any, Protocol
@@ -36,12 +42,18 @@ from lanyard_workflow.actions.adapters.base import (
     NotPerformed,
     RecipientNotAllowed,
 )
+from lanyard_workflow.actions.mailbox import ConnectedMailbox, Mailboxes, MailboxUnavailable
 from lanyard_workflow.actions.settings import ActionSettings, SecretNotFound, resolve_secret
 
 log = logging.getLogger(__name__)
 
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105 - an endpoint, not a secret
+
+
+class MailboxRefused(Exception):  # noqa: N818 - reads as a state
+    """Google refused the mailbox's stored sign-in before anything was sent (`invalid_grant`)."""
 
 
 def allowed_recipients(action: SendEmailAction, case: CaseContext) -> frozenset[str]:
@@ -66,10 +78,14 @@ def message_id_for(key: str, domain: str) -> str:
 
 
 def build_message(
-    action: SendEmailAction, case: CaseContext, ctx: ActionContext, settings: ActionSettings
+    action: SendEmailAction,
+    case: CaseContext,
+    ctx: ActionContext,
+    settings: ActionSettings,
+    from_address: str | None = None,
 ) -> EmailMessage:
     message = EmailMessage()
-    message["From"] = formataddr((settings.from_name, settings.mailbox))
+    message["From"] = formataddr((settings.from_name, from_address or settings.mailbox))
     message["To"] = ", ".join(action.to)
     if action.cc:
         message["Cc"] = ", ".join(action.cc)
@@ -122,34 +138,40 @@ class GmailApi(Protocol):
 
 
 class GoogleGmailApi:
-    """`users.messages.send` with a `gmail.send`-only credential (authorised-user OAuth or a
-    service account with domain-wide delegation to the compliance mailbox)."""
+    """`users.messages.send` for the connected mailbox. Its access tokens are refreshed for the
+    `gmail.send` scope only, though the stored grant can also read (ADR-0045)."""
 
-    def __init__(self, credentials_json: str, mailbox: str, *, timeout_s: float = 30.0) -> None:
+    def __init__(
+        self, client_id: str, client_secret: str, refresh_token: str, *, timeout_s: float = 30.0
+    ) -> None:
         from google.auth.transport.requests import AuthorizedSession
+        from google.oauth2.credentials import Credentials
 
-        info = json.loads(credentials_json)
-        if info.get("type") == "service_account":
-            from google.oauth2 import service_account
-
-            creds: Any = service_account.Credentials.from_service_account_info(
-                info, scopes=[GMAIL_SEND_SCOPE], subject=mailbox
-            )
-        else:
-            from google.oauth2.credentials import Credentials
-
-            creds = Credentials.from_authorized_user_info(info, scopes=[GMAIL_SEND_SCOPE])
+        creds = Credentials(
+            token=None,
+            refresh_token=refresh_token,
+            token_uri=GOOGLE_TOKEN_URI,
+            client_id=client_id,
+            client_secret=client_secret,
+            scopes=[GMAIL_SEND_SCOPE],
+        )
         self._session = AuthorizedSession(creds)
         self._timeout = timeout_s
 
     def send(self, raw: str, thread_id: str | None) -> dict[str, Any]:
         import requests
+        from google.auth.exceptions import RefreshError
 
         body: dict[str, Any] = {"raw": raw}
         if thread_id:
             body["threadId"] = thread_id
         try:
             response = self._session.post(GMAIL_SEND_URL, json=body, timeout=self._timeout)
+        except RefreshError as error:
+            # Raised while refreshing the access token, before the message is posted.
+            if "invalid_grant" in str(error):
+                raise MailboxRefused("Google refused the stored sign-in") from None
+            raise NotPerformed(f"Google token refresh failed ({type(error).__name__})") from None
         except requests.ConnectionError as error:
             raise NotPerformed(f"Gmail unreachable ({type(error).__name__})") from error
         if response.status_code in (400, 401, 403):
@@ -174,9 +196,39 @@ class GmailTransport:
 class SendEmailAdapter:
     action_type = ActionType.SEND_EMAIL
 
-    def __init__(self, transport: EmailTransport, settings: ActionSettings) -> None:
+    def __init__(
+        self,
+        transport: EmailTransport | None,
+        settings: ActionSettings,
+        *,
+        mailboxes: Mailboxes | None = None,
+        gmail_for: Callable[[ConnectedMailbox], EmailTransport] | None = None,
+    ) -> None:
+        """`transport` sends from `settings.mailbox` (Mailpit, or a test fake). With
+        `mailboxes`, each send first looks for the connected mailbox (SPEC-28)."""
         self.transport = transport
         self.settings = settings
+        self.mailboxes = mailboxes
+        self.gmail_for = gmail_for
+
+    async def _sender(
+        self, tenant_id: str
+    ) -> tuple[EmailTransport, str | None, ConnectedMailbox | None]:
+        """The transport, the From address, and the connected mailbox when it is one."""
+        if self.mailboxes is not None:
+            try:
+                connected = await self.mailboxes.sender(tenant_id)
+            except MailboxUnavailable as error:
+                raise AdapterConfigError(str(error)) from None
+            if connected is not None:
+                if self.gmail_for is None:
+                    raise AdapterConfigError("sign-in with Google is not set up for sending")
+                return self.gmail_for(connected), connected.address, connected
+        if self.transport is None:
+            raise AdapterConfigError(
+                "no compliance mailbox is connected; an admin connects one in Settings → Email"
+            )
+        return self.transport, None, None
 
     def _with_link(self, action: SendEmailAction, case: CaseContext) -> SendEmailAction:
         """Put the sign-off link in at send time; the raw token is never stored (SPEC-18)."""
@@ -201,9 +253,18 @@ class SendEmailAdapter:
     ) -> AdapterResult:
         check_recipients(action, case)
         action = self._with_link(action, case)
-        message = build_message(action, case, ctx, self.settings)
+        transport, from_address, connected = await self._sender(ctx.tenant_id)
+        message = build_message(action, case, ctx, self.settings, from_address)
         thread = action.provider_thread_id or case.provider_thread_id
-        provider_id = await self.transport.send(message, thread)
+        try:
+            provider_id = await transport.send(message, thread)
+        except MailboxRefused:
+            if connected is not None and self.mailboxes is not None:
+                await self.mailboxes.needs_reconnect(ctx.tenant_id, connected.connection_id)
+            raise AdapterConfigError(
+                "Google refused the compliance mailbox's sign-in; an admin reconnects it in "
+                "Settings → Email"
+            ) from None
         log.info(
             "email sent",
             extra={
@@ -224,13 +285,27 @@ class SendEmailAdapter:
         return None  # neither SMTP nor a gmail.send credential can look a sent message up
 
 
-def email_transport(settings: ActionSettings) -> EmailTransport:
+def email_adapter(settings: ActionSettings, mailboxes: Mailboxes | None) -> SendEmailAdapter:
+    """The adapter for `ACTIONS_EMAIL_TRANSPORT` (see the module docstring)."""
+    smtp = SmtpTransport(settings.smtp_host, settings.smtp_port, timeout_s=settings.smtp_timeout_s)
     if settings.email_transport == "smtp":
-        return SmtpTransport(
-            settings.smtp_host, settings.smtp_port, timeout_s=settings.smtp_timeout_s
-        )
+        return SendEmailAdapter(smtp, settings)
+    if mailboxes is None:
+        raise AdapterConfigError("sending from the connected mailbox needs MAILBOX_TOKEN_KEY")
+    if not settings.google_oauth_client_id:
+        raise AdapterConfigError("sending from the connected mailbox needs GOOGLE_OAUTH_CLIENT_ID")
     try:
-        credentials = resolve_secret(settings.gmail_credentials, settings.secrets_dir)
+        client_secret = resolve_secret(settings.google_oauth_client_secret, settings.secrets_dir)
     except SecretNotFound as error:
         raise AdapterConfigError(str(error)) from None
-    return GmailTransport(GoogleGmailApi(credentials, settings.mailbox))
+    client_id = settings.google_oauth_client_id
+
+    def gmail_for(connected: ConnectedMailbox) -> EmailTransport:
+        return GmailTransport(GoogleGmailApi(client_id, client_secret, connected.refresh_token))
+
+    return SendEmailAdapter(
+        smtp if settings.email_transport == "auto" else None,
+        settings,
+        mailboxes=mailboxes,
+        gmail_for=gmail_for,
+    )

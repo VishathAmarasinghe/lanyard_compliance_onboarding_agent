@@ -21,12 +21,13 @@ from py_common.telemetry import init_telemetry
 from lanyard_workflow import heartbeat
 from lanyard_workflow.actions.adapters.base import ActionAdapter
 from lanyard_workflow.actions.adapters.client_system import ClientSystemAdapter
-from lanyard_workflow.actions.adapters.email import SendEmailAdapter, email_transport
+from lanyard_workflow.actions.adapters.email import email_adapter
 from lanyard_workflow.actions.adapters.record import SaveRecordAdapter
 from lanyard_workflow.actions.adapters.sheet import SheetAdapter
 from lanyard_workflow.actions.adapters.slack import SlackAdapter
+from lanyard_workflow.actions.mailbox import MailboxStore, token_key
 from lanyard_workflow.actions.runner import ActionRunner
-from lanyard_workflow.actions.settings import ActionSettings
+from lanyard_workflow.actions.settings import ActionSettings, resolve_secret
 from lanyard_workflow.mcp.gateway import GatewaySettings, McpGateway
 from lanyard_workflow.mcp.rpc import QUEUE as DISCOVER_QUEUE
 from lanyard_workflow.mcp.rpc import DiscoverRpc
@@ -35,6 +36,15 @@ log = logging.getLogger("lanyard_workflow.actions")
 
 QUEUE = "action.requested"
 HEARTBEAT_FILE = heartbeat.ACTIONS
+
+
+def mailbox_store(db: Database, settings: ActionSettings) -> MailboxStore | None:
+    """The connected mailbox (SPEC-28); not needed when every email goes to Mailpit."""
+    if settings.email_transport == "smtp":
+        return None
+    return MailboxStore(
+        db, token_key(resolve_secret(settings.mailbox_token_key, settings.secrets_dir))
+    )
 
 
 def build_adapters(
@@ -46,7 +56,7 @@ def build_adapters(
     )
     adapters: dict[ActionType, ActionAdapter] = {
         ActionType.SAVE_RECORD: SaveRecordAdapter(db),
-        ActionType.SEND_EMAIL: SendEmailAdapter(email_transport(settings), settings),
+        ActionType.SEND_EMAIL: email_adapter(settings, mailbox_store(db, settings)),
         ActionType.NOTIFY_SLACK: slack,
         ActionType.APPEND_SHEET_ROW: SheetAdapter(settings),
         ActionType.UPDATE_CLIENT_SYSTEM: ClientSystemAdapter(

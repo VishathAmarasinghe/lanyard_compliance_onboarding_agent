@@ -1913,6 +1913,7 @@ name = "lanyard-workflow"
 version = "0.1.0"
 source = { editable = "services/workflow" }
 dependencies = [
+    { name = "cryptography" },
     { name = "google-auth" },
     { name = "httpx" },
     { name = "langchain" },
@@ -1941,6 +1942,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "google-auth", specifier = ">=2.40,<3" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "langchain", specifier = ">=1.5.2,<2" },

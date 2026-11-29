@@ -44,10 +44,11 @@ class ActionSettings(BaseSettings):
     prefetch: int = Field(default=4, ge=1, le=64, validation_alias=AliasChoices("ACTIONS_PREFETCH"))
 
     # ------------------------------------------------------------------------------ email
-    email_transport: Literal["smtp", "gmail"] = Field(
+    email_transport: Literal["smtp", "gmail", "auto"] = Field(
         default="smtp", validation_alias=AliasChoices("ACTIONS_EMAIL_TRANSPORT")
     )
-    """smtp: Mailpit locally and in tests; gmail: the Gmail API on the VM (ADR-0031)."""
+    """smtp: Mailpit locally and in tests; gmail: the mailbox connected in Settings → Email
+    (SPEC-28); auto: the connected mailbox when there is one, Mailpit when there is none."""
 
     smtp_host: str = Field(default="127.0.0.1", validation_alias=AliasChoices("ACTIONS_SMTP_HOST"))
     smtp_port: int = Field(
@@ -60,7 +61,7 @@ class ActionSettings(BaseSettings):
         default="compliance@example.test",
         validation_alias=AliasChoices("GMAIL_MAILBOX", "ACTIONS_FROM_ADDRESS"),
     )
-    """The compliance mailbox every email is sent from."""
+    """The From address for SMTP (Mailpit); Gmail sends from the connected mailbox."""
 
     from_name: str = Field(
         default="TalentBridge Compliance", validation_alias=AliasChoices("ACTIONS_FROM_NAME")
@@ -68,10 +69,19 @@ class ActionSettings(BaseSettings):
     message_id_domain: str = Field(
         default="lanyard.example.test", validation_alias=AliasChoices("ACTIONS_MESSAGE_ID_DOMAIN")
     )
-    gmail_credentials: str = Field(
-        default="secret://gmail-send", validation_alias=AliasChoices("GMAIL_SEND_CREDENTIALS")
+    google_oauth_client_id: str = Field(
+        default="", validation_alias=AliasChoices("GOOGLE_OAUTH_CLIENT_ID")
     )
-    """A credential with the `gmail.send` scope only."""
+    """Lanyard's OAuth client, the one the admin connected the mailbox through (ADR-0045)."""
+
+    google_oauth_client_secret: str = Field(
+        default="secret://google-oauth-client",
+        validation_alias=AliasChoices("GOOGLE_OAUTH_CLIENT_SECRET"),
+    )
+    mailbox_token_key: str = Field(
+        default="secret://mailbox-token-key", validation_alias=AliasChoices("MAILBOX_TOKEN_KEY")
+    )
+    """Opens the refresh token the API sealed (AES-256-GCM, 32 bytes, base64)."""
 
     # ------------------------------------------------------------------------------ sheet
     sheet_backend: Literal["xlsx", "google"] = Field(

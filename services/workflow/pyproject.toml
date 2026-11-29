@@ -17,6 +17,7 @@ dependencies = [
     "lanyard-resolvers",
     "lanyard-search-policy",
     "lanyard-tool-registry",
+    "cryptography>=50.0.2,<51",
     "google-auth>=2.40,<3",
     "httpx>=0.28,<1",
     "langchain>=1.5.2,<2",
