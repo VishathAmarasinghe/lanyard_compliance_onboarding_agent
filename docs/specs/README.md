@@ -54,6 +54,10 @@ Work top to bottom: a phase starts only when the gate above it passes, and insid
 | **Gate F** | Deployed; smoke test passes; video recorded | | | | `v1.0.0` |
 | [SPEC-28](phase-6-product/SPEC-28-mailbox-connection.md) | Connect the mailbox from the app | 6 | 06, 15, 20, 25 | TypeScript + Python | Built: the real-Google check awaits the operator's Google Cloud setup |
 | [SPEC-29](phase-6-product/SPEC-29-live-activity.md) | Live activity board and newest-first inbox | 6 | 05, 06, 08, 09, 14, 15, 16, 28 | TypeScript + Python | Built (uncommitted): `make check` on the shared tree is open |
+| [SPEC-30](phase-6-product/SPEC-30-fixes-and-trust.md) | Fixes and sender trust | 6 | 06, 09, 14, 15, 16, 19, 20, 29 | TypeScript + Python | Built (uncommitted): tests deferred by the owner; live checks open |
+| [SPEC-31](phase-6-product/SPEC-31-run-any-client.md) | Run any client: setup, people, rules, knowledge agent, clean production | 6 | 12, 13, 14, 19, 20, 22, 25, 29, 30 | TypeScript + Python | Built (uncommitted): UI checked in Chrome; automated tests deferred by the owner |
+| [SPEC-32](phase-6-product/SPEC-32-open-mcp.md) | Open MCP: connect any tool server | 6 | 14, 15, 19, 20, 28, 30, 31 | TypeScript + Python | Not started |
+| [SPEC-33](phase-6-product/SPEC-33-agent-reasoning-and-run-panel.md) | The agent thinks out loud: ReAct habits, a saved run trail, shown on Live and the case page | 6 | 10, 14, 17, 21, 22, 23, 29, 31 | TypeScript + Python | Not started |
 
 ## Phases and hours
 
