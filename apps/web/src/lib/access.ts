@@ -22,6 +22,7 @@ export const NAV: readonly NavItem[] = [
   { href: "/admin/clients", label: "Clients", roles: ADMIN, section: "admin" },
   { href: "/admin/tools", label: "Tools", roles: ADMIN, section: "admin" },
   { href: "/admin/mcp", label: "MCP connections", roles: ADMIN, section: "admin" },
+  { href: "/admin/email", label: "Email", roles: ADMIN, section: "admin" },
   { href: "/admin/users", label: "Users", roles: ADMIN, section: "admin" },
 ];
 

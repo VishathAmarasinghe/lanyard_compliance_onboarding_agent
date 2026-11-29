@@ -25,6 +25,7 @@ describe("role-aware navigation (R08-2)", () => {
       "Clients",
       "Tools",
       "MCP connections",
+      "Email",
       "Users",
     ]);
   });

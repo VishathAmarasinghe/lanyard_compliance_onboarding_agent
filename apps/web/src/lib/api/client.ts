@@ -21,6 +21,8 @@ import {
   KnowledgeDocumentSchema,
   KnowledgeSearchResponseSchema,
   LoginResponseSchema,
+  MailboxConnectResponseSchema,
+  MailboxConnectionViewSchema,
   McpConnectionDetailSchema,
   McpConnectionListSchema,
   McpConnectionSchema,
@@ -243,4 +245,13 @@ export const api = {
       method: "PUT",
       body,
     }),
+
+  // Settings → Email (SPEC-28)
+  mailbox: () => request("/admin/mailbox", MailboxConnectionViewSchema),
+  connectMailbox: () =>
+    request("/admin/mailbox/connect", MailboxConnectResponseSchema, { method: "POST" }),
+  checkMailbox: () =>
+    request("/admin/mailbox/check", MailboxConnectionViewSchema, { method: "POST" }),
+  disconnectMailbox: () =>
+    request("/admin/mailbox", MailboxConnectionViewSchema, { method: "DELETE" }),
 };

@@ -7,6 +7,7 @@ import {
   Inbox,
   Layers,
   ListChecks,
+  Mail,
   Plug,
   Users,
   Wrench,
@@ -22,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/clients": Building2,
   "/admin/tools": Wrench,
   "/admin/mcp": Plug,
+  "/admin/email": Mail,
   "/admin/users": Users,
 };
 
