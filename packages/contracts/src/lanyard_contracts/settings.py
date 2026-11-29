@@ -217,6 +217,89 @@ class ClientSettings(ContractModel):
         return ApprovalMode.AUTOMATIC
 
 
+class ClientDefaults(ContractModel):
+    """Agency defaults a new client starts from (`config/shared/client-defaults.yaml`, SPEC-31).
+
+    `POST /admin/clients` takes only a name, ID, country, HR contact and tone; everything else
+    comes from here. No templates and no client rule set are created: email uses the built-in
+    templates by tone, and the client starts with the country and agency rule layers only.
+    """
+
+    automation_enabled: bool = Field(
+        default=False, description="A new client starts with automation off."
+    )
+    auto_approval_allowed: bool = False
+    default_confidence_threshold: Confidence
+    confidence_thresholds: dict[ThresholdKey, Confidence] = Field(default_factory=dict)
+    signoff_required: bool = False
+    link_ttl_hours: int = Field(default=72, ge=1, le=720)
+    urgent_window_working_days: int = Field(ge=0, le=60)
+    reminder_interval_working_days: int = Field(ge=1, le=30)
+    chase_limit: int = Field(ge=0, le=20)
+    review_time_limit_hours: int = Field(ge=1, le=720)
+    escalation_working_days_before_start: int = Field(ge=0, le=60)
+    retention: RetentionRule
+    approval_rules: list[ApprovalRule] = Field(
+        default_factory=list, description="Every outbound action needs approval by default."
+    )
+    enabled_tools: dict[Country, list[ToolName]] = Field(
+        default_factory=dict, description="The optional checks that fit each country."
+    )
+    audit_sample_rate: Confidence = 0
+
+    def settings_for(
+        self,
+        *,
+        client_id: str,
+        name: str,
+        country: Country,
+        hr_contact: str,
+        hr_contact_name: str | None,
+        tone: Tone,
+    ) -> ClientSettings:
+        """A new client's first settings: these defaults, with the email hand-off to HR."""
+        return ClientSettings.model_validate(
+            {
+                "client_id": client_id,
+                "name": name,
+                "country": country,
+                "auto_approval_allowed": self.auto_approval_allowed,
+                "automation_enabled": self.automation_enabled,
+                "default_confidence_threshold": self.default_confidence_threshold,
+                "confidence_thresholds": dict(self.confidence_thresholds),
+                "signoff": {
+                    "required": self.signoff_required,
+                    "hr_contact": hr_contact,
+                    "hr_contact_name": hr_contact_name,
+                    "link_ttl_hours": self.link_ttl_hours,
+                },
+                "urgent_window_working_days": self.urgent_window_working_days,
+                "reminder_interval_working_days": self.reminder_interval_working_days,
+                "chase_limit": self.chase_limit,
+                "review_time_limit_hours": self.review_time_limit_hours,
+                "escalation_working_days_before_start": self.escalation_working_days_before_start,
+                "retention": self.retention.model_dump(mode="json"),
+                "tone": tone,
+                "template_set": client_id,
+                "handoff_destinations": ["email"],
+                "handoff_email": hr_contact,
+                "approval_rules": [r.model_dump(mode="json") for r in self.approval_rules],
+                "enabled_tools": list(self.enabled_tools.get(country, [])),
+                "allowed_mcp_tools": [],
+                "audit_sample_rate": self.audit_sample_rate,
+                "policy_documents": [],
+            }
+        )
+
+
+def load_client_defaults(data: Mapping[str, Any], *, source: str) -> ClientDefaults:
+    """Validate a parsed `client-defaults.yaml`; raise `SettingsError` naming the fields."""
+    try:
+        return ClientDefaults.model_validate(data)
+    except ValidationError as error:
+        raise SettingsError(source, describe_errors(error)) from None
+
+
 # ---------------------------------------------------------------------------------- rule sets
 
 
@@ -349,6 +432,7 @@ def load_rule_sets(data: object, *, source: str) -> list[RuleSet]:
 __all__ = [
     "ApprovalMode",
     "ApprovalRule",
+    "ClientDefaults",
     "ClientSettings",
     "HandoffDestination",
     "McpToolGrant",
@@ -369,6 +453,7 @@ __all__ = [
     "Tone",
     "ToolName",
     "describe_errors",
+    "load_client_defaults",
     "load_client_settings",
     "load_rule_sets",
 ]

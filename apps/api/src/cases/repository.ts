@@ -31,6 +31,8 @@ export interface CaseDetailRows {
   rtwChecks: Selectable<ApiCaseRtwChecks>[];
   runs: Selectable<ApiCaseRuns>[];
   triageOptions: Selectable<ApiCaseTriageOptions>[];
+  /** The latest email's sender was authenticated (SPEC-30); null without an email. */
+  senderVerified?: boolean | null;
 }
 
 const startKey = sql<string>`coalesce(start_date, ${NO_START_DATE}::date)`;
@@ -167,5 +169,25 @@ export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetail
         .execute(),
     ],
   );
-  return { detail, events, documents, files, extractions, rtwChecks, runs, triageOptions };
+  // The latest email that brought files to the case: was its sender authenticated (SPEC-30)?
+  const email = await trx
+    .selectFrom("uploads as u")
+    .innerJoin("inbound_emails as e", "e.id", "u.inbound_email_id")
+    .select(["e.auth_domain"])
+    .where("u.case_id", "=", caseId)
+    .orderBy("e.received_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const senderVerified = email ? email.auth_domain !== null : null;
+  return {
+    detail,
+    events,
+    documents,
+    files,
+    extractions,
+    rtwChecks,
+    runs,
+    triageOptions,
+    senderVerified,
+  };
 }

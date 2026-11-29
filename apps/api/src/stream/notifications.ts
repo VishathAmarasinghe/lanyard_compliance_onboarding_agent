@@ -9,6 +9,7 @@ import { EventEmitter } from "node:events";
 import {
   ActivityChangedSchema,
   CaseChangedSchema,
+  KnowledgeChatChangedSchema,
   type CaseChanged,
 } from "@lanyard/ts-common/contracts";
 import type { FastifyBaseLogger } from "fastify";
@@ -23,9 +24,15 @@ export type CaseChangedEvent = z.output<typeof CaseChangedSchema>;
 
 export type ActivityChangedEvent = z.output<typeof ActivityChangedSchema>;
 
+/** The knowledge test agent's turns (SPEC-31): for the user who asked only. */
+export const KNOWLEDGE_CHAT_CHANNEL = "lanyard_knowledge_chat";
+
+export type KnowledgeChatChangedEvent = z.output<typeof KnowledgeChatChangedSchema>;
+
 export type StreamSignal =
   | { kind: "case_changed"; event: CaseChangedEvent }
   | { kind: "activity_changed"; event: ActivityChangedEvent }
+  | { kind: "knowledge_chat_changed"; event: KnowledgeChatChangedEvent }
   | { kind: "resync" };
 
 export interface CaseChangeSource {
@@ -50,6 +57,19 @@ export function parseActivityNotification(
   if (!payload) return null;
   try {
     const parsed = ActivityChangedSchema.safeParse(JSON.parse(payload) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse a knowledge chat NOTIFY payload; null when it does not match the contract. */
+export function parseKnowledgeChatNotification(
+  payload: string | undefined,
+): KnowledgeChatChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = KnowledgeChatChangedSchema.safeParse(JSON.parse(payload) as unknown);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -105,6 +125,12 @@ export class PostgresCaseListener {
         else this.log.warn("activity notification did not match the ActivityChanged contract");
         return;
       }
+      if (message.channel === KNOWLEDGE_CHAT_CHANNEL) {
+        const event = parseKnowledgeChatNotification(message.payload);
+        if (event) this.hub.publish({ kind: "knowledge_chat_changed", event });
+        else this.log.warn("knowledge chat notification did not match its contract");
+        return;
+      }
       if (message.channel !== CASE_CHANGED_CHANNEL) return;
       const event = parseNotification(message.payload);
       if (event) this.hub.publish({ kind: "case_changed", event });
@@ -119,6 +145,7 @@ export class PostgresCaseListener {
       await client.connect();
       await client.query(`LISTEN ${CASE_CHANGED_CHANNEL}`);
       await client.query(`LISTEN ${ACTIVITY_CHANGED_CHANNEL}`);
+      await client.query(`LISTEN ${KNOWLEDGE_CHAT_CHANNEL}`);
       this.#client = client;
       if (this.#attempt > 0) this.hub.publish({ kind: "resync" });
       this.#attempt = 0;

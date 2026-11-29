@@ -1,0 +1,71 @@
+{
+  "conversation_id": "0193a1b2-0000-7000-8000-0000000000d1",
+  "context": {
+    "client_id": "harbour",
+    "country": "LK",
+    "contract_type": "contractor",
+    "as_of": "2026-11-29"
+  },
+  "document_ids": ["0193a1b2-0000-7000-8000-0000000000c1"],
+  "turns": [
+    {
+      "turn_id": "0193a1b2-0000-7000-8000-0000000000e1",
+      "question": "How recent must a police clearance be?",
+      "status": "answered",
+      "answer": "Within 6 months of the start date [1].",
+      "citations": [
+        {
+          "chunk_id": "chunk:0193a1b2-0000-7000-8000-0000000000f1",
+          "document_id": "0193a1b2-0000-7000-8000-0000000000c1",
+          "document_title": "Harbour Health onboarding policy (SPECIMEN – SYNTHETIC)",
+          "document_version": "1.0",
+          "section_path": ["4 Checks", "4.2 Police clearance"],
+          "clause": "4.2",
+          "page": 2,
+          "chunk_index": 7
+        }
+      ],
+      "steps": [
+        {
+          "seq": 0,
+          "kind": "rules",
+          "label": "Looked up the rules for Harbour Health, contractor, LK",
+          "detail": null,
+          "created_at": "2026-11-29T09:00:01Z"
+        },
+        {
+          "seq": 1,
+          "kind": "search",
+          "label": "Searched 'police clearance' in 3 documents: 4 passages",
+          "detail": null,
+          "created_at": "2026-11-29T09:00:02Z"
+        }
+      ],
+      "retrieval": [
+        {
+          "query": "police clearance",
+          "collections": {
+            "policies__harbour": "policies__harbour__v1"
+          },
+          "hits": [
+            {
+              "chunk_id": "chunk:0193a1b2-0000-7000-8000-0000000000f1",
+              "document_title": "Harbour Health onboarding policy (SPECIMEN – SYNTHETIC)",
+              "layer": "client",
+              "fused_score": 0.03,
+              "rerank_score": 0.91
+            }
+          ],
+          "no_rule_found": false,
+          "abstain_reason": null
+        }
+      ],
+      "model_calls": 2,
+      "cost_usd": 0.004,
+      "feedback": "not_helpful",
+      "feedback_note": "Should cite the agency standard. SPECIMEN – SYNTHETIC",
+      "created_at": "2026-11-29T09:00:00Z",
+      "finished_at": "2026-11-29T09:00:05Z"
+    }
+  ]
+}

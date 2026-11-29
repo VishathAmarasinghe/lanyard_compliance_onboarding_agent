@@ -14,7 +14,7 @@ class WorkflowSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="WORKFLOW_", extra="ignore")
 
-    role: Literal["intake", "lane", "decisions"] = "intake"
+    role: Literal["intake", "lane", "decisions", "knowledge"] = "intake"
     """`decisions` consumes `case.review_decided`, `case.signoff_decided` and `case.timer_fired`
     and resumes paused cases (SPEC-16, SPEC-18)."""
     lane: Lane = Lane.NORMAL

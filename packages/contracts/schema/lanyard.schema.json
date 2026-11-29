@@ -845,7 +845,8 @@
         "approved",
         "edited",
         "rejected",
-        "sent"
+        "sent",
+        "superseded"
       ],
       "title": "ApprovalStatus",
       "type": "string"
@@ -2202,6 +2203,18 @@
             }
           ],
           "default": null
+        },
+        "sender_verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email."
         }
       },
       "required": [
@@ -2778,9 +2791,75 @@
       "title": "ClearanceResultField",
       "type": "object"
     },
+    "ClientContact": {
+      "additionalProperties": false,
+      "description": "A person at a client who emails the agency (`/admin/clients/{id}/contacts`).",
+      "properties": {
+        "email": {
+          "description": "A bare email address, without a display name.",
+          "maxLength": 320,
+          "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ClientContactKind"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "email",
+        "name",
+        "kind"
+      ],
+      "title": "ClientContact",
+      "type": "object"
+    },
+    "ClientContactKind": {
+      "description": "Who a client contact is. Any contact may send a roster.",
+      "enum": [
+        "hiring_manager",
+        "hr",
+        "delivery_manager"
+      ],
+      "title": "ClientContactKind",
+      "type": "string"
+    },
+    "ClientContactList": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/contacts`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ClientContact"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ClientContactList",
+      "type": "object"
+    },
     "ClientCreate": {
       "additionalProperties": false,
-      "description": "`POST /admin/clients`: a new client, started from an existing one (admin).\n\nThe new client copies the starting client's thresholds, timers, approval rules, email\ntemplates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP\nhand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes\nto a person until an admin has checked the settings and switched it on.",
+      "description": "`POST /admin/clients`: a new client from agency defaults (admin, SPEC-31).\n\nEverything else comes from `config/shared/client-defaults.yaml`: automation off, every\noutbound action needs approval, hand-off by email to `hr_contact`. No templates and no client\nrule set are created; email uses the built-in templates in the chosen tone.",
       "properties": {
         "client_id": {
           "description": "A short lowercase id, e.g. 'acme'; it cannot be changed later.",
@@ -2794,11 +2873,6 @@
         },
         "country": {
           "$ref": "#/$defs/Country"
-        },
-        "copy_from": {
-          "description": "The existing client to start from.",
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "type": "string"
         },
         "hr_contact": {
           "description": "Where hand-off and sign-off emails go.",
@@ -2818,16 +2892,128 @@
             }
           ],
           "default": null
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone",
+          "default": "friendly"
         }
       },
       "required": [
         "client_id",
         "name",
         "country",
-        "copy_from",
         "hr_contact"
       ],
       "title": "ClientCreate",
+      "type": "object"
+    },
+    "ClientDefaults": {
+      "additionalProperties": false,
+      "description": "Agency defaults a new client starts from (`config/shared/client-defaults.yaml`, SPEC-31).\n\n`POST /admin/clients` takes only a name, ID, country, HR contact and tone; everything else\ncomes from here. No templates and no client rule set are created: email uses the built-in\ntemplates by tone, and the client starts with the country and agency rule layers only.",
+      "properties": {
+        "automation_enabled": {
+          "default": false,
+          "description": "A new client starts with automation off.",
+          "type": "boolean"
+        },
+        "auto_approval_allowed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "default_confidence_threshold": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "confidence_thresholds": {
+          "patternProperties": {
+            "^[a-z_]+\\.[a-z_][a-z0-9_]*$": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "propertyNames": {
+            "description": "'<document_type>.<field>', for example 'passport.date_of_birth'."
+          },
+          "type": "object"
+        },
+        "signoff_required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "link_ttl_hours": {
+          "default": 72,
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "urgent_window_working_days": {
+          "maximum": 60,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reminder_interval_working_days": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "chase_limit": {
+          "maximum": 20,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_time_limit_hours": {
+          "maximum": 720,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "escalation_working_days_before_start": {
+          "maximum": 60,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retention": {
+          "$ref": "#/$defs/RetentionRule"
+        },
+        "approval_rules": {
+          "description": "Every outbound action needs approval by default.",
+          "items": {
+            "$ref": "#/$defs/ApprovalRule"
+          },
+          "type": "array"
+        },
+        "enabled_tools": {
+          "additionalProperties": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "The optional checks that fit each country.",
+          "propertyNames": {
+            "$ref": "#/$defs/Country"
+          },
+          "type": "object"
+        },
+        "audit_sample_rate": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "default_confidence_threshold",
+        "urgent_window_working_days",
+        "reminder_interval_working_days",
+        "chase_limit",
+        "review_time_limit_hours",
+        "escalation_working_days_before_start",
+        "retention"
+      ],
+      "title": "ClientDefaults",
       "type": "object"
     },
     "ClientInfo": {
@@ -3151,6 +3337,59 @@
         "settings"
       ],
       "title": "ClientSettingsResponse",
+      "type": "object"
+    },
+    "ClientTemplatesResponse": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone"
+        },
+        "placeholders": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/EmailTemplateView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "client_id",
+        "tone",
+        "placeholders",
+        "items"
+      ],
+      "title": "ClientTemplatesResponse",
+      "type": "object"
+    },
+    "ClientTemplatesUpdate": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/clients/{id}/templates`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/EmailTemplateUpdate"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ClientTemplatesUpdate",
       "type": "object"
     },
     "ContractType": {
@@ -3740,6 +3979,104 @@
       "title": "EmailPurpose",
       "type": "string"
     },
+    "EmailTemplateUpdate": {
+      "additionalProperties": false,
+      "description": "One purpose: custom wording, or `custom: false` to go back to the default.",
+      "properties": {
+        "purpose": {
+          "$ref": "#/$defs/EmailPurpose"
+        },
+        "custom": {
+          "type": "boolean"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "body": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "purpose",
+        "custom"
+      ],
+      "title": "EmailTemplateUpdate",
+      "type": "object"
+    },
+    "EmailTemplateView": {
+      "additionalProperties": false,
+      "description": "One email purpose: the client's custom wording, or the built-in default in its tone.",
+      "properties": {
+        "purpose": {
+          "$ref": "#/$defs/EmailPurpose"
+        },
+        "custom": {
+          "type": "boolean"
+        },
+        "subject": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "body": {
+          "maxLength": 10000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "default_subject": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "default_body": {
+          "maxLength": 10000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "content_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "purpose",
+        "custom",
+        "subject",
+        "body",
+        "default_subject",
+        "default_body"
+      ],
+      "title": "EmailTemplateView",
+      "type": "object"
+    },
     "EmergencyContactData": {
       "additionalProperties": false,
       "description": "An emergency contact, from a form or from the email body (REVIEW C14).",
@@ -3859,6 +4196,7 @@
           "case.signoff_decided": "#/$defs/SignoffDecidedEnvelope",
           "case.timer_fired": "#/$defs/TimerFiredEnvelope",
           "ingest.requested": "#/$defs/IngestRequestedEnvelope",
+          "knowledge.chat.requested": "#/$defs/KnowledgeChatRequestedEnvelope",
           "scan.failed": "#/$defs/ScanFailedEnvelope",
           "scan.passed": "#/$defs/ScanPassedEnvelope",
           "scan.requested": "#/$defs/ScanRequestedEnvelope"
@@ -3892,6 +4230,9 @@
         },
         {
           "$ref": "#/$defs/IngestRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/KnowledgeChatRequestedEnvelope"
         }
       ],
       "title": "Envelope"
@@ -4416,6 +4757,43 @@
       "title": "HandoffDestination",
       "type": "string"
     },
+    "HandoffTestRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination.",
+      "properties": {
+        "destination": {
+          "$ref": "#/$defs/HandoffDestination"
+        }
+      },
+      "required": [
+        "destination"
+      ],
+      "title": "HandoffTestRequest",
+      "type": "object"
+    },
+    "HandoffTestResponse": {
+      "additionalProperties": false,
+      "description": "What the destination said; `ok: false` carries a plain reason.",
+      "properties": {
+        "destination": {
+          "$ref": "#/$defs/HandoffDestination"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 500,
+          "type": "string"
+        }
+      },
+      "required": [
+        "destination",
+        "ok"
+      ],
+      "title": "HandoffTestResponse",
+      "type": "object"
+    },
     "HealthResponse": {
       "additionalProperties": false,
       "description": "`GET /healthz`.",
@@ -4428,6 +4806,15 @@
       },
       "title": "HealthResponse",
       "type": "object"
+    },
+    "IdentityKind": {
+      "description": "Which identity number a person gave.",
+      "enum": [
+        "nic",
+        "passport"
+      ],
+      "title": "IdentityKind",
+      "type": "string"
     },
     "ImageQuality": {
       "additionalProperties": false,
@@ -4554,6 +4941,20 @@
         },
         "dkim": {
           "$ref": "#/$defs/AuthResult"
+        },
+        "auth_domain": {
+          "anyOf": [
+            {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The From organisational domain when DKIM or SPF passed aligned to it (DMARC relaxed alignment); null when the sender could not be verified (SPEC-30)."
         },
         "links_found": {
           "items": {
@@ -4848,6 +5249,538 @@
       "title": "JoinerRosterData",
       "type": "object"
     },
+    "KnowledgeChatAccepted": {
+      "additionalProperties": false,
+      "description": "`202`: the turn is queued; `knowledge_chat.changed` frames follow on the stream.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "KnowledgeChatAccepted",
+      "type": "object"
+    },
+    "KnowledgeChatChanged": {
+      "additionalProperties": false,
+      "description": "`knowledge_chat.changed` on `/stream`, sent only to the user who asked.",
+      "properties": {
+        "tenant_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/KnowledgeChatStatus"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "conversation_id",
+        "turn_id",
+        "status"
+      ],
+      "title": "KnowledgeChatChanged",
+      "type": "object"
+    },
+    "KnowledgeChatContext": {
+      "additionalProperties": false,
+      "description": "What the knowledge agent answers for: a client (or shared only), country, contract type\nand the date the rules must be in effect on.",
+      "properties": {
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None: shared policies only."
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "as_of": {
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as_of"
+      ],
+      "title": "KnowledgeChatContext",
+      "type": "object"
+    },
+    "KnowledgeChatConversation": {
+      "additionalProperties": false,
+      "description": "`GET /admin/knowledge/chat/{conversation_id}`.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/KnowledgeChatContext"
+        },
+        "document_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeChatTurn"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "context",
+        "document_ids",
+        "turns"
+      ],
+      "title": "KnowledgeChatConversation",
+      "type": "object"
+    },
+    "KnowledgeChatFeedback": {
+      "additionalProperties": false,
+      "description": "`POST /admin/knowledge/chat/turns/{turn_id}/feedback`.",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "save_as_eval": {
+          "default": false,
+          "description": "Not helpful: add it to the evaluation candidates (SPEC-23).",
+          "type": "boolean"
+        },
+        "expected_source": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which document should have answered it."
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "KnowledgeChatFeedback",
+      "type": "object"
+    },
+    "KnowledgeChatFeedbackValue": {
+      "description": "A person's verdict on an answer.",
+      "enum": [
+        "helpful",
+        "not_helpful"
+      ],
+      "title": "KnowledgeChatFeedbackValue",
+      "type": "string"
+    },
+    "KnowledgeChatRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/knowledge/chat`: one question. A new context or selection starts a new\nconversation (no `conversation_id`).",
+      "properties": {
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 2,
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/KnowledgeChatContext"
+        },
+        "document_ids": {
+          "description": "The selected policy versions.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "message",
+        "context",
+        "document_ids"
+      ],
+      "title": "KnowledgeChatRequest",
+      "type": "object"
+    },
+    "KnowledgeChatRequested": {
+      "additionalProperties": false,
+      "description": "Answer one knowledge-test question (SPEC-31, ADR-0048). The question, context and the\nselected document versions are read from `knowledge_chat_turns`, never from the message.\n`kind: feedback` sends the turn's stored feedback to Langfuse as a score instead.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "default": "answer",
+          "enum": [
+            "answer",
+            "feedback"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "KnowledgeChatRequested",
+      "type": "object"
+    },
+    "KnowledgeChatRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `knowledge.chat.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "knowledge.chat.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/KnowledgeChatRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "KnowledgeChatRequestedEnvelope",
+      "type": "object"
+    },
+    "KnowledgeChatStatus": {
+      "description": "Where a turn is.",
+      "enum": [
+        "queued",
+        "running",
+        "answered",
+        "no_answer",
+        "failed"
+      ],
+      "title": "KnowledgeChatStatus",
+      "type": "string"
+    },
+    "KnowledgeChatStep": {
+      "additionalProperties": false,
+      "description": "One line of the \"What I did\" trail.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/KnowledgeChatStepKind"
+        },
+        "label": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "label",
+        "created_at"
+      ],
+      "title": "KnowledgeChatStep",
+      "type": "object"
+    },
+    "KnowledgeChatStepKind": {
+      "description": "What a step of the \"What I did\" trail was.",
+      "enum": [
+        "rules",
+        "search",
+        "read",
+        "model",
+        "check"
+      ],
+      "title": "KnowledgeChatStepKind",
+      "type": "string"
+    },
+    "KnowledgeChatTurn": {
+      "additionalProperties": false,
+      "description": "One question and its answer.",
+      "properties": {
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/KnowledgeChatStatus"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeCitation"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeChatStep"
+          },
+          "type": "array"
+        },
+        "retrieval": {
+          "description": "Shown to admins only.",
+          "items": {
+            "$ref": "#/$defs/RetrievalDetail"
+          },
+          "type": "array"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback_note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "turn_id",
+        "question",
+        "status",
+        "created_at"
+      ],
+      "title": "KnowledgeChatTurn",
+      "type": "object"
+    },
     "KnowledgeChunkView": {
       "additionalProperties": false,
       "description": "One indexed chunk of a policy document, as the agent's search sees it.",
@@ -4901,6 +5834,92 @@
         "text"
       ],
       "title": "KnowledgeChunkView",
+      "type": "object"
+    },
+    "KnowledgeCitation": {
+      "additionalProperties": false,
+      "description": "A passage an answer rests on.",
+      "properties": {
+        "chunk_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "chunk_id",
+        "document_title",
+        "document_version"
+      ],
+      "title": "KnowledgeCitation",
       "type": "object"
     },
     "KnowledgeDocument": {
@@ -6174,6 +7193,777 @@
       "title": "PayPeriod",
       "type": "string"
     },
+    "PeopleImportResponse": {
+      "additionalProperties": false,
+      "description": "`POST /people/import`: the batch the file became, on the Batches page. The counts are\nfinal once `status` is `completed`; while the file is still being scanned they are zero.",
+      "properties": {
+        "batch_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/PeopleImportStatus",
+          "default": "completed"
+        },
+        "rows": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "placements": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "merged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flagged": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invalid": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "batch_id",
+        "rows",
+        "placements",
+        "merged",
+        "flagged",
+        "invalid"
+      ],
+      "title": "PeopleImportResponse",
+      "type": "object"
+    },
+    "PeopleImportStatus": {
+      "description": "Where a People CSV import is: the file is scanned first, like any upload.",
+      "enum": [
+        "scanning",
+        "completed",
+        "failed"
+      ],
+      "title": "PeopleImportStatus",
+      "type": "string"
+    },
+    "PeopleRpcOp": {
+      "description": "What the API asks the workflow to do over `rpc.people` (SPEC-31, ADR-0048).",
+      "enum": [
+        "create",
+        "add_placement",
+        "update_person",
+        "update_placement",
+        "masked"
+      ],
+      "title": "PeopleRpcOp",
+      "type": "string"
+    },
+    "PeopleRpcRequest": {
+      "additionalProperties": false,
+      "description": "`rpc.people`: one write (or the masked identity numbers) for a person. The API has\nalready checked the user may see the client; the workflow holds the identity keys.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/PeopleRpcOp"
+        },
+        "person_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "person": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PersonCreate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlacementCreate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "person_update": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PersonUpdate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement_update": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlacementUpdate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "title": "PeopleRpcRequest",
+      "type": "object"
+    },
+    "PeopleRpcResult": {
+      "additionalProperties": false,
+      "description": "The answer to `rpc.people`.",
+      "properties": {
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "placement_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "returning": {
+          "default": false,
+          "description": "The identity number matched a person already on file.",
+          "type": "boolean"
+        },
+        "nic_masked": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "passport_masked": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "person_id"
+      ],
+      "title": "PeopleRpcResult",
+      "type": "object"
+    },
+    "PersonCase": {
+      "additionalProperties": false,
+      "description": "A case of the person.",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/CaseState"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id",
+        "state",
+        "updated_at"
+      ],
+      "title": "PersonCase",
+      "type": "object"
+    },
+    "PersonCreate": {
+      "additionalProperties": false,
+      "description": "`POST /people`: a candidate with a first placement. The identity number is encrypted and\nkeyed-hashed by the workflow, as a roster row is (SPEC-31).",
+      "properties": {
+        "full_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 3,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "identity_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdentityKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "identity_number": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "minLength": 5,
+              "pattern": "^[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementCreate"
+        }
+      },
+      "required": [
+        "full_name",
+        "placement"
+      ],
+      "title": "PersonCreate",
+      "type": "object"
+    },
+    "PersonDetail": {
+      "additionalProperties": false,
+      "description": "`GET /people/{id}`: identity numbers are shown masked (last three characters).",
+      "properties": {
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "external_ref": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "full_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "nic_masked": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "passport_masked": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placements": {
+          "items": {
+            "$ref": "#/$defs/PlacementInfo"
+          },
+          "type": "array"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/PersonCase"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "person_id",
+        "external_ref",
+        "full_name",
+        "placements",
+        "cases",
+        "created_at"
+      ],
+      "title": "PersonDetail",
+      "type": "object"
+    },
+    "PersonDocumentsMoved": {
+      "additionalProperties": false,
+      "description": "The `documents_moved_out` case event (SPEC-30 build 5): another person's documents in\nthis case's email went to that person's own case. IDs only, never identity values.",
+      "properties": {
+        "case_id": {
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "document_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "triage": {
+          "description": "No single active placement matched; a person chooses.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "case_id",
+        "document_ids",
+        "triage"
+      ],
+      "title": "PersonDocumentsMoved",
+      "type": "object"
+    },
+    "PersonListResponse": {
+      "additionalProperties": false,
+      "description": "`GET /people`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PersonSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "PersonListResponse",
+      "type": "object"
+    },
+    "PersonSummary": {
+      "additionalProperties": false,
+      "description": "A row of the People table: the person and their latest placement.",
+      "properties": {
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "full_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placement_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlacementStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "case_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placements": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "person_id",
+        "full_name",
+        "placements"
+      ],
+      "title": "PersonSummary",
+      "type": "object"
+    },
+    "PersonUpdate": {
+      "additionalProperties": false,
+      "description": "`PATCH /people/{id}`: contact details. Identity numbers are never changed here.",
+      "properties": {
+        "full_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "email": {
+          "anyOf": [
+            {
+              "description": "A bare email address, without a display name.",
+              "maxLength": 320,
+              "pattern": "^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 3,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "PersonUpdate",
+      "type": "object"
+    },
+    "PlacementCreate": {
+      "additionalProperties": false,
+      "description": "A placement: one person at one client for one role and start date.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "contract_type": {
+          "$ref": "#/$defs/ContractType",
+          "default": "contractor"
+        },
+        "start_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "client_id",
+        "role",
+        "start_date"
+      ],
+      "title": "PlacementCreate",
+      "type": "object"
+    },
+    "PlacementInfo": {
+      "additionalProperties": false,
+      "description": "A placement on the person view.",
+      "properties": {
+        "placement_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "external_ref": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "client_name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "contract_type": {
+          "$ref": "#/$defs/ContractType"
+        },
+        "country": {
+          "$ref": "#/$defs/Country"
+        },
+        "start_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/PlacementStatus"
+        },
+        "previous_placement_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "placement_id",
+        "external_ref",
+        "client_id",
+        "client_name",
+        "role",
+        "contract_type",
+        "country",
+        "start_date",
+        "status"
+      ],
+      "title": "PlacementInfo",
+      "type": "object"
+    },
     "PlacementRecord": {
       "additionalProperties": false,
       "description": "The placement in the case record.",
@@ -6247,6 +8037,18 @@
       "title": "PlacementRecord",
       "type": "object"
     },
+    "PlacementStatus": {
+      "description": "A placement's status. `completed` is shown as \"Ended\".",
+      "enum": [
+        "active",
+        "ready",
+        "started",
+        "completed",
+        "withdrawn"
+      ],
+      "title": "PlacementStatus",
+      "type": "string"
+    },
     "PlacementSummary": {
       "additionalProperties": false,
       "description": "The placement a case is for: one candidate at one client for one role.",
@@ -6303,6 +8105,73 @@
         "start_date"
       ],
       "title": "PlacementSummary",
+      "type": "object"
+    },
+    "PlacementUpdate": {
+      "additionalProperties": false,
+      "description": "`PATCH /placements/{id}`: only the fields given change.",
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contract_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContractType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlacementStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "PlacementUpdate",
       "type": "object"
     },
     "PoliceClearanceData": {
@@ -7223,6 +9092,92 @@
       "title": "RetentionRule",
       "type": "object"
     },
+    "RetrievalDetail": {
+      "additionalProperties": false,
+      "description": "What one search did: the query, the collections and the scores.",
+      "properties": {
+        "query": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "collections": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/RetrievalHit"
+          },
+          "type": "array"
+        },
+        "no_rule_found": {
+          "type": "boolean"
+        },
+        "abstain_reason": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "query",
+        "no_rule_found"
+      ],
+      "title": "RetrievalDetail",
+      "type": "object"
+    },
+    "RetrievalHit": {
+      "additionalProperties": false,
+      "description": "One ranked passage in the retrieval details (admins).",
+      "properties": {
+        "chunk_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "layer": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "fused_score": {
+          "type": "number"
+        },
+        "rerank_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "chunk_id",
+        "document_title",
+        "layer",
+        "fused_score"
+      ],
+      "title": "RetrievalHit",
+      "type": "object"
+    },
     "RetrievedChunk": {
       "additionalProperties": false,
       "description": "A policy chunk returned by retrieval, with everything a citation needs (SPEC-13).",
@@ -7956,6 +9911,23 @@
       "title": "RuleSet",
       "type": "object"
     },
+    "RuleSetHistory": {
+      "additionalProperties": false,
+      "description": "`GET /admin/rules/history`: every version of one layer, newest first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RuleSet"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RuleSetHistory",
+      "type": "object"
+    },
     "SaveRecordAction": {
       "additionalProperties": false,
       "description": "Write the final case record to the placement.",
@@ -8574,6 +10546,49 @@
       "title": "ShareCodeResultData",
       "type": "object"
     },
+    "SharedRulesUpdate": {
+      "additionalProperties": false,
+      "description": "`PUT /admin/rules/shared`: a new version of the country or the agency layer.",
+      "properties": {
+        "layer": {
+          "enum": [
+            "country",
+            "agency"
+          ],
+          "type": "string"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for the country layer."
+        },
+        "effective_date": {
+          "format": "date",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "layer",
+        "effective_date",
+        "requirements"
+      ],
+      "title": "SharedRulesUpdate",
+      "type": "object"
+    },
     "SheetBackend": {
       "description": "Spreadsheet implementation behind `append_sheet_row` (ADR-0033).",
       "enum": [
@@ -9117,6 +11132,35 @@
       "title": "Tone",
       "type": "string"
     },
+    "ToolClientState": {
+      "additionalProperties": false,
+      "description": "A tool's effective state for one client, by the same rule as `ToolRegistry.enabled`.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/ToolStateSource"
+        },
+        "locked": {
+          "description": "The agent cannot work without it; it has no switch.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "effective",
+        "source",
+        "locked"
+      ],
+      "title": "ToolClientState",
+      "type": "object"
+    },
     "ToolEnablementRequest": {
       "additionalProperties": false,
       "description": "`PUT /admin/tools/{name}/enablement`: switch a tool on or off for one client.",
@@ -9139,7 +11183,7 @@
     },
     "ToolInfo": {
       "additionalProperties": false,
-      "description": "A tool in the registry and the clients it is enabled for.",
+      "description": "A tool in the registry and its effective state for each client.",
       "properties": {
         "name": {
           "pattern": "^[a-z][a-z0-9_]{0,63}$",
@@ -9165,11 +11209,22 @@
           "exclusiveMinimum": 0,
           "type": "number"
         },
+        "locked": {
+          "default": false,
+          "type": "boolean"
+        },
         "enabled_for": {
+          "description": "The clients the tool is effectively on for (derived from `clients`).",
           "items": {
             "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
             "pattern": "^[a-z][a-z0-9_-]{0,62}$",
             "type": "string"
+          },
+          "type": "array"
+        },
+        "clients": {
+          "items": {
+            "$ref": "#/$defs/ToolClientState"
           },
           "type": "array"
         }
@@ -9214,6 +11269,16 @@
         "write"
       ],
       "title": "ToolRisk",
+      "type": "string"
+    },
+    "ToolStateSource": {
+      "description": "Why a tool is on or off for a client (SPEC-30 build 3).",
+      "enum": [
+        "always_on",
+        "client_settings",
+        "override"
+      ],
+      "title": "ToolStateSource",
       "type": "string"
     },
     "TriageOption": {

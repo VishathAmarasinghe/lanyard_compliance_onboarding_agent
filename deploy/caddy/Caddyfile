@@ -87,6 +87,12 @@ api.{$LANYARD_DOMAIN} {
 	import security_headers
 	import no_framing
 
+	# The MCP server's open health check lives at /healthz; outside callers use /mcp/healthz
+	# (SPEC-30 build 6), so rewrite it before the bearer-token guard sees the request.
+	handle /mcp/healthz {
+		rewrite * /healthz
+		reverse_proxy mcp-server:8095
+	}
 	handle /mcp* {
 		reverse_proxy mcp-server:8095
 	}

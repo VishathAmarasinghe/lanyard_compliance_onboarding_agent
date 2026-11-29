@@ -8,7 +8,7 @@
 import { simpleParser, type AddressObject, type Attachment, type ParsedMail } from "mailparser";
 
 import { sha256Hex } from "../ids.js";
-import { parseAuthenticationResults } from "./auth-results.js";
+import { alignedDomain, organisationalDomain, parseAuthenticationResults } from "./auth-results.js";
 import { findFileSharingLinks } from "./links.js";
 import type { IncomingFile, ParsedEmail } from "./types.js";
 
@@ -26,6 +26,11 @@ export interface ParseOverrides {
   providerThreadId?: string | null;
   spf?: ParsedEmail["spf"];
   dkim?: ParsedEmail["dkim"];
+  /**
+   * The test adapter only: true marks the sender verified (aligned to `From`), false marks it
+   * not verified; left out, the topmost `Authentication-Results` header decides.
+   */
+  authenticated?: boolean;
   /** Used when the email has no To header (Gmail: the mailbox it was delivered to). */
   defaultRecipient?: string;
 }
@@ -182,6 +187,12 @@ export async function parseRawEmail(
     receivedAt: overrides.receivedAt ?? mail.date ?? new Date(),
     spf: overrides.spf ?? auth.spf,
     dkim: overrides.dkim ?? auth.dkim,
+    authDomain:
+      overrides.authenticated === undefined
+        ? alignedDomain(from, auth)
+        : overrides.authenticated
+          ? organisationalDomain(from)
+          : null,
     links: findFileSharingLinks(bodyText, html),
     isForward,
     forwardedFrom: isForward ? forwardedFrom : null,

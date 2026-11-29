@@ -43,6 +43,7 @@ WORK_QUEUES: tuple[str, ...] = (
     "case.timer_fired",
     "action.requested",
     "ingest.requested",
+    "knowledge.chat.requested",
 )
 
 # Request and reply queues (ADR-0040): the API asks a worker a question and waits a few seconds
@@ -51,6 +52,8 @@ WORK_QUEUES: tuple[str, ...] = (
 RPC_QUEUES: tuple[str, ...] = (
     "rpc.knowledge",
     "rpc.mcp.discover",
+    "rpc.people",
+    "rpc.actions.test",
 )
 RPC_TTL_MS = 15_000
 

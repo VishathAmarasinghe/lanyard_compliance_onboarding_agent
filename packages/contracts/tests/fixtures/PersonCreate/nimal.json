@@ -1,0 +1,14 @@
+{
+  "full_name": "Nimal Perera (SPECIMEN – SYNTHETIC)",
+  "email": "nimal@example.test",
+  "phone": "+94 77 000 0000",
+  "identity_kind": "nic",
+  "identity_number": "200012345678",
+  "placement": {
+    "client_id": "harbour",
+    "role": "Nurse",
+    "contract_type": "fixed_term",
+    "start_date": "2027-01-04",
+    "end_date": null
+  }
+}

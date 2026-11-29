@@ -1,6 +1,7 @@
 """The action runner process: `python -m lanyard_workflow.actions` (the `lanyard-actions`
 command). Consumes `action.requested` and performs each outbound action exactly once, and
-answers admins' MCP tool discovery on `rpc.mcp.discover` (SPEC-19, SPEC-20)."""
+answers admins' MCP tool discovery on `rpc.mcp.discover` (SPEC-19, SPEC-20) and hand-off tests on
+`rpc.actions.test` (SPEC-31)."""
 
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ from lanyard_workflow.actions.adapters.slack import SlackAdapter
 from lanyard_workflow.actions.mailbox import MailboxStore, token_key
 from lanyard_workflow.actions.runner import ActionRunner
 from lanyard_workflow.actions.settings import ActionSettings, resolve_secret
+from lanyard_workflow.actions.test_send import QUEUE as TEST_QUEUE
+from lanyard_workflow.actions.test_send import HandoffTestRpc
 from lanyard_workflow.mcp.gateway import GatewaySettings, McpGateway
 from lanyard_workflow.mcp.rpc import QUEUE as DISCOVER_QUEUE
 from lanyard_workflow.mcp.rpc import DiscoverRpc
@@ -119,11 +122,20 @@ async def serve() -> None:
             channel=await connection.channel(),
         )
         await discover.start(prefetch=2)
+        # *Send test* on a client's hand-off settings (SPEC-31): one synthetic message.
+        handoff_test = RpcServer(
+            name="actions.handoff_test",
+            queue=TEST_QUEUE,
+            handler=HandoffTestRpc(db, adapters),
+            channel=await connection.channel(),
+        )
+        await handoff_test.start(prefetch=2)
         log.info(
             "action runner started",
             extra={"queue": QUEUE, "rpc": DISCOVER_QUEUE, "email": settings.email_transport},
         )
         await stop.wait()
+        await handoff_test.stop()
         await discover.stop()
         await consumer.stop()
     beat.cancel()

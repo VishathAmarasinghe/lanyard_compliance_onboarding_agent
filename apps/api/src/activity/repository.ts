@@ -85,7 +85,12 @@ export interface EmailCard {
   files: number;
   refused: number;
   traceId: string | null;
+  /** The sender passed SPF or DKIM aligned to its From domain (SPEC-30); unknown when absent. */
+  senderVerified?: boolean | null;
 }
+
+const senderLabel = (verified: boolean | null | undefined): string =>
+  verified === true ? " · Sender verified" : verified === false ? " · Sender not verified" : "";
 
 async function insertCard(
   trx: Tx,
@@ -149,7 +154,7 @@ export async function openEmailCard(trx: Tx, card: EmailCard): Promise<string> {
     stage: "received",
     status: card.refused > 0 ? "warning" : "done",
     label: "Email received",
-    detail: receivedDetail(card.files, card.refused),
+    detail: `${receivedDetail(card.files, card.refused)}${senderLabel(card.senderVerified)}`,
   });
   const queued = card.files - card.refused;
   await addStep(trx, card.tenantId, id, {

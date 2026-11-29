@@ -28,6 +28,11 @@ export interface ParsedEmail {
   receivedAt: Date;
   spf: AuthResult;
   dkim: AuthResult;
+  /**
+   * The `From` organisational domain when DKIM or SPF passed aligned to it (SPEC-30); null when
+   * the sender could not be verified. Only an authenticated sender may match a case by address.
+   */
+  authDomain: string | null;
   links: LinkFound[];
   isForward: boolean;
   forwardedFrom: string | null;

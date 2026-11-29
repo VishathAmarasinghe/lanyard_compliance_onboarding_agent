@@ -5,6 +5,10 @@
 // candidate requests rendered from a template can be batch-approved, but only after every selected
 // item's preview has been on screen; sign-off requests and writes to a client's system always
 // need their own decision. Per-reason case review is never batched (that is the review screen).
+//
+// SPEC-30: a decided card leaves the list at once (optimistic), and stays out on refetch while
+// the workflow catches up; a 409 (already decided, or replaced by a newer draft) removes it
+// quietly with "Already handled".
 import type { ApprovalSummary, EmailPurpose } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Eye, Layers, Pencil, X } from "lucide-react";
@@ -36,7 +40,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
-import { problemText } from "@/lib/api/errors";
+import { ApiError, problemText } from "@/lib/api/errors";
 import {
   ACTION_LABEL,
   APPROVAL_REJECT_CODES,
@@ -129,11 +133,42 @@ function useInvalidate() {
   };
 }
 
-function EditSheet({ item, onClose }: { item: ApprovalSummary | null; onClose: () => void }) {
+type Handled = (ids: readonly string[]) => void;
+
+/** Drop decided approvals from every cached list at once, then refetch (SPEC-30). */
+function useDrop(onHandled: Handled) {
+  const client = useQueryClient();
+  const invalidate = useInvalidate();
+  return (ids: readonly string[]) => {
+    const gone = new Set(ids);
+    onHandled(ids);
+    client.setQueriesData<{ items: ApprovalSummary[]; next_cursor: string | null }>(
+      { queryKey: ["approvals"] },
+      (data) =>
+        data ? { ...data, items: data.items.filter((i) => !gone.has(i.approval_id)) } : data,
+    );
+    invalidate();
+  };
+}
+
+/** A 409 means someone (or a newer draft) already handled it: remove it quietly. */
+function handledElsewhere(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
+function EditSheet({
+  item,
+  onClose,
+  onHandled,
+}: {
+  item: ApprovalSummary | null;
+  onClose: () => void;
+  onHandled: Handled;
+}) {
   const [subject, setSubject] = useState(item?.preview?.subject ?? "");
   const [body, setBody] = useState(item?.preview?.body_text ?? "");
   const [note, setNote] = useState("");
-  const invalidate = useInvalidate();
+  const drop = useDrop(onHandled);
   const mutation = useMutation({
     mutationFn: () =>
       api.decideApproval(item?.approval_id ?? "", {
@@ -144,10 +179,18 @@ function EditSheet({ item, onClose }: { item: ApprovalSummary | null; onClose: (
       }),
     onSuccess: () => {
       toast.success("The edited email is approved and will be sent once.");
-      invalidate();
+      if (item) drop([item.approval_id]);
       onClose();
     },
-    onError: (error) => toast.error(problemText(error)),
+    onError: (error) => {
+      if (item && handledElsewhere(error)) {
+        toast.info("Already handled");
+        drop([item.approval_id]);
+        onClose();
+        return;
+      }
+      toast.error(problemText(error));
+    },
   });
   const problem = decisionProblem("edit", { subject, body, rejectCode: "", note });
   return (
@@ -208,17 +251,19 @@ function ApprovalCard({
   selected,
   onSelect,
   onEdit,
+  onHandled,
 }: {
   item: ApprovalSummary;
   selected: boolean;
   onSelect: (checked: boolean) => void;
   onEdit: () => void;
+  onHandled: Handled;
 }) {
   const [open, setOpen] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [rejectCode, setRejectCode] = useState("");
   const [note, setNote] = useState("");
-  const invalidate = useInvalidate();
+  const drop = useDrop(onHandled);
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
       api.decideApproval(item.approval_id, {
@@ -231,9 +276,16 @@ function ApprovalCard({
       toast.success(
         decision === "approve" ? "Approved; it runs once." : "Rejected; nothing is sent.",
       );
-      invalidate();
+      drop([item.approval_id]);
     },
-    onError: (error) => toast.error(problemText(error)),
+    onError: (error) => {
+      if (handledElsewhere(error)) {
+        toast.info("Already handled");
+        drop([item.approval_id]);
+        return;
+      }
+      toast.error(problemText(error));
+    },
   });
   const canSelect = selectable(item);
   const rejectProblem = decisionProblem("reject", { subject: "", body: "", rejectCode, note });
@@ -356,20 +408,22 @@ function BatchPanel({
   previewed,
   onSeen,
   onDone,
+  onHandled,
 }: {
   items: ApprovalSummary[];
   selected: Set<string>;
   previewed: Set<string>;
   onSeen: (id: string) => void;
   onDone: () => void;
+  onHandled: Handled;
 }) {
-  const invalidate = useInvalidate();
+  const drop = useDrop(onHandled);
   const chosen = items.filter((i) => selected.has(i.approval_id));
   const batch = useMutation({
     mutationFn: () => api.batchApprove([...selected]),
     onSuccess: (result) => {
       toast.success(`${result.approval_ids.length} requests approved; each is sent once.`);
-      invalidate();
+      drop(result.approval_ids);
       onDone();
     },
     onError: (error) => toast.error(problemText(error)),
@@ -431,7 +485,21 @@ export function ApprovalsView() {
     queryFn: () => api.approvals(filters),
     refetchInterval: 15_000,
   });
-  const items = useMemo(() => query.data?.items ?? [], [query.data]);
+  // Decided in this session: kept off the list until the workflow has caught up (SPEC-30).
+  const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
+  const onHandled = useMemo<Handled>(
+    () => (ids) =>
+      setHandled((current) => {
+        const next = new Set(current);
+        for (const id of ids) next.add(id);
+        return next;
+      }),
+    [],
+  );
+  const items = useMemo(
+    () => (query.data?.items ?? []).filter((i) => !handled.has(i.approval_id)),
+    [query.data, handled],
+  );
   const clients = useMemo(() => clientsIn(all.data?.items ?? []), [all.data]);
 
   // A refresh or a filter change can drop selected items from the queue: only what is still
@@ -528,6 +596,7 @@ export function ApprovalsView() {
                 })
               }
               onEdit={() => setEditing(item)}
+              onHandled={onHandled}
             />
           ))}
         </div>
@@ -538,6 +607,7 @@ export function ApprovalsView() {
             previewed={previewed}
             onSeen={onSeen}
             onDone={() => setSelected(new Set())}
+            onHandled={onHandled}
           />
         </div>
       </div>
@@ -545,6 +615,7 @@ export function ApprovalsView() {
         key={editing?.approval_id ?? "none"}
         item={editing}
         onClose={() => setEditing(null)}
+        onHandled={onHandled}
       />
     </section>
   );

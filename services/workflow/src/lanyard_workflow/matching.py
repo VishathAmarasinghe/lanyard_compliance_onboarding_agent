@@ -12,29 +12,51 @@ Matching resolves to a placement and then to its open case, in this order:
 Exactly one active placement attaches to its case (created the first time documents arrive).
 Two or more give a triage case listing every placement that fits; none gives a triage case with
 no placement. Lanyard never guesses between placements.
+
+Sender trust (SPEC-30, ADR-0047): step 4 counts only when the email is authenticated, that is,
+DKIM or SPF passed aligned to the `From` domain (the API's intake records the aligned domain as
+`inbound_emails.auth_domain`). An email that is not authenticated is still accepted and scanned,
+but goes to triage with the reason "Sender could not be verified (SPF/DKIM)". Steps 1 and 2 stay
+trusted, because thread headers and case references carry Lanyard's own identifiers. A forward
+is trusted only when the forwarder itself is authenticated. `INTAKE_REQUIRE_SENDER_AUTH=false`
+turns the check off, only for local demos.
 """
 
 from __future__ import annotations
 
-import enum
 import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from lanyard_contracts.intake import MatchReason
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+SENDER_NOT_VERIFIED = "Sender could not be verified (SPF/DKIM)"
 
-class MatchedBy(enum.StrEnum):
-    THREAD = "thread"
-    SUBJECT = "subject"
-    EXPLICIT_CASE = "explicit_case"
-    EXPLICIT_PLACEMENT = "explicit_placement"
-    SENDER = "sender"
-    AMBIGUOUS = "ambiguous"
-    NONE = "none"
+
+class SenderAuthSettings(BaseSettings):
+    """`INTAKE_REQUIRE_SENDER_AUTH` (default true; false only for local demos)."""
+
+    model_config = SettingsConfigDict(env_prefix="INTAKE_", extra="ignore")
+
+    require_sender_auth: bool = True
+
+
+def sender_auth_required() -> bool:
+    return SenderAuthSettings().require_sender_auth
+
+
+def sender_trusted(auth_domain: str | None) -> bool:
+    """Whether an email's sender address may be used to match or import (SPEC-30)."""
+    return auth_domain is not None or not sender_auth_required()
+
+
+MatchedBy = MatchReason
+"""How an upload was matched (the contract's `MatchReason`)."""
 
 
 @dataclass(frozen=True)
@@ -64,7 +86,7 @@ class Match:
 
     @property
     def triage(self) -> bool:
-        return self.by in {MatchedBy.AMBIGUOUS, MatchedBy.NONE}
+        return self.by in {MatchedBy.AMBIGUOUS, MatchedBy.NONE, MatchedBy.UNVERIFIED_SENDER}
 
 
 @dataclass(frozen=True)
@@ -82,6 +104,8 @@ class UploadFacts:
     thread_refs: list[str]
     provider_thread_id: str | None
     inbound_email_id: uuid.UUID | None
+    sender_authenticated: bool = True
+    """DKIM or SPF passed aligned to the `From` domain (always true for manual uploads)."""
 
 
 async def _open_case(conn: AsyncConnection, case_id: str) -> str | None:
@@ -212,7 +236,14 @@ async def _sender_address(conn: AsyncConnection, facts: UploadFacts) -> str | No
 
 
 async def _by_sender(conn: AsyncConnection, facts: UploadFacts) -> Match:
-    address = await _sender_address(conn, facts)
+    unverified = facts.sender is not None and not facts.sender_authenticated
+    # An unverified forwarder is not trusted either: its own address is looked up, never the
+    # forwarded one.
+    address = (
+        facts.sender.lower()
+        if unverified and facts.sender is not None
+        else await _sender_address(conn, facts)
+    )
     if address is None:
         return Match(MatchedBy.NONE)
     result = await conn.execute(
@@ -227,6 +258,9 @@ async def _by_sender(conn: AsyncConnection, facts: UploadFacts) -> Match:
         {"address": address},
     )
     options = _options(result.all())
+    if unverified:
+        # The address is not proof: a person chooses, shown what the address would match.
+        return Match(MatchedBy.UNVERIFIED_SENDER, options=options)
     if len(options) == 1:
         return Match(MatchedBy.SENDER, placement=options[0], candidate_id=options[0].candidate_id)
     if len(options) > 1:

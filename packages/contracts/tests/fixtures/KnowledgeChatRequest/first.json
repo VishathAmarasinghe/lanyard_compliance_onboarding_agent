@@ -1,0 +1,11 @@
+{
+  "conversation_id": null,
+  "message": "What does this client require for a contractor?",
+  "context": {
+    "client_id": "harbour",
+    "country": "LK",
+    "contract_type": "contractor",
+    "as_of": "2026-11-29"
+  },
+  "document_ids": ["0193a1b2-0000-7000-8000-0000000000c1"]
+}

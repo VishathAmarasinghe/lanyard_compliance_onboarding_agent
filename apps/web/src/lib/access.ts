@@ -18,8 +18,10 @@ export const NAV: readonly NavItem[] = [
   { href: "/live", label: "Live", roles: STAFF, section: "work" },
   { href: "/approvals", label: "Approvals", roles: STAFF, section: "work" },
   { href: "/batches", label: "Batches", roles: STAFF, section: "work" },
+  { href: "/people", label: "People", roles: STAFF, section: "work" },
   { href: "/admin/rules", label: "Rules", roles: LEAD, section: "admin" },
-  { href: "/admin/knowledge", label: "Knowledge", roles: LEAD, section: "admin" },
+  // Coordinators open it for the Test knowledge drawer on their own clients (SPEC-31).
+  { href: "/admin/knowledge", label: "Knowledge", roles: STAFF, section: "admin" },
   { href: "/admin/clients", label: "Clients", roles: ADMIN, section: "admin" },
   { href: "/admin/tools", label: "Tools", roles: ADMIN, section: "admin" },
   { href: "/admin/mcp", label: "MCP connections", roles: ADMIN, section: "admin" },
@@ -92,6 +94,9 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
     crumbs.push({ label: "Inbox", href: "/inbox" });
     crumbs.push({ label: decodeURIComponent(parts[1]), href: `/cases/${parts[1]}` });
     if (parts[2]) crumbs.push({ label: SEGMENT_LABEL[parts[2]] ?? parts[2], href: null });
+  } else if (parts[0] === "people" && parts[1]) {
+    crumbs.push({ label: "People", href: "/people" });
+    crumbs.push({ label: "Person", href: null });
   } else if (parts[0] === "batches" && parts[1]) {
     crumbs.push({ label: "Batches", href: "/batches" });
     crumbs.push({ label: `Batch ${parts[1].slice(0, 8)}`, href: null });

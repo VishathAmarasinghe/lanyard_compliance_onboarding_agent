@@ -94,8 +94,14 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
         if key not in SPECIAL and is_dummy(key, value):
             env[key] = token(32)
 
-    # Demo staff logins: long enough for the seed's check, short enough to type.
-    for key in [k for k in env if k.startswith("DEMO_") and k.endswith("_PASSWORD")]:
+    # Staff logins: the two production users (`seed --profile bootstrap`, SPEC-31) and the demo
+    # ones for a test stack. Long enough for the seed's check, short enough to type. Set
+    # PROD_ADMIN_EMAIL/_NAME and PROD_LEAD_EMAIL/_NAME to the real people before the first seed.
+    for key in [
+        k
+        for k in env
+        if (k.startswith("DEMO_") or k.startswith("PROD_")) and k.endswith("_PASSWORD")
+    ]:
         env[key] = token(20)
 
     orbit = token(40)
@@ -105,9 +111,8 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             "ANTHROPIC_API_KEY": "",
             "FAKE_ORBIT_TOKEN": orbit,
             "LANYARD_SECRET_ORBIT_MCP": orbit,
-            "MCP_SERVER_TOKENS": ",".join(
-                f"{client}:{token(40)}" for client in ("northbank", "orbit", "lumio")
-            ),
+            # Production starts with no clients (SPEC-31); SPEC-32 issues MCP tokens from the UI.
+            "MCP_SERVER_TOKENS": "",
             "LANGFUSE_PUBLIC_KEY": f"pk-lf-{uuid.uuid4()}",
             "LANGFUSE_SECRET_KEY": f"sk-lf-{uuid.uuid4()}",
             "LANGFUSE_ENCRYPTION_KEY": secrets.token_hex(32),

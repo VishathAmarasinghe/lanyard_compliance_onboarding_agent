@@ -3,7 +3,10 @@
 // Tools (SPEC-20 commit 5): the agent's tools from the registry, with their risk, approval rule
 // and timeout, and a switch per client. A disabled tool is not offered to the agent for that
 // client's cases. Every change is written to the audit log by the API.
-import type { ToolRisk } from "@lanyard/ts-common/contracts";
+//
+// SPEC-30: each switch shows the effective state (always on, from the client's settings, or an
+// admin override), the same rule the agent's tool list uses. A locked tool has no switch.
+import type { ToolRisk, ToolStateSource } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -30,6 +33,12 @@ const RISK_TONE: Record<ToolRisk, "success" | "warning" | "danger" | "neutral" |
   signal: "info",
   terminal: "neutral",
   write: "danger",
+};
+
+const SOURCE_LABEL: Record<ToolStateSource, string> = {
+  always_on: "default",
+  client_settings: "client settings",
+  override: "set by admin",
 };
 
 export function ToolsView() {
@@ -108,19 +117,43 @@ export function ToolsView() {
                     {t.approval.replaceAll("_", " ")}
                   </TableCell>
                   <TableCell className="align-top text-xs">{t.timeout_s}s</TableCell>
-                  {clients.data.items.map((c) => (
-                    <TableCell key={c.client_id} className="align-top text-center">
-                      <Switch
-                        aria-label={`${t.name} for ${c.name}`}
-                        data-testid={`tool-${t.name}-${c.client_id}`}
-                        checked={t.enabled_for.includes(c.client_id)}
-                        disabled={toggle.isPending}
-                        onCheckedChange={(enabled) =>
-                          toggle.mutate({ name: t.name, clientId: c.client_id, enabled })
-                        }
-                      />
-                    </TableCell>
-                  ))}
+                  {clients.data.items.map((c) => {
+                    const state = t.clients?.find((s) => s.client_id === c.client_id);
+                    const on = state?.effective ?? t.enabled_for.includes(c.client_id);
+                    if (t.locked || state?.locked) {
+                      return (
+                        <TableCell key={c.client_id} className="align-top text-center">
+                          <span
+                            className="text-xs text-muted-foreground"
+                            title="The agent cannot work without this tool"
+                            data-testid={`tool-${t.name}-${c.client_id}`}
+                          >
+                            Always on
+                          </span>
+                        </TableCell>
+                      );
+                    }
+                    return (
+                      <TableCell key={c.client_id} className="align-top text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <Switch
+                            aria-label={`${t.name} for ${c.name}`}
+                            data-testid={`tool-${t.name}-${c.client_id}`}
+                            checked={on}
+                            disabled={toggle.isPending}
+                            onCheckedChange={(enabled) =>
+                              toggle.mutate({ name: t.name, clientId: c.client_id, enabled })
+                            }
+                          />
+                          {state && (
+                            <span className="text-[10px] text-muted-foreground">
+                              {SOURCE_LABEL[state.source]}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))}
             </TableBody>

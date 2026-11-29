@@ -7,8 +7,9 @@
 //   POST  /admin/knowledge/search     a test search, exactly as the agent searches
 //   GET   /admin/knowledge/{id}/content   a version's original file (signed link) and its
 //                                     indexed text, chunk by chunk (the ingestion worker reads it)
-//   GET   /admin/tools                the tool registry and the clients each tool is on for
-//   PUT   /admin/tools/{name}/enablement   switch a tool on or off for one client
+//   GET   /admin/tools                the tool registry and each tool's effective state per client
+//   PUT   /admin/tools/{name}/enablement   switch a tool on or off for one client (an explicit
+//                                     override, true or false; a locked tool has no switch)
 //
 // Policy files are uploaded through `POST /intake/upload` with `purpose=policy` (R20-3), so they
 // take the scan path like any file before the ingestion worker reads them (ASI06). Search and
@@ -37,6 +38,7 @@ import { HttpProblem } from "../http/problem.js";
 import type { RpcClient } from "../rpc/client.js";
 import type { CleanUrlSigner } from "../storage/signer.js";
 import { ADMIN, iso, LEAD_OR_ADMIN, scope, UuidParams } from "./common.js";
+import { effectiveState } from "./tool-state.js";
 
 export const KNOWLEDGE_QUEUE = "rpc.knowledge";
 
@@ -55,6 +57,64 @@ const DeleteReply = z.union([
     message: z.string(),
   }),
 ]);
+
+/** Every tool with its effective state for each client (SPEC-30 build 3, `tool-state.ts`). */
+async function toolList(trx: Tx) {
+  // One transaction holds one connection, so the reads run one after another.
+  const tools = await trx.selectFrom("tools").selectAll().orderBy("name").execute();
+  const clients = await trx
+    .selectFrom("clients")
+    .select(["id", "settings"])
+    .orderBy("id")
+    .execute();
+  const overrides = await trx
+    .selectFrom("tool_enablement")
+    .select(["client_id", "tool_name", "enabled"])
+    .execute();
+  const byClient = new Map<string, Map<string, boolean>>();
+  for (const o of overrides) {
+    const map = byClient.get(o.client_id) ?? new Map<string, boolean>();
+    map.set(o.tool_name, o.enabled);
+    byClient.set(o.client_id, map);
+  }
+  const switched = new Map(
+    clients.map((c) => {
+      const raw = (c.settings as { enabled_tools?: unknown } | null)?.enabled_tools;
+      const names = Array.isArray(raw) ? raw.filter((n): n is string => typeof n === "string") : [];
+      return [c.id, new Set(names)] as const;
+    }),
+  );
+  return ToolListResponseSchema.parse({
+    items: tools.map((t) => {
+      const rule = {
+        name: t.name,
+        always_on: t.always_on,
+        locked: t.locked || t.terminal,
+        enabled_for: t.enabled_for ?? null,
+      };
+      const states = clients.map((c) => ({
+        client_id: c.id,
+        ...effectiveState(
+          rule,
+          c.id,
+          switched.get(c.id) ?? new Set<string>(),
+          byClient.get(c.id) ?? new Map<string, boolean>(),
+        ),
+      }));
+      return {
+        name: t.name,
+        description: (t.description ?? "").slice(0, 2000) || "No description.",
+        version: t.version,
+        risk: t.risk,
+        approval: t.approval,
+        timeout_s: Number(t.timeout_s ?? 1),
+        locked: rule.locked,
+        enabled_for: states.filter((s) => s.effective).map((s) => s.client_id),
+        clients: states,
+      };
+    }),
+  });
+}
 
 /** The API's answer to a delete the worker refused, in plain words. */
 export function refusalProblem(reason: "not_found" | "not_allowed" | "in_use", message: string) {
@@ -436,20 +496,7 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> 
     },
     async (request) => {
       const auth = authOf(request);
-      const rows = await db.transaction(scope(auth), (trx) =>
-        trx.selectFrom("api_tools").selectAll().orderBy("name").execute(),
-      );
-      return ToolListResponseSchema.parse({
-        items: rows.map((t) => ({
-          name: t.name,
-          description: (t.description ?? "").slice(0, 2000) || "No description.",
-          version: t.version,
-          risk: t.risk,
-          approval: t.approval,
-          timeout_s: Number(t.timeout_s ?? 1),
-          enabled_for: t.enabled_for ?? [],
-        })),
-      });
+      return db.transaction(scope(auth), (trx) => toolList(trx));
     },
   );
 
@@ -467,6 +514,7 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> 
           401: ProblemSchema,
           403: ProblemSchema,
           404: ProblemSchema,
+          409: ProblemSchema,
         },
       },
     },
@@ -476,10 +524,13 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> 
       return db.transaction(scope(auth), async (trx) => {
         const tool = await trx
           .selectFrom("tools")
-          .select(["name"])
+          .select(["name", "locked", "terminal"])
           .where("name", "=", request.params.name)
           .executeTakeFirst();
         if (!tool) throw new HttpProblem(404, "No such tool.");
+        if (tool.locked || tool.terminal) {
+          throw new HttpProblem(409, "The agent cannot work without this tool; it stays on.");
+        }
         const client = await trx
           .selectFrom("clients")
           .select("id")
@@ -510,18 +561,7 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> 
           target: `tool:${request.params.name}`,
           details: { client_id: clientId },
         });
-        const rows = await trx.selectFrom("api_tools").selectAll().orderBy("name").execute();
-        return ToolListResponseSchema.parse({
-          items: rows.map((t) => ({
-            name: t.name,
-            description: (t.description ?? "").slice(0, 2000) || "No description.",
-            version: t.version,
-            risk: t.risk,
-            approval: t.approval,
-            timeout_s: Number(t.timeout_s ?? 1),
-            enabled_for: t.enabled_for ?? [],
-          })),
-        });
+        return toolList(trx);
       });
     },
   );

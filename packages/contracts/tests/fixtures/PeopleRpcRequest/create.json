@@ -1,0 +1,15 @@
+{
+  "op": "create",
+  "person": {
+    "full_name": "Nimal Perera (SPECIMEN – SYNTHETIC)",
+    "email": "nimal@example.test",
+    "identity_kind": "nic",
+    "identity_number": "200012345678",
+    "placement": {
+      "client_id": "harbour",
+      "role": "Nurse",
+      "contract_type": "fixed_term",
+      "start_date": "2027-01-04"
+    }
+  }
+}

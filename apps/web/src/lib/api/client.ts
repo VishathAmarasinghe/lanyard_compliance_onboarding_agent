@@ -12,12 +12,17 @@ import {
   CaseDetailSchema,
   CaseListResponseSchema,
   CaseRecordSchema,
+  ClientContactListSchema,
   ClientInfoSchema,
   ClientListResponseSchema,
   ClientRulesResponseSchema,
   ClientSettingsResponseSchema,
+  ClientTemplatesResponseSchema,
   CurrentUserSchema,
   DecisionAcceptedSchema,
+  HandoffTestResponseSchema,
+  KnowledgeChatAcceptedSchema,
+  KnowledgeChatConversationSchema,
   KnowledgeDocumentContentSchema,
   KnowledgeDocumentListSchema,
   KnowledgeDocumentSchema,
@@ -29,6 +34,10 @@ import {
   McpConnectionListSchema,
   McpConnectionSchema,
   McpDiscoverResponseSchema,
+  PeopleImportResponseSchema,
+  PersonDetailSchema,
+  PersonListResponseSchema,
+  RuleSetHistorySchema,
   SignedUrlResponseSchema,
   SignoffViewSchema,
   ToolListResponseSchema,
@@ -37,16 +46,27 @@ import {
   type ApprovalDecision,
   type CaseListQuery,
   type CaseReviewDecision,
+  type ClientContact,
   type ClientCreate,
   type ClientRulesUpdate,
   type ClientSettings,
+  type ClientTemplatesUpdate,
   type EmailPurpose,
   type FieldCorrection,
+  type HandoffDestination,
+  type KnowledgeChatFeedback,
+  type KnowledgeChatRequest,
   type KnowledgeSearchRequest,
   type LoginRequest,
   type McpAllowlistRequest,
   type McpConnectionCreate,
+  type PersonCreate,
+  type PersonUpdate,
+  type PlacementCreate,
+  type PlacementStatus,
+  type PlacementUpdate,
   type RtwCheckRequest,
+  type SharedRulesUpdate,
   type SignoffDecision,
   type UserCreate,
   type UserUpdate,
@@ -68,6 +88,21 @@ export function readCookie(
     if (key === name) return decodeURIComponent(rest.join("="));
   }
   return null;
+}
+
+/** A multipart POST (uploads): the CSRF header, no JSON content type. */
+async function postForm<S extends z.ZodType>(path: string, form: FormData, schema: S) {
+  const headers: Record<string, string> = { accept: "application/json" };
+  const csrf = readCookie(CSRF_COOKIE);
+  if (csrf) headers[CSRF_HEADER] = csrf;
+  const response = await fetch(`/v1${path}`, {
+    method: "POST",
+    body: form,
+    headers,
+    credentials: "same-origin",
+  });
+  if (!response.ok) throw await ApiError.from(response);
+  return schema.parse(await response.json()) as z.output<S>;
 }
 
 export async function request<S extends z.ZodType>(
@@ -213,10 +248,17 @@ export const api = {
     request(`/admin/knowledge/${enc(id)}`, null, { method: "DELETE" }),
   searchKnowledge: (body: KnowledgeSearchRequest) =>
     request("/admin/knowledge/search", KnowledgeSearchResponseSchema, { method: "POST", body }),
-  uploadPolicy: async (scope: string, file: File) => {
+  uploadPolicy: async (
+    scope: string,
+    file: File,
+    stated: { version?: string; effectiveDate?: string } = {},
+  ) => {
     const form = new FormData();
     form.set("purpose", "policy");
     form.set("scope", scope);
+    // Used only when the document states no version or effective date itself (SPEC-31).
+    if (stated.version) form.set("version", stated.version);
+    if (stated.effectiveDate) form.set("effective_date", stated.effectiveDate);
     form.append("file", file, file.name);
     const headers: Record<string, string> = { accept: "application/json" };
     const csrf = readCookie(CSRF_COOKIE);
@@ -247,6 +289,81 @@ export const api = {
       method: "PUT",
       body,
     }),
+
+  // Client set-up (SPEC-31 build 2): contacts, email wording, hand-off test
+  clientContacts: (id: string) =>
+    request(`/admin/clients/${enc(id)}/contacts`, ClientContactListSchema),
+  saveClientContact: (id: string, body: ClientContact) =>
+    request(`/admin/clients/${enc(id)}/contacts`, ClientContactListSchema, {
+      method: "POST",
+      body,
+    }),
+  removeClientContact: (id: string, email: string) =>
+    request(`/admin/clients/${enc(id)}/contacts/${enc(email)}`, ClientContactListSchema, {
+      method: "DELETE",
+    }),
+  clientTemplates: (id: string) =>
+    request(`/admin/clients/${enc(id)}/templates`, ClientTemplatesResponseSchema),
+  saveClientTemplates: (id: string, body: ClientTemplatesUpdate) =>
+    request(`/admin/clients/${enc(id)}/templates`, ClientTemplatesResponseSchema, {
+      method: "PUT",
+      body,
+    }),
+  handoffTest: (id: string, destination: HandoffDestination) =>
+    request(`/admin/clients/${enc(id)}/handoff-test`, HandoffTestResponseSchema, {
+      method: "POST",
+      body: { destination },
+    }),
+
+  // Rules (SPEC-31 build 4): every version of a layer, and the shared layers
+  ruleHistory: (params: {
+    layer: "country" | "agency" | "client";
+    scope?: string;
+    country?: string;
+  }) => request(`/admin/rules/history${query(params)}`, RuleSetHistorySchema),
+  saveSharedRules: (body: SharedRulesUpdate) =>
+    request("/admin/rules/shared", RuleSetHistorySchema, { method: "PUT", body }),
+
+  // People (SPEC-31 build 3)
+  people: (
+    params: { q?: string; client_id?: string | null; status?: PlacementStatus | null },
+    signal?: AbortSignal,
+  ) => request(`/people${query({ ...params, limit: 200 })}`, PersonListResponseSchema, { signal }),
+  person: (id: string) => request(`/people/${enc(id)}`, PersonDetailSchema),
+  createPerson: (body: PersonCreate) =>
+    request("/people", PersonDetailSchema, { method: "POST", body }),
+  updatePerson: (id: string, body: PersonUpdate) =>
+    request(`/people/${enc(id)}`, PersonDetailSchema, { method: "PATCH", body }),
+  addPlacement: (id: string, body: PlacementCreate) =>
+    request(`/people/${enc(id)}/placements`, PersonDetailSchema, { method: "POST", body }),
+  updatePlacement: (id: string, body: PlacementUpdate) =>
+    request(`/placements/${enc(id)}`, PersonDetailSchema, { method: "PATCH", body }),
+  importPeople: (clientId: string, file: File) => {
+    const form = new FormData();
+    form.set("client_id", clientId);
+    form.append("file", file, file.name);
+    return postForm("/people/import", form, PeopleImportResponseSchema);
+  },
+
+  // The knowledge test agent (SPEC-31 build 5)
+  knowledgeChatSources: (clientId: string | null, asOf: string) =>
+    request(
+      `/admin/knowledge/chat/sources${query({ client_id: clientId, as_of: asOf })}`,
+      KnowledgeDocumentListSchema,
+    ),
+  askKnowledge: (body: KnowledgeChatRequest) =>
+    request("/admin/knowledge/chat", KnowledgeChatAcceptedSchema, { method: "POST", body }),
+  knowledgeChat: (id: string, signal?: AbortSignal) =>
+    request(`/admin/knowledge/chat/${enc(id)}`, KnowledgeChatConversationSchema, { signal }),
+  knowledgeFeedback: (turnId: string, body: KnowledgeChatFeedback) =>
+    request(
+      `/admin/knowledge/chat/turns/${enc(turnId)}/feedback`,
+      KnowledgeChatConversationSchema,
+      {
+        method: "POST",
+        body,
+      },
+    ),
 
   // Settings → Email (SPEC-28)
   mailbox: () => request("/admin/mailbox", MailboxConnectionViewSchema),

@@ -61,6 +61,29 @@ class LinkKind(StrEnum):
     OTHER = "other"
 
 
+class MatchReason(StrEnum):
+    """How an upload was matched to its case (SPEC-09 R09-1; SPEC-30 adds sender trust)."""
+
+    THREAD = "thread"
+    SUBJECT = "subject"
+    EXPLICIT_CASE = "explicit_case"
+    EXPLICIT_PLACEMENT = "explicit_placement"
+    SENDER = "sender"
+    AMBIGUOUS = "ambiguous"
+    NONE = "none"
+    UNVERIFIED_SENDER = "unverified_sender"
+    """The sender failed SPF/DKIM alignment, so its address could not be used (triage)."""
+
+
+class PersonDocumentsMoved(ContractModel):
+    """The `documents_moved_out` case event (SPEC-30 build 5): another person's documents in
+    this case's email went to that person's own case. IDs only, never identity values."""
+
+    case_id: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$")]
+    document_ids: list[UUID] = Field(min_length=1)
+    triage: bool = Field(description="No single active placement matched; a person chooses.")
+
+
 class LinkFound(ContractModel):
     """A link in an email body: only its host and kind are kept, never the full URL."""
 
@@ -89,6 +112,13 @@ class InboundEmail(ContractModel):
     received_at: AwareDatetime
     spf: AuthResult
     dkim: AuthResult
+    auth_domain: Annotated[str, StringConstraints(min_length=1, max_length=253)] | None = Field(
+        default=None,
+        description=(
+            "The From organisational domain when DKIM or SPF passed aligned to it (DMARC relaxed "
+            "alignment); null when the sender could not be verified (SPEC-30)."
+        ),
+    )
     links_found: list[LinkFound] = Field(default_factory=list)
     is_forward: bool = False
     forwarded_from: EmailAddress | None = Field(
@@ -133,6 +163,8 @@ __all__ = [
     "InboundEmail",
     "LinkFound",
     "LinkKind",
+    "MatchReason",
+    "PersonDocumentsMoved",
     "UploadFile",
     "UploadPurpose",
 ]

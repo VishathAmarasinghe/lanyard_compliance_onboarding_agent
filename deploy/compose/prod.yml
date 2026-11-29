@@ -32,7 +32,7 @@ x-egress-proxy-env: &egress-proxy-env
   HTTPS_PROXY: http://egress-proxy:3128
   http_proxy: http://egress-proxy:3128
   https_proxy: http://egress-proxy:3128
-  NO_PROXY: &no-proxy localhost,127.0.0.1,::1,postgres,valkey,qdrant,rabbitmq,seaweedfs,model-server,otel-collector,langfuse-web,fake-orbit-mcp,mailpit,mcp-server,api,clamav
+  NO_PROXY: &no-proxy localhost,127.0.0.1,::1,postgres,valkey,qdrant,rabbitmq,seaweedfs,model-server,otel-collector,langfuse-web,mailpit,mcp-server,api,clamav
   no_proxy: *no-proxy
 
 x-hardening: &hardening
@@ -237,6 +237,9 @@ services:
   workflow-decisions:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+  workflow-knowledge:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *egress-proxy-env
   scheduler:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
 
@@ -251,8 +254,10 @@ services:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}action-runner:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
 
+  # The fake Orbit ticket server is for laptops and test stacks only (SPEC-31). An overlay cannot
+  # delete a service that app.yml defines, so production parks it in a profile it never enables.
   fake-orbit-mcp:
-    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}fake-orbit-mcp:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [never]
 
   mcp-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}mcp-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
@@ -328,6 +333,34 @@ services:
       core: {}
     depends_on:
       postgres:
+        condition: service_healthy
+
+  # Removes the demo data (SPEC-31, ADR-0049): a dry run unless `--apply` is passed, e.g.
+  #   compose.sh run --rm purge-demo            (prints the counts, changes nothing)
+  #   compose.sh run --rm purge-demo --apply    (deletes; back up first, deploy/README.md)
+  purge-demo:
+    image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    profiles: [jobs]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["python", "-m", "lanyard_db.purge_demo"]
+    env_file:
+      - ${LANYARD_ENV_FILE:?set LANYARD_ENV_FILE}
+    environment: *job-env
+    networks:
+      core: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      seaweedfs:
         condition: service_healthy
 
   # Langfuse's read-only role and pgAdmin's password file (deploy/scripts/ops-setup.sh).

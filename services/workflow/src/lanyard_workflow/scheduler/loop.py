@@ -11,7 +11,8 @@ scheduler run beside the first without firing a job twice. Timers that belong to
 the case version they were set at, so a timer for a state the case has left is dropped by the
 consumer; the others carry the current version.
 
-Once a day the loop also runs the retention sweep (`lanyard_workflow.retention`).
+Once a day the loop also runs the retention sweep (`lanyard_workflow.retention`). With the activity
+sweep it deletes knowledge test conversations older than 30 days (SPEC-31).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from py_common.telemetry import tracer
 from sqlalchemy import text
 
 from lanyard_workflow import activity
+from lanyard_workflow.knowledge_chat.store import purge_old
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +126,14 @@ class Scheduler:
             )
         return closed, deleted
 
+    async def sweep_knowledge_chats(self, tenant: str) -> int:
+        """Knowledge test conversations untouched for 30 days are deleted (SPEC-31)."""
+        async with self.db.transaction(tenant) as conn:
+            deleted = await purge_old(conn)
+        if deleted:
+            log.info("knowledge chats purged", extra={"tenant_id": tenant, "deleted": deleted})
+        return deleted
+
     async def tick(self) -> int:
         fired = 0
         now = self.clock()
@@ -137,6 +147,10 @@ class Scheduler:
                     await self.sweep_activity(tenant, now)
                 except Exception:
                     log.warning("activity sweep failed", exc_info=True)
+                try:
+                    await self.sweep_knowledge_chats(tenant)
+                except Exception:
+                    log.warning("knowledge chat sweep failed", exc_info=True)
                 self._activity_swept[tenant] = now
             day = now.date().isoformat()
             if (

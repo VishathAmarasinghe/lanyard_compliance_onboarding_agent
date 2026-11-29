@@ -1,0 +1,15 @@
+{
+  "message_id": "0193a1b2-0000-7000-8000-000000000123",
+  "type": "knowledge.chat.requested",
+  "schema_version": 1,
+  "tenant_id": "talentbridge",
+  "case_id": null,
+  "expected_case_version": null,
+  "occurred_at": "2026-11-29T09:00:00Z",
+  "traceparent": null,
+  "idempotency_key": "knowledge.chat:0193a1b2-0000-7000-8000-0000000000e1",
+  "payload": {
+    "conversation_id": "0193a1b2-0000-7000-8000-0000000000d1",
+    "turn_id": "0193a1b2-0000-7000-8000-0000000000e1"
+  }
+}

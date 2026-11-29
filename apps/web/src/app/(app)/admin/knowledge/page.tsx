@@ -8,5 +8,5 @@ export const metadata: Metadata = { title: "Knowledge" };
 
 export default async function Page() {
   const user = await requireUser("/admin/knowledge");
-  return <KnowledgeView role={user.role} />;
+  return <KnowledgeView role={user.role} clientIds={user.client_ids} />;
 }

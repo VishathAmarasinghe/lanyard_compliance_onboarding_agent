@@ -57,6 +57,7 @@ class EventType(StrEnum):
     CASE_TIMER_FIRED = "case.timer_fired"
     ACTION_REQUESTED = "action.requested"
     INGEST_REQUESTED = "ingest.requested"
+    KNOWLEDGE_CHAT_REQUESTED = "knowledge.chat.requested"
 
 
 # ------------------------------------------------------------------------------------ scanning
@@ -323,6 +324,16 @@ class ActionRequested(ContractModel):
     action: ActionParams
 
 
+class KnowledgeChatRequested(ContractModel):
+    """Answer one knowledge-test question (SPEC-31, ADR-0048). The question, context and the
+    selected document versions are read from `knowledge_chat_turns`, never from the message.
+    `kind: feedback` sends the turn's stored feedback to Langfuse as a score instead."""
+
+    conversation_id: UUID
+    turn_id: UUID
+    kind: Literal["answer", "feedback"] = "answer"
+
+
 # ---------------------------------------------------------------------------------- envelopes
 
 
@@ -389,6 +400,13 @@ class IngestRequestedEnvelope(EnvelopeBase):
     payload: IngestRequested
 
 
+class KnowledgeChatRequestedEnvelope(EnvelopeBase):
+    """Envelope for `knowledge.chat.requested`."""
+
+    type: Literal[EventType.KNOWLEDGE_CHAT_REQUESTED] = EventType.KNOWLEDGE_CHAT_REQUESTED
+    payload: KnowledgeChatRequested
+
+
 AnyEnvelope = Annotated[
     ScanRequestedEnvelope
     | ScanPassedEnvelope
@@ -398,7 +416,8 @@ AnyEnvelope = Annotated[
     | SignoffDecidedEnvelope
     | TimerFiredEnvelope
     | ActionRequestedEnvelope
-    | IngestRequestedEnvelope,
+    | IngestRequestedEnvelope
+    | KnowledgeChatRequestedEnvelope,
     Field(discriminator="type"),
 ]
 
@@ -419,6 +438,7 @@ EventPayload = (
     | TimerFired
     | ActionRequested
     | IngestRequested
+    | KnowledgeChatRequested
 )
 
 _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
@@ -431,6 +451,7 @@ _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
     TimerFired: TimerFiredEnvelope,
     ActionRequested: ActionRequestedEnvelope,
     IngestRequested: IngestRequestedEnvelope,
+    KnowledgeChatRequested: KnowledgeChatRequestedEnvelope,
 }
 
 
@@ -484,6 +505,8 @@ __all__ = [
     "ImageQuality",
     "IngestRequested",
     "IngestRequestedEnvelope",
+    "KnowledgeChatRequested",
+    "KnowledgeChatRequestedEnvelope",
     "NotifySlackAction",
     "PassedVerdict",
     "Recipient",

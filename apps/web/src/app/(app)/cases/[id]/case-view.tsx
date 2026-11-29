@@ -196,6 +196,12 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
             ) : (
               <ToneBadge tone="neutral">Normal</ToneBadge>
             )}
+            {detail.sender_verified === true && (
+              <ToneBadge tone="success">Sender verified</ToneBadge>
+            )}
+            {detail.sender_verified === false && (
+              <ToneBadge tone="warning">Sender not verified</ToneBadge>
+            )}
             {detail.final_route && detail.final_route !== detail.state && (
               <span className="text-xs text-muted-foreground">
                 route: {STATE_LABEL[detail.final_route]}

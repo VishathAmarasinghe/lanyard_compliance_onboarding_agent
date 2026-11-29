@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "person_id": "0193a1b2-0000-7000-8000-0000000000aa",
+      "full_name": "Nimal Perera (SPECIMEN – SYNTHETIC)",
+      "email": "nimal@example.test",
+      "client_id": "harbour",
+      "client_name": "Harbour Health (SPECIMEN – SYNTHETIC)",
+      "role": "Nurse",
+      "start_date": "2027-01-04",
+      "placement_status": "active",
+      "case_id": null,
+      "case_state": null,
+      "placements": 1
+    }
+  ]
+}

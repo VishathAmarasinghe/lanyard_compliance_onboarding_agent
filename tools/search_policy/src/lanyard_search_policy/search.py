@@ -315,6 +315,8 @@ class PolicySearch:
                         ranks=dict(f.ranks),
                         header=c.payload.header,
                         document_key=c.payload.document_key,
+                        document_id=str(c.payload.document_id),
+                        chunk_index=c.payload.chunk_index,
                     )
                     for f, c in chosen
                 ],
@@ -336,6 +338,8 @@ class PolicySearch:
                     ranks=dict(f.ranks),
                     header=c.payload.header,
                     document_key=c.payload.document_key,
+                    document_id=str(c.payload.document_id),
+                    chunk_index=c.payload.chunk_index,
                 )
                 for f, c, s in kept
             ],

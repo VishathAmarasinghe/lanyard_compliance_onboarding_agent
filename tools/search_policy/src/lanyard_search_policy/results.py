@@ -43,6 +43,9 @@ class SearchHit:
     header: str = ""
     document_key: str = ""
     """Stable across versions ('<scope>/<name>'); the benchmark judges chunks by it."""
+    document_id: str = ""
+    """The `knowledge_documents` row of the version, so a citation opens its content view."""
+    chunk_index: int | None = None
 
     @property
     def chunk_id(self) -> str:

@@ -1,0 +1,16 @@
+{
+  "client_id": "harbour",
+  "tone": "friendly",
+  "placeholders": ["candidate_first_name", "missing_items"],
+  "items": [
+    {
+      "purpose": "candidate_request",
+      "custom": true,
+      "subject": "Documents for {candidate_first_name}",
+      "body": "Hi {candidate_first_name},\n\n{missing_items}\n\nSPECIMEN – SYNTHETIC",
+      "default_subject": "A few more documents for your start, {candidate_first_name}",
+      "default_body": "Hi {candidate_first_name},\n\n{missing_items}",
+      "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

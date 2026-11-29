@@ -58,6 +58,19 @@ const UploadFieldsSchema = z
     placement_id: UUID.optional(),
     case_id: CASE_ID.optional(),
     scope: SCOPE.optional(),
+    // A policy's version and effective date, used when the document has no control block
+    // (SPEC-31): an empty field means "read it from the document".
+    version: z
+      .string()
+      .trim()
+      .max(50)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, "letters, digits, dots and dashes")
+      .optional()
+      .or(z.literal("").transform(() => undefined)),
+    effective_date: z.iso
+      .date()
+      .optional()
+      .or(z.literal("").transform(() => undefined)),
   })
   .superRefine((fields, context) => {
     if (fields.purpose === "policy" && !fields.scope) {
@@ -72,6 +85,13 @@ const UploadFieldsSchema = z
         code: "custom",
         path: ["purpose"],
         message: "a policy upload names no case",
+      });
+    }
+    if (fields.purpose === "case" && (fields.version || fields.effective_date)) {
+      context.addIssue({
+        code: "custom",
+        path: ["version"],
+        message: "only policy uploads have a version and effective date",
       });
     }
     if (fields.purpose === "case" && fields.scope) {
@@ -270,6 +290,8 @@ export const intakeRoutes: FastifyPluginAsyncZod<IntakeRouteOptions> = async (ap
           placementId: form.placement_id ?? null,
           caseId: form.case_id ?? null,
           scope: form.scope ?? null,
+          policyVersion: form.version ?? null,
+          policyEffectiveDate: form.effective_date ?? null,
         });
         return reply.code(202).send({
           upload_id: outcome.uploadId,

@@ -1,6 +1,7 @@
 """Load and validate the client folders and shared rules (review addition R03-4).
 
     config/shared/rules.yaml           country and agency rule sets
+    config/shared/client-defaults.yaml agency defaults a new client starts from (SPEC-31)
     config/clients/<client_id>/
         settings.yaml                  ClientSettings
         rules.yaml                     the client's own rule sets (may be an empty list)
@@ -23,10 +24,12 @@ from typing import Any
 import yaml
 from lanyard_contracts.common import EmailPurpose
 from lanyard_contracts.settings import (
+    ClientDefaults,
     ClientSettings,
     RuleLayer,
     RuleSet,
     SettingsError,
+    load_client_defaults,
     load_client_settings,
     load_rule_sets,
 )
@@ -73,6 +76,7 @@ class ClientConfig:
 @dataclass(frozen=True)
 class SeedConfig:
     shared_rule_sets: list[RuleSet]
+    client_defaults: ClientDefaults
     clients: list[ClientConfig] = field(default_factory=list)
 
     def all_rule_sets(self) -> list[tuple[RuleSet, str]]:
@@ -171,8 +175,13 @@ def _load_client(folder: Path, root: Path, env: Mapping[str, str]) -> ClientConf
     return ClientConfig(settings, rule_sets, templates, settings_source)
 
 
-def load_seed_config(root: Path, env: Mapping[str, str] | None = None) -> SeedConfig:
-    """Read and validate `config/` under the repository root; raise `SeedConfigError`."""
+def load_seed_config(
+    root: Path, env: Mapping[str, str] | None = None, *, clients: bool = True
+) -> SeedConfig:
+    """Read and validate `config/` under the repository root; raise `SeedConfigError`.
+
+    `clients=False` (the bootstrap profile) reads only `config/shared/`.
+    """
     env = os.environ if env is None else env
     shared_path = root / "config" / "shared" / "rules.yaml"
     try:
@@ -187,8 +196,19 @@ def load_seed_config(root: Path, env: Mapping[str, str] | None = None) -> SeedCo
                 "config/shared/rules.yaml: client rule sets belong in config/clients/<id>/"
             )
 
-    folders = sorted(p for p in (root / "config" / "clients").iterdir() if p.is_dir())
-    clients = [_load_client(folder, root, env) for folder in folders]
+    defaults_path = root / "config" / "shared" / "client-defaults.yaml"
+    defaults_data = _read_yaml(defaults_path, root, env)
+    if not isinstance(defaults_data, dict):
+        raise SeedConfigError("config/shared/client-defaults.yaml: expected a mapping")
+    try:
+        defaults = load_client_defaults(defaults_data, source="config/shared/client-defaults.yaml")
+    except SettingsError as error:
+        raise SeedConfigError(str(error)) from None
+
     if not clients:
+        return SeedConfig(shared_rule_sets=shared, client_defaults=defaults)
+    folders = sorted(p for p in (root / "config" / "clients").iterdir() if p.is_dir())
+    found = [_load_client(folder, root, env) for folder in folders]
+    if not found:
         raise SeedConfigError("config/clients has no client folders")
-    return SeedConfig(shared_rule_sets=shared, clients=clients)
+    return SeedConfig(shared_rule_sets=shared, client_defaults=defaults, clients=found)

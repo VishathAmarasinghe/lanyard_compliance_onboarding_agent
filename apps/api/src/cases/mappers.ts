@@ -180,6 +180,7 @@ export function toCaseDetail(
         }
       : null,
     pending_approvals: Number(row.pending_approvals ?? 0),
+    sender_verified: rows.senderVerified ?? null,
     // The latest agent run's trace, or the intake's before any run (SPEC-21 R21-2).
     trace_url: traceUrl(traceUrlTemplate, row.trace_id),
     runs: rows.runs.map((r) => ({

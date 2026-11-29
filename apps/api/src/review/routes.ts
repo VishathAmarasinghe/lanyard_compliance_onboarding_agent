@@ -59,7 +59,9 @@ const CaseParams = z.strictObject({ id: z.string().regex(CASE_ID) });
 const IdParams = z.strictObject({ id: z.uuid() });
 
 const ApprovalQueryString = z.strictObject({
-  status: z.enum(["pending", "approved", "edited", "rejected", "sent"]).default("pending"),
+  status: z
+    .enum(["pending", "approved", "edited", "rejected", "sent", "superseded"])
+    .default("pending"),
   client_id: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,62}$/)
@@ -534,6 +536,8 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
           .where("approval_id", "=", request.params.id)
           .executeTakeFirst();
         if (!row) throw new HttpProblem(404, "No such approval.");
+        if (row.status === "superseded")
+          throw new HttpProblem(409, "A newer draft replaced this request; open the current one.");
         if (row.status !== "pending")
           throw new HttpProblem(409, `This action was already ${row.status}.`);
         if (body.decision === "edit" && row.action_type !== "send_email") {

@@ -39,6 +39,14 @@ const objects = [
   "mcp_tool_descriptions",
   "knowledge_documents",
   "audit_samples",
+  // SPEC-31: client contacts, the knowledge agent's conversations, evaluation questions.
+  "client_contacts",
+  "knowledge_chats",
+  "knowledge_chat_turns",
+  "knowledge_chat_steps",
+  "dataset_candidates",
+  // SPEC-31: the agency's client defaults (read only).
+  "tenants",
 ];
 
 const args = [

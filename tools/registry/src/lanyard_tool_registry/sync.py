@@ -14,15 +14,21 @@ from lanyard_tool_registry.registry import ToolRegistry
 
 _UPSERT = text(
     """
-    INSERT INTO tools (name, version, description, risk, approval, timeout_s, updated_at)
-    VALUES (:name, :version, :description, :risk, :approval, :timeout, now())
+    INSERT INTO tools (name, version, description, risk, approval, timeout_s, always_on,
+                       terminal, locked, enabled_for, updated_at)
+    VALUES (:name, :version, :description, :risk, :approval, :timeout, :always_on,
+            :terminal, :locked, :enabled_for, now())
     ON CONFLICT (name) DO UPDATE
        SET version = EXCLUDED.version, description = EXCLUDED.description,
            risk = EXCLUDED.risk, approval = EXCLUDED.approval,
-           timeout_s = EXCLUDED.timeout_s, updated_at = now()
-     WHERE (tools.version, tools.description, tools.risk, tools.approval, tools.timeout_s)
+           timeout_s = EXCLUDED.timeout_s, always_on = EXCLUDED.always_on,
+           terminal = EXCLUDED.terminal, locked = EXCLUDED.locked,
+           enabled_for = EXCLUDED.enabled_for, updated_at = now()
+     WHERE (tools.version, tools.description, tools.risk, tools.approval, tools.timeout_s,
+            tools.always_on, tools.terminal, tools.locked, tools.enabled_for)
            IS DISTINCT FROM (EXCLUDED.version, EXCLUDED.description, EXCLUDED.risk,
-                             EXCLUDED.approval, EXCLUDED.timeout_s)
+                             EXCLUDED.approval, EXCLUDED.timeout_s, EXCLUDED.always_on,
+                             EXCLUDED.terminal, EXCLUDED.locked, EXCLUDED.enabled_for)
     """
 )
 
@@ -40,6 +46,10 @@ async def sync_tools(conn: AsyncConnection, registry: ToolRegistry) -> int:
                 "risk": spec.risk.value,
                 "approval": spec.approval.value,
                 "timeout": Decimal(str(spec.timeout_s)).quantize(Decimal("0.01")),
+                "always_on": spec.always_on,
+                "terminal": spec.terminal,
+                "locked": spec.locked,
+                "enabled_for": sorted(spec.enabled_for) if spec.enabled_for is not None else None,
             },
         )
         count += 1

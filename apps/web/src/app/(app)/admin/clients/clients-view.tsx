@@ -2,8 +2,8 @@
 
 // Clients (SPEC-20 commit 4, R20-1; architecture sections 19 and 21), redesigned after the
 // Loopwix dashboard: a card per screen section, an info icon on every setting, and the settings
-// editor in a side panel. Admins add a client (started from an existing one, automation off) and
-// remove a client that has no history; the API refuses removal otherwise (compliance records are
+// editor in a side panel. Admins add a client from five fields (SPEC-31: the agency defaults fill
+// the rest, automation off, no templates) and remove a client that has no history; the API refuses removal otherwise (compliance records are
 // kept). The automation switch is the client's kill switch: off sends its next case to Needs
 // review. Every save is validated against the contracts and stored as a new settings version.
 import type {
@@ -83,6 +83,8 @@ import {
 import { api } from "@/lib/api/client";
 import { problemText } from "@/lib/api/errors";
 import { ACTION_LABEL, PURPOSE_LABEL } from "@/lib/approvals";
+
+import { ContactsPanel, HandoffSection, TemplatesPanel } from "./client-setup-parts";
 
 const ACTIONS = Object.keys(ACTION_LABEL) as ActionType[];
 const PURPOSES = Object.keys(PURPOSE_LABEL) as EmailPurpose[];
@@ -186,20 +188,18 @@ function AutomationSwitch({ client }: { client: ClientInfo }) {
 function AddClientDialog({
   open,
   onOpenChange,
-  clients,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  clients: ClientInfo[];
 }) {
   const queryClient = useQueryClient();
   const empty: ClientCreate = {
     client_id: "",
     name: "",
     country: "LK",
-    copy_from: clients[0]?.client_id ?? "",
     hr_contact: "",
     hr_contact_name: null,
+    tone: "friendly",
   };
   const [form, setForm] = useState<ClientCreate>(empty);
   const [idTouched, setIdTouched] = useState(false);
@@ -207,7 +207,7 @@ function AddClientDialog({
     mutationFn: (body: ClientCreate) => api.createClient(body),
     onSuccess: (client) => {
       toast.success(
-        `${client.name} added. Automation is off until you check its settings and switch it on.`,
+        `${client.name} added. Automation is off: add policies, rules and placements, then switch it on.`,
       );
       void queryClient.invalidateQueries({ queryKey: ["admin", "clients"] });
       setForm(empty);
@@ -217,16 +217,15 @@ function AddClientDialog({
   });
   const set = (patch: Partial<ClientCreate>) => setForm((now) => ({ ...now, ...patch }));
   const ready =
-    form.name.trim() && form.client_id && form.copy_from && form.hr_contact.includes("@");
+    form.name.trim() && form.client_id && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.hr_contact);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add a client</DialogTitle>
           <DialogDescription>
-            The new client starts from an existing one: its thresholds, timers, approval rules,
-            email templates, rule set and tool switches are copied. Contacts, spreadsheets and Slack
-            channels are not. Automation starts off.
+            The client starts from the agency&apos;s defaults: every outbound action needs approval,
+            hand-off by email to the HR contact, and the country and agency rules.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -251,55 +250,37 @@ function AddClientDialog({
               }
             />
           </div>
-          <div className="grid gap-1.5">
-            <HintLabel
-              htmlFor="new-client-id"
-              label="Client id"
-              help="A short lowercase id used in links, rules and policy scopes, for example 'acme'. Letters, digits and dashes; it cannot be changed later."
-            />
-            <Input
-              id="new-client-id"
-              data-testid="new-client-id"
-              className="font-mono"
-              value={form.client_id}
-              onChange={(e) => {
-                setIdTouched(true);
-                set({ client_id: e.target.value.toLowerCase() });
-              }}
-            />
-          </div>
           <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <HintLabel
+                htmlFor="new-client-id"
+                label="Client id"
+                help="A short lowercase id used in links, rules and policy scopes, for example 'acme'. Letters, digits and dashes; it cannot be changed later."
+              />
+              <Input
+                id="new-client-id"
+                data-testid="new-client-id"
+                className="font-mono"
+                value={form.client_id}
+                onChange={(e) => {
+                  setIdTouched(true);
+                  set({ client_id: e.target.value.toLowerCase() });
+                }}
+              />
+            </div>
             <div className="grid gap-1.5">
               <HintLabel
                 label="Country"
                 help="Where the placements are. The country's own rules (for example the UK right-to-work check) apply on top of the client's rule set, and working days follow its public holidays."
               />
               <Select value={form.country} onValueChange={(v) => set({ country: v as Country })}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full" data-testid="new-client-country">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {COUNTRIES.map((c) => (
                     <SelectItem key={c} value={c}>
                       {COUNTRY_LABEL[c]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <HintLabel
-                label="Start from"
-                help="The existing client whose settings, templates, rule set and tool switches are copied. Pick the most similar client; you can change everything afterwards."
-              />
-              <Select value={form.copy_from} onValueChange={(v) => set({ copy_from: v })}>
-                <SelectTrigger className="w-full" data-testid="new-client-copy-from">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {clients.map((c) => (
-                    <SelectItem key={c.client_id} value={c.client_id}>
-                      {c.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -326,12 +307,31 @@ function AddClientDialog({
               <Label htmlFor="new-client-hr-name">HR contact name (optional)</Label>
               <Input
                 id="new-client-hr-name"
+                data-testid="new-client-hr-name"
                 value={form.hr_contact_name ?? ""}
-                onChange={(e) => set({ hr_contact_name: e.target.value.trim() || null })}
+                onChange={(e) => set({ hr_contact_name: e.target.value || null })}
               />
             </div>
           </div>
+          <div className="grid gap-1.5">
+            <HintLabel label="Email tone" help={SETTING_HELP.tone} />
+            <Select value={form.tone ?? "friendly"} onValueChange={(v) => set({ tone: v as Tone })}>
+              <SelectTrigger className="w-full sm:w-56" data-testid="new-client-tone">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="friendly">Friendly</SelectItem>
+                <SelectItem value="formal">Formal</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            Automation starts off. Add policies, rules and placements, then switch automation on.
+          </p>
           <FieldProblems problems={create.isError ? problemsOf(create.error) : []} />
+          {create.isError && problemsOf(create.error).length === 0 && (
+            <p className="text-sm text-destructive">{problemText(create.error)}</p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -571,17 +571,29 @@ function NumberField({
 }
 
 function SettingsForm({
+  clientId,
   current,
   version,
+  dirty,
   onChange,
 }: {
+  clientId: string;
   current: ClientSettings;
   version: number;
+  dirty: boolean;
   onChange: (s: ClientSettings) => void;
 }) {
   const signoff = current.signoff;
   return (
     <div className="flex flex-col gap-4">
+      <HandoffSection
+        clientId={clientId}
+        current={current}
+        version={version}
+        dirty={dirty}
+        onChange={onChange}
+      />
+
       <Section title="Automation" description="What may happen without a person.">
         <div className="flex items-center justify-between gap-4">
           <HintLabel label="Allow automatic approval" help={SETTING_HELP.auto_approval_allowed} />
@@ -829,10 +841,28 @@ function SettingsSheet({ clientId, onClose }: { clientId: string | null; onClose
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
                 <TabsTrigger value="form">Settings</TabsTrigger>
+                <TabsTrigger value="contacts" data-testid="tab-contacts">
+                  Contacts
+                </TabsTrigger>
+                <TabsTrigger value="wording" data-testid="tab-wording">
+                  Email wording
+                </TabsTrigger>
                 <TabsTrigger value="json">All settings (JSON)</TabsTrigger>
               </TabsList>
               <TabsContent value="form" className="pt-4">
-                <SettingsForm current={current} version={data.version} onChange={setDraft} />
+                <SettingsForm
+                  clientId={clientId!}
+                  current={current}
+                  version={data.version}
+                  dirty={dirty}
+                  onChange={setDraft}
+                />
+              </TabsContent>
+              <TabsContent value="contacts" className="pt-4">
+                <ContactsPanel clientId={clientId!} />
+              </TabsContent>
+              <TabsContent value="wording" className="pt-4">
+                <TemplatesPanel clientId={clientId!} />
               </TabsContent>
               <TabsContent value="json" className="pt-4">
                 <JsonEditor
@@ -845,7 +875,11 @@ function SettingsSheet({ clientId, onClose }: { clientId: string | null; onClose
             </Tabs>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t bg-card px-6 py-3">
+        <div
+          className={`flex flex-wrap items-center gap-2 border-t bg-card px-6 py-3 ${
+            tab === "contacts" || tab === "wording" ? "hidden" : ""
+          }`}
+        >
           <FieldProblems problems={save.isError ? problemsOf(save.error) : []} />
           <div className="ml-auto flex gap-2">
             {dirty && (
@@ -893,11 +927,7 @@ export function ClientsView({ canManage = true }: { canManage?: boolean }) {
         description="Each client's automation switch, thresholds, timers, sign-off and approval rules."
         actions={
           canManage && (
-            <Button
-              data-testid="add-client"
-              disabled={items.length === 0}
-              onClick={() => setAdding(true)}
-            >
+            <Button data-testid="add-client" onClick={() => setAdding(true)}>
               <Plus /> Add client
             </Button>
           )
@@ -937,7 +967,7 @@ export function ClientsView({ canManage = true }: { canManage?: boolean }) {
                     colSpan={6}
                     className="py-10 text-center text-sm text-muted-foreground"
                   >
-                    No clients yet.
+                    No clients yet. Add your first client to start.
                   </TableCell>
                 </TableRow>
               )}
@@ -985,9 +1015,7 @@ export function ClientsView({ canManage = true }: { canManage?: boolean }) {
           </Table>
         </div>
       )}
-      {canManage && items.length > 0 && (
-        <AddClientDialog open={adding} onOpenChange={setAdding} clients={items} />
-      )}
+      {canManage && <AddClientDialog open={adding} onOpenChange={setAdding} />}
       <SettingsSheet clientId={selected} onClose={() => setSelected(null)} />
     </section>
   );

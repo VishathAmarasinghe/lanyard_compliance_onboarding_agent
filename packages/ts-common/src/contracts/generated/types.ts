@@ -172,7 +172,7 @@ export interface ApprovalRule {
 }
 
 /** Lifecycle of an outbound action waiting for a person. */
-export type ApprovalStatus = "pending" | "approved" | "edited" | "rejected" | "sent";
+export type ApprovalStatus = "pending" | "approved" | "edited" | "rejected" | "sent" | "superseded";
 
 /** One outbound action waiting for approval. */
 export interface ApprovalSummary {
@@ -446,6 +446,8 @@ export interface CaseDetail {
   final_route?: Route | null;
   closed_reason?: string | null;
   rule_set_version?: number | null;
+  /** Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email. */
+  sender_verified?: boolean | null;
 }
 
 /** One entry of the case's append-only history. */
@@ -562,24 +564,67 @@ export interface ClearanceResultField {
   confidence: number;
 }
 
+/** A person at a client who emails the agency (`/admin/clients/{id}/contacts`). */
+export interface ClientContact {
+  /** A bare email address, without a display name. */
+  email: string;
+  name: string;
+  kind: ClientContactKind;
+  created_at?: string | null;
+}
+
+/** Who a client contact is. Any contact may send a roster. */
+export type ClientContactKind = "hiring_manager" | "hr" | "delivery_manager";
+
+/** `GET /admin/clients/{id}/contacts`. */
+export interface ClientContactList {
+  items: Array<ClientContact>;
+}
+
 /**
- * `POST /admin/clients`: a new client, started from an existing one (admin).
+ * `POST /admin/clients`: a new client from agency defaults (admin, SPEC-31).
  *
- * The new client copies the starting client's thresholds, timers, approval rules, email
- * templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
- * hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
- * to a person until an admin has checked the settings and switched it on.
+ * Everything else comes from `config/shared/client-defaults.yaml`: automation off, every
+ * outbound action needs approval, hand-off by email to `hr_contact`. No templates and no client
+ * rule set are created; email uses the built-in templates in the chosen tone.
  */
 export interface ClientCreate {
   /** A short lowercase id, e.g. 'acme'; it cannot be changed later. */
   client_id: string;
   name: string;
   country: Country;
-  /** The existing client to start from. */
-  copy_from: string;
   /** Where hand-off and sign-off emails go. */
   hr_contact: string;
   hr_contact_name?: string | null;
+  tone?: Tone;
+}
+
+/**
+ * Agency defaults a new client starts from (`config/shared/client-defaults.yaml`, SPEC-31).
+ *
+ * `POST /admin/clients` takes only a name, ID, country, HR contact and tone; everything else
+ * comes from here. No templates and no client rule set are created: email uses the built-in
+ * templates by tone, and the client starts with the country and agency rule layers only.
+ */
+export interface ClientDefaults {
+  /** A new client starts with automation off. */
+  automation_enabled?: boolean;
+  auto_approval_allowed?: boolean;
+  default_confidence_threshold: number;
+  confidence_thresholds?: Record<string, number>;
+  signoff_required?: boolean;
+  link_ttl_hours?: number;
+  urgent_window_working_days: number;
+  reminder_interval_working_days: number;
+  chase_limit: number;
+  review_time_limit_hours: number;
+  escalation_working_days_before_start: number;
+  retention: RetentionRule;
+  /** Every outbound action needs approval by default. */
+  approval_rules?: Array<ApprovalRule>;
+  /** The optional checks that fit each country. */
+  enabled_tools?: Record<string, Array<string>>;
+  audit_sample_rate?: number;
 }
 
 /** A client in the admin list. */
@@ -653,6 +698,20 @@ export interface ClientSettingsResponse {
   version: number;
   effective_from: string;
   settings: ClientSettings;
+}
+
+/** `GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders. */
+export interface ClientTemplatesResponse {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  tone: Tone;
+  placeholders: Array<string>;
+  items: Array<EmailTemplateView>;
+}
+
+/** `PUT /admin/clients/{id}/templates`. */
+export interface ClientTemplatesUpdate {
+  items: Array<EmailTemplateUpdate>;
 }
 
 /** Kind of engagement; rule sets can differ by contract type. */
@@ -785,6 +844,25 @@ export interface EmailPreview {
 /** Why an email is sent; picks the template and the approval rule. */
 export type EmailPurpose = "candidate_request" | "reminder" | "resend_request" | "welcome" | "signoff_request" | "client_handoff";
 
+/** One purpose: custom wording, or `custom: false` to go back to the default. */
+export interface EmailTemplateUpdate {
+  purpose: EmailPurpose;
+  custom: boolean;
+  subject?: string | null;
+  body?: string | null;
+}
+
+/** One email purpose: the client's custom wording, or the built-in default in its tone. */
+export interface EmailTemplateView {
+  purpose: EmailPurpose;
+  custom: boolean;
+  subject: string;
+  body: string;
+  default_subject: string;
+  default_body: string;
+  content_sha256?: string | null;
+}
+
 /** An emergency contact, from a form or from the email body (REVIEW C14). */
 export interface EmergencyContactData {
   document_type: "emergency_contact";
@@ -814,7 +892,7 @@ export interface EntityPayload {
 }
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope;
+export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope;
 
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export interface Evidence {
@@ -925,10 +1003,25 @@ export interface FilesReadyEnvelope {
 /** Where a Ready case is handed off (PRD F23). */
 export type HandoffDestination = "sheet" | "mcp_ticket" | "email" | "slack";
 
+/** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
+export interface HandoffTestRequest {
+  destination: HandoffDestination;
+}
+
+/** What the destination said; `ok: false` carries a plain reason. */
+export interface HandoffTestResponse {
+  destination: HandoffDestination;
+  ok: boolean;
+  detail?: string;
+}
+
 /** `GET /healthz`. */
 export interface HealthResponse {
   status?: "ok";
 }
+
+/** Which identity number a person gave. */
+export type IdentityKind = "nic" | "passport";
 
 /** Image-quality hints for the confidence function (SPEC-07 R07-4, SPEC-11). */
 export interface ImageQuality {
@@ -959,6 +1052,8 @@ export interface InboundEmail {
   received_at: string;
   spf: AuthResult;
   dkim: AuthResult;
+  /** The From organisational domain when DKIM or SPF passed aligned to it (DMARC relaxed alignment); null when the sender could not be verified (SPEC-30). */
+  auth_domain?: string | null;
   links_found?: Array<LinkFound>;
   is_forward?: boolean;
   /** The original sender when the email is a forward. */
@@ -1035,6 +1130,127 @@ export interface JoinerRosterData {
   rows: Array<RosterRow>;
 }
 
+/** `202`: the turn is queued; `knowledge_chat.changed` frames follow on the stream. */
+export interface KnowledgeChatAccepted {
+  conversation_id: string;
+  turn_id: string;
+}
+
+/** `knowledge_chat.changed` on `/stream`, sent only to the user who asked. */
+export interface KnowledgeChatChanged {
+  tenant_id: string;
+  user_id: string;
+  conversation_id: string;
+  turn_id: string;
+  status: KnowledgeChatStatus;
+}
+
+/**
+ * What the knowledge agent answers for: a client (or shared only), country, contract type
+ * and the date the rules must be in effect on.
+ */
+export interface KnowledgeChatContext {
+  /** None: shared policies only. */
+  client_id?: string | null;
+  country?: Country | null;
+  contract_type?: ContractType | null;
+  as_of: string;
+}
+
+/** `GET /admin/knowledge/chat/{conversation_id}`. */
+export interface KnowledgeChatConversation {
+  conversation_id: string;
+  context: KnowledgeChatContext;
+  document_ids: Array<string>;
+  turns: Array<KnowledgeChatTurn>;
+}
+
+/** `POST /admin/knowledge/chat/turns/{turn_id}/feedback`. */
+export interface KnowledgeChatFeedback {
+  value: KnowledgeChatFeedbackValue;
+  note?: string | null;
+  /** Not helpful: add it to the evaluation candidates (SPEC-23). */
+  save_as_eval?: boolean;
+  /** Which document should have answered it. */
+  expected_source?: string | null;
+}
+
+/** A person's verdict on an answer. */
+export type KnowledgeChatFeedbackValue = "helpful" | "not_helpful";
+
+/**
+ * `POST /admin/knowledge/chat`: one question. A new context or selection starts a new
+ * conversation (no `conversation_id`).
+ */
+export interface KnowledgeChatRequest {
+  conversation_id?: string | null;
+  message: string;
+  context: KnowledgeChatContext;
+  /** The selected policy versions. */
+  document_ids: Array<string>;
+}
+
+/**
+ * Answer one knowledge-test question (SPEC-31, ADR-0048). The question, context and the
+ * selected document versions are read from `knowledge_chat_turns`, never from the message.
+ * `kind: feedback` sends the turn's stored feedback to Langfuse as a score instead.
+ */
+export interface KnowledgeChatRequested {
+  conversation_id: string;
+  turn_id: string;
+  kind?: "answer" | "feedback";
+}
+
+/** Envelope for `knowledge.chat.requested`. */
+export interface KnowledgeChatRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "knowledge.chat.requested";
+  payload: KnowledgeChatRequested;
+}
+
+/** Where a turn is. */
+export type KnowledgeChatStatus = "queued" | "running" | "answered" | "no_answer" | "failed";
+
+/** One line of the "What I did" trail. */
+export interface KnowledgeChatStep {
+  seq: number;
+  kind: KnowledgeChatStepKind;
+  label: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+/** What a step of the "What I did" trail was. */
+export type KnowledgeChatStepKind = "rules" | "search" | "read" | "model" | "check";
+
+/** One question and its answer. */
+export interface KnowledgeChatTurn {
+  turn_id: string;
+  question: string;
+  status: KnowledgeChatStatus;
+  answer?: string | null;
+  citations?: Array<KnowledgeCitation>;
+  steps?: Array<KnowledgeChatStep>;
+  /** Shown to admins only. */
+  retrieval?: Array<RetrievalDetail>;
+  model_calls?: number;
+  cost_usd?: number | null;
+  feedback?: KnowledgeChatFeedbackValue | null;
+  feedback_note?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
 /** One indexed chunk of a policy document, as the agent's search sees it. */
 export interface KnowledgeChunkView {
   index: number;
@@ -1042,6 +1258,18 @@ export interface KnowledgeChunkView {
   clause?: string | null;
   page?: number | null;
   text: string;
+}
+
+/** A passage an answer rests on. */
+export interface KnowledgeCitation {
+  chunk_id: string;
+  document_id?: string | null;
+  document_title: string;
+  document_version: string;
+  section_path?: Array<string>;
+  clause?: string | null;
+  page?: number | null;
+  chunk_index?: number | null;
 }
 
 /** A policy document version in the retrieval registry. */
@@ -1366,6 +1594,152 @@ export interface PayField {
 /** The period a pay amount is quoted for. */
 export type PayPeriod = "hour" | "day" | "month" | "year";
 
+/**
+ * `POST /people/import`: the batch the file became, on the Batches page. The counts are
+ * final once `status` is `completed`; while the file is still being scanned they are zero.
+ */
+export interface PeopleImportResponse {
+  batch_id: string;
+  status?: PeopleImportStatus;
+  rows: number;
+  placements: number;
+  merged: number;
+  flagged: number;
+  invalid: number;
+}
+
+/** Where a People CSV import is: the file is scanned first, like any upload. */
+export type PeopleImportStatus = "scanning" | "completed" | "failed";
+
+/** What the API asks the workflow to do over `rpc.people` (SPEC-31, ADR-0048). */
+export type PeopleRpcOp = "create" | "add_placement" | "update_person" | "update_placement" | "masked";
+
+/**
+ * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
+ * already checked the user may see the client; the workflow holds the identity keys.
+ */
+export interface PeopleRpcRequest {
+  op: PeopleRpcOp;
+  person_id?: string | null;
+  placement_id?: string | null;
+  person?: PersonCreate | null;
+  placement?: PlacementCreate | null;
+  person_update?: PersonUpdate | null;
+  placement_update?: PlacementUpdate | null;
+}
+
+/** The answer to `rpc.people`. */
+export interface PeopleRpcResult {
+  person_id: string;
+  placement_id?: string | null;
+  /** The identity number matched a person already on file. */
+  returning?: boolean;
+  nic_masked?: string | null;
+  passport_masked?: string | null;
+}
+
+/** A case of the person. */
+export interface PersonCase {
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  state: CaseState;
+  client_id?: string | null;
+  placement_id?: string | null;
+  updated_at: string;
+}
+
+/**
+ * `POST /people`: a candidate with a first placement. The identity number is encrypted and
+ * keyed-hashed by the workflow, as a roster row is (SPEC-31).
+ */
+export interface PersonCreate {
+  full_name: string;
+  email?: string | null;
+  phone?: string | null;
+  identity_kind?: IdentityKind | null;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  identity_number?: string | null;
+  placement: PlacementCreate;
+}
+
+/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
+export interface PersonDetail {
+  person_id: string;
+  external_ref: string;
+  full_name: string;
+  email?: string | null;
+  phone?: string | null;
+  nic_masked?: string | null;
+  passport_masked?: string | null;
+  placements: Array<PlacementInfo>;
+  cases: Array<PersonCase>;
+  created_at: string;
+}
+
+/**
+ * The `documents_moved_out` case event (SPEC-30 build 5): another person's documents in
+ * this case's email went to that person's own case. IDs only, never identity values.
+ */
+export interface PersonDocumentsMoved {
+  case_id: string;
+  document_ids: Array<string>;
+  /** No single active placement matched; a person chooses. */
+  triage: boolean;
+}
+
+/** `GET /people`. */
+export interface PersonListResponse {
+  items: Array<PersonSummary>;
+}
+
+/** A row of the People table: the person and their latest placement. */
+export interface PersonSummary {
+  person_id: string;
+  full_name: string;
+  email?: string | null;
+  client_id?: string | null;
+  client_name?: string | null;
+  role?: string | null;
+  start_date?: string | null;
+  placement_status?: PlacementStatus | null;
+  case_id?: string | null;
+  case_state?: CaseState | null;
+  placements: number;
+}
+
+/** `PATCH /people/{id}`: contact details. Identity numbers are never changed here. */
+export interface PersonUpdate {
+  full_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+/** A placement: one person at one client for one role and start date. */
+export interface PlacementCreate {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  role: string;
+  contract_type?: ContractType;
+  start_date: string;
+  end_date?: string | null;
+}
+
+/** A placement on the person view. */
+export interface PlacementInfo {
+  placement_id: string;
+  external_ref: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  client_name: string;
+  role: string;
+  contract_type: ContractType;
+  country: Country;
+  start_date: string;
+  end_date?: string | null;
+  status: PlacementStatus;
+  previous_placement_id?: string | null;
+}
+
 /** The placement in the case record. */
 export interface PlacementRecord {
   placement_id?: string | null;
@@ -1376,6 +1750,9 @@ export interface PlacementRecord {
   start_date: string;
   end_date?: string | null;
 }
+
+/** A placement's status. `completed` is shown as "Ended". */
+export type PlacementStatus = "active" | "ready" | "started" | "completed" | "withdrawn";
 
 /** The placement a case is for: one candidate at one client for one role. */
 export interface PlacementSummary {
@@ -1388,6 +1765,15 @@ export interface PlacementSummary {
   country: Country;
   start_date: string;
   end_date?: string | null;
+}
+
+/** `PATCH /placements/{id}`: only the fields given change. */
+export interface PlacementUpdate {
+  role?: string | null;
+  contract_type?: ContractType | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  status?: PlacementStatus | null;
 }
 
 /** A Sri Lankan police clearance certificate. */
@@ -1604,6 +1990,24 @@ export interface RetentionRule {
   days: number;
 }
 
+/** What one search did: the query, the collections and the scores. */
+export interface RetrievalDetail {
+  query: string;
+  collections?: Record<string, string>;
+  hits?: Array<RetrievalHit>;
+  no_rule_found: boolean;
+  abstain_reason?: string | null;
+}
+
+/** One ranked passage in the retrieval details (admins). */
+export interface RetrievalHit {
+  chunk_id: string;
+  document_title: string;
+  layer: string;
+  fused_score: number;
+  rerank_score?: number | null;
+}
+
 /** A policy chunk returned by retrieval, with everything a citation needs (SPEC-13). */
 export interface RetrievedChunk {
   chunk_id: string;
@@ -1758,6 +2162,11 @@ export interface RuleSet {
   requirements: Array<Requirement>;
 }
 
+/** `GET /admin/rules/history`: every version of one layer, newest first. */
+export interface RuleSetHistory {
+  items: Array<RuleSet>;
+}
+
 /** Write the final case record to the placement. */
 export interface SaveRecordAction {
   type: "save_record";
@@ -1898,6 +2307,15 @@ export interface ShareCodeResultData {
   reference_number: StrField;
 }
 
+/** `PUT /admin/rules/shared`: a new version of the country or the agency layer. */
+export interface SharedRulesUpdate {
+  layer: "country" | "agency";
+  /** Required for the country layer. */
+  country?: Country | null;
+  effective_date: string;
+  requirements: Array<Requirement>;
+}
+
 /** Spreadsheet implementation behind `append_sheet_row` (ADR-0033). */
 export type SheetBackend = "google_sheets" | "xlsx";
 
@@ -2031,6 +2449,16 @@ export type TimerKind = "reminder" | "chase_limit" | "review_timeout" | "signoff
 /** Tone of candidate emails. */
 export type Tone = "friendly" | "formal";
 
+/** A tool's effective state for one client, by the same rule as `ToolRegistry.enabled`. */
+export interface ToolClientState {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  effective: boolean;
+  source: ToolStateSource;
+  /** The agent cannot work without it; it has no switch. */
+  locked: boolean;
+}
+
 /** `PUT /admin/tools/{name}/enablement`: switch a tool on or off for one client. */
 export interface ToolEnablementRequest {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
@@ -2038,7 +2466,7 @@ export interface ToolEnablementRequest {
   enabled: boolean;
 }
 
-/** A tool in the registry and the clients it is enabled for. */
+/** A tool in the registry and its effective state for each client. */
 export interface ToolInfo {
   name: string;
   description: string;
@@ -2046,7 +2474,10 @@ export interface ToolInfo {
   risk: ToolRisk;
   approval: ApprovalMode;
   timeout_s: number;
+  locked?: boolean;
+  /** The clients the tool is effectively on for (derived from `clients`). */
   enabled_for: Array<string>;
+  clients?: Array<ToolClientState>;
 }
 
 /** `GET /admin/tools`. */
@@ -2056,6 +2487,9 @@ export interface ToolListResponse {
 
 /** What a tool can do (architecture section 9). */
 export type ToolRisk = "read" | "code_check" | "draft" | "signal" | "terminal" | "write";
+
+/** Why a tool is on or off for a client (SPEC-30 build 3). */
+export type ToolStateSource = "always_on" | "client_settings" | "override";
 
 /** A placement that could fit a triage case's email (PRD B6, R16-3). */
 export interface TriageOption {

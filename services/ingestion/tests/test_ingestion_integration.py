@@ -499,7 +499,7 @@ async def test_a_markdown_policy_without_a_control_block_is_recorded_as_unreadab
     (good, bad) = _file_rows(pg)
     assert good == ("northbank.md", "passed", None, good_key, None)
     assert bad[:4] == ("notes.md", "passed", None, bad_key)
-    assert "control block" in bad[4], "the reason shows on the knowledge screen"
+    assert "states no version" in bad[4], "the reason shows on the knowledge screen"
     rows = _rows(pg, "SELECT file_id, status FROM knowledge_documents")
     assert rows == [(good_id, "ready")], "the good file is still indexed"
 

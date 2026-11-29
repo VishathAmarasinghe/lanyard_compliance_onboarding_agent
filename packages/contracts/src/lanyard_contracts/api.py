@@ -37,9 +37,12 @@ from lanyard_contracts.events import FailureReason, Recipient
 from lanyard_contracts.settings import (
     ApprovalMode,
     ClientSettings,
+    HandoffDestination,
     McpToolGrant,
     Requirement,
+    RuleLayer,
     RuleSet,
+    Tone,
 )
 
 Cursor = Annotated[str, StringConstraints(min_length=1, max_length=500)]
@@ -226,6 +229,7 @@ class ApprovalStatus(StrEnum):
     EDITED = "edited"
     REJECTED = "rejected"
     SENT = "sent"
+    SUPERSEDED = "superseded"  # a newer draft of the same request replaced it (SPEC-30)
 
 
 class EmailPreview(ContractModel):
@@ -497,8 +501,25 @@ class ToolRisk(StrEnum):
     WRITE = "write"
 
 
+class ToolStateSource(StrEnum):
+    """Why a tool is on or off for a client (SPEC-30 build 3)."""
+
+    ALWAYS_ON = "always_on"  # the registry turns it on for every client
+    CLIENT_SETTINGS = "client_settings"  # the client's settings decide (`enabled_tools`)
+    OVERRIDE = "override"  # an admin switched it on or off for this client
+
+
+class ToolClientState(ContractModel):
+    """A tool's effective state for one client, by the same rule as `ToolRegistry.enabled`."""
+
+    client_id: ClientId
+    effective: bool
+    source: ToolStateSource
+    locked: bool = Field(description="The agent cannot work without it; it has no switch.")
+
+
 class ToolInfo(ContractModel):
-    """A tool in the registry and the clients it is enabled for."""
+    """A tool in the registry and its effective state for each client."""
 
     name: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     description: Note
@@ -506,7 +527,11 @@ class ToolInfo(ContractModel):
     risk: ToolRisk
     approval: ApprovalMode
     timeout_s: float = Field(gt=0)
-    enabled_for: list[ClientId]
+    locked: bool = False
+    enabled_for: list[ClientId] = Field(
+        description="The clients the tool is effectively on for (derived from `clients`)."
+    )
+    clients: list[ToolClientState] = Field(default_factory=list)
 
 
 class ToolListResponse(ContractModel):
@@ -638,12 +663,11 @@ class ClientListResponse(ContractModel):
 
 
 class ClientCreate(ContractModel):
-    """`POST /admin/clients`: a new client, started from an existing one (admin).
+    """`POST /admin/clients`: a new client from agency defaults (admin, SPEC-31).
 
-    The new client copies the starting client's thresholds, timers, approval rules, email
-    templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
-    hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
-    to a person until an admin has checked the settings and switched it on.
+    Everything else comes from `config/shared/client-defaults.yaml`: automation off, every
+    outbound action needs approval, hand-off by email to `hr_contact`. No templates and no client
+    rule set are created; email uses the built-in templates in the chosen tone.
     """
 
     client_id: ClientId = Field(
@@ -651,9 +675,438 @@ class ClientCreate(ContractModel):
     )
     name: ShortText
     country: Country
-    copy_from: ClientId = Field(description="The existing client to start from.")
     hr_contact: EmailAddress = Field(description="Where hand-off and sign-off emails go.")
     hr_contact_name: ShortText | None = None
+    tone: Tone = Tone.FRIENDLY
+
+
+class ClientContactKind(StrEnum):
+    """Who a client contact is. Any contact may send a roster."""
+
+    HIRING_MANAGER = "hiring_manager"
+    HR = "hr"
+    DELIVERY_MANAGER = "delivery_manager"
+
+
+class ClientContact(ContractModel):
+    """A person at a client who emails the agency (`/admin/clients/{id}/contacts`)."""
+
+    email: EmailAddress
+    name: ShortText
+    kind: ClientContactKind
+    created_at: AwareDatetime | None = None
+
+
+class ClientContactList(ContractModel):
+    """`GET /admin/clients/{id}/contacts`."""
+
+    items: list[ClientContact]
+
+
+class EmailTemplateView(ContractModel):
+    """One email purpose: the client's custom wording, or the built-in default in its tone."""
+
+    purpose: EmailPurpose
+    custom: bool
+    subject: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    body: Annotated[str, StringConstraints(min_length=1, max_length=10_000)]
+    default_subject: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    default_body: Annotated[str, StringConstraints(min_length=1, max_length=10_000)]
+    content_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
+class ClientTemplatesResponse(ContractModel):
+    """`GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders."""
+
+    client_id: ClientId
+    tone: Tone
+    placeholders: list[Slug]
+    items: list[EmailTemplateView]
+
+
+class EmailTemplateUpdate(ContractModel):
+    """One purpose: custom wording, or `custom: false` to go back to the default."""
+
+    purpose: EmailPurpose
+    custom: bool
+    subject: Annotated[str, StringConstraints(min_length=1, max_length=300)] | None = None
+    body: Annotated[str, StringConstraints(min_length=1, max_length=10_000)] | None = None
+
+
+class ClientTemplatesUpdate(ContractModel):
+    """`PUT /admin/clients/{id}/templates`."""
+
+    items: list[EmailTemplateUpdate] = Field(min_length=1)
+
+
+class HandoffTestRequest(ContractModel):
+    """`POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination."""
+
+    destination: HandoffDestination
+
+
+class HandoffTestResponse(ContractModel):
+    """What the destination said; `ok: false` carries a plain reason."""
+
+    destination: HandoffDestination
+    ok: bool
+    detail: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+# ------------------------------------------------------------------------------------- people
+
+
+class PlacementStatus(StrEnum):
+    """A placement's status. `completed` is shown as "Ended"."""
+
+    ACTIVE = "active"
+    READY = "ready"
+    STARTED = "started"
+    COMPLETED = "completed"
+    WITHDRAWN = "withdrawn"
+
+
+class IdentityKind(StrEnum):
+    """Which identity number a person gave."""
+
+    NIC = "nic"
+    PASSPORT = "passport"
+
+
+IdentityNumber = Annotated[
+    str, StringConstraints(min_length=5, max_length=20, pattern=r"^[A-Za-z0-9]+$")
+]
+
+
+class PlacementCreate(ContractModel):
+    """A placement: one person at one client for one role and start date."""
+
+    client_id: ClientId
+    role: ShortText
+    contract_type: ContractType = ContractType.CONTRACTOR
+    start_date: date
+    end_date: date | None = None
+
+
+class PlacementUpdate(ContractModel):
+    """`PATCH /placements/{id}`: only the fields given change."""
+
+    role: ShortText | None = None
+    contract_type: ContractType | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    status: PlacementStatus | None = None
+
+
+class PersonCreate(ContractModel):
+    """`POST /people`: a candidate with a first placement. The identity number is encrypted and
+    keyed-hashed by the workflow, as a roster row is (SPEC-31)."""
+
+    full_name: ShortText
+    email: EmailAddress | None = None
+    phone: Annotated[str, StringConstraints(min_length=3, max_length=40)] | None = None
+    identity_kind: IdentityKind | None = None
+    identity_number: IdentityNumber | None = Field(default=None, json_schema_extra=SENSITIVE)
+    placement: PlacementCreate
+
+
+class PersonUpdate(ContractModel):
+    """`PATCH /people/{id}`: contact details. Identity numbers are never changed here."""
+
+    full_name: ShortText | None = None
+    email: EmailAddress | None = None
+    phone: Annotated[str, StringConstraints(min_length=3, max_length=40)] | None = None
+
+
+class PlacementInfo(ContractModel):
+    """A placement on the person view."""
+
+    placement_id: UUID
+    external_ref: ShortText
+    client_id: ClientId
+    client_name: ShortText
+    role: ShortText
+    contract_type: ContractType
+    country: Country
+    start_date: date
+    end_date: date | None = None
+    status: PlacementStatus
+    previous_placement_id: UUID | None = None
+
+
+class PersonCase(ContractModel):
+    """A case of the person."""
+
+    case_id: CaseId
+    state: CaseState
+    client_id: ClientId | None = None
+    placement_id: UUID | None = None
+    updated_at: AwareDatetime
+
+
+class PersonSummary(ContractModel):
+    """A row of the People table: the person and their latest placement."""
+
+    person_id: UUID
+    full_name: ShortText
+    email: EmailAddress | None = None
+    client_id: ClientId | None = None
+    client_name: ShortText | None = None
+    role: ShortText | None = None
+    start_date: date | None = None
+    placement_status: PlacementStatus | None = None
+    case_id: CaseId | None = None
+    case_state: CaseState | None = None
+    placements: int = Field(ge=0)
+
+
+class PersonListResponse(ContractModel):
+    """`GET /people`."""
+
+    items: list[PersonSummary]
+
+
+class PersonDetail(ContractModel):
+    """`GET /people/{id}`: identity numbers are shown masked (last three characters)."""
+
+    person_id: UUID
+    external_ref: ShortText
+    full_name: ShortText
+    email: EmailAddress | None = None
+    phone: ShortText | None = None
+    nic_masked: ShortText | None = None
+    passport_masked: ShortText | None = None
+    placements: list[PlacementInfo]
+    cases: list[PersonCase]
+    created_at: AwareDatetime
+
+
+class PeopleImportStatus(StrEnum):
+    """Where a People CSV import is: the file is scanned first, like any upload."""
+
+    SCANNING = "scanning"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class PeopleImportResponse(ContractModel):
+    """`POST /people/import`: the batch the file became, on the Batches page. The counts are
+    final once `status` is `completed`; while the file is still being scanned they are zero."""
+
+    batch_id: UUID
+    status: PeopleImportStatus = PeopleImportStatus.COMPLETED
+    rows: int = Field(ge=0)
+    placements: int = Field(ge=0)
+    merged: int = Field(ge=0)
+    flagged: int = Field(ge=0)
+    invalid: int = Field(ge=0)
+
+
+class PeopleRpcOp(StrEnum):
+    """What the API asks the workflow to do over `rpc.people` (SPEC-31, ADR-0048)."""
+
+    CREATE = "create"
+    ADD_PLACEMENT = "add_placement"
+    UPDATE_PERSON = "update_person"
+    UPDATE_PLACEMENT = "update_placement"
+    MASKED = "masked"
+
+
+class PeopleRpcRequest(ContractModel):
+    """`rpc.people`: one write (or the masked identity numbers) for a person. The API has
+    already checked the user may see the client; the workflow holds the identity keys."""
+
+    op: PeopleRpcOp
+    person_id: UUID | None = None
+    placement_id: UUID | None = None
+    person: PersonCreate | None = None
+    placement: PlacementCreate | None = None
+    person_update: PersonUpdate | None = None
+    placement_update: PlacementUpdate | None = None
+
+
+class PeopleRpcResult(ContractModel):
+    """The answer to `rpc.people`."""
+
+    person_id: UUID
+    placement_id: UUID | None = None
+    returning: bool = Field(
+        default=False, description="The identity number matched a person already on file."
+    )
+    nic_masked: ShortText | None = None
+    passport_masked: ShortText | None = None
+
+
+# -------------------------------------------------------------------------------- shared rules
+
+
+class SharedRulesUpdate(ContractModel):
+    """`PUT /admin/rules/shared`: a new version of the country or the agency layer."""
+
+    layer: Literal[RuleLayer.COUNTRY, RuleLayer.AGENCY]
+    country: Country | None = Field(default=None, description="Required for the country layer.")
+    effective_date: date
+    requirements: list[Requirement] = Field(min_length=1)
+
+
+class RuleSetHistory(ContractModel):
+    """`GET /admin/rules/history`: every version of one layer, newest first."""
+
+    items: list[RuleSet]
+
+
+# ----------------------------------------------------------------------------- knowledge chat
+
+
+class KnowledgeChatContext(ContractModel):
+    """What the knowledge agent answers for: a client (or shared only), country, contract type
+    and the date the rules must be in effect on."""
+
+    client_id: ClientId | None = Field(default=None, description="None: shared policies only.")
+    country: Country | None = None
+    contract_type: ContractType | None = None
+    as_of: date
+
+
+class KnowledgeChatRequest(ContractModel):
+    """`POST /admin/knowledge/chat`: one question. A new context or selection starts a new
+    conversation (no `conversation_id`)."""
+
+    conversation_id: UUID | None = None
+    message: Annotated[str, StringConstraints(min_length=2, max_length=2000)]
+    context: KnowledgeChatContext
+    document_ids: list[UUID] = Field(
+        min_length=1, max_length=200, description="The selected policy versions."
+    )
+
+
+class KnowledgeChatAccepted(ContractModel):
+    """`202`: the turn is queued; `knowledge_chat.changed` frames follow on the stream."""
+
+    conversation_id: UUID
+    turn_id: UUID
+
+
+class KnowledgeChatStatus(StrEnum):
+    """Where a turn is."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    ANSWERED = "answered"
+    NO_ANSWER = "no_answer"
+    FAILED = "failed"
+
+
+class KnowledgeChatStepKind(StrEnum):
+    """What a step of the "What I did" trail was."""
+
+    RULES = "rules"
+    SEARCH = "search"
+    READ = "read"
+    MODEL = "model"
+    CHECK = "check"
+
+
+class KnowledgeChatStep(ContractModel):
+    """One line of the "What I did" trail."""
+
+    seq: int = Field(ge=0)
+    kind: KnowledgeChatStepKind
+    label: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    detail: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    created_at: AwareDatetime
+
+
+class KnowledgeCitation(ContractModel):
+    """A passage an answer rests on."""
+
+    chunk_id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    document_id: UUID | None = None
+    document_title: ShortText
+    document_version: ShortText
+    section_path: list[ShortText] = Field(default_factory=list)
+    clause: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    page: PageNumber | None = None
+    chunk_index: int | None = Field(default=None, ge=0)
+
+
+class RetrievalHit(ContractModel):
+    """One ranked passage in the retrieval details (admins)."""
+
+    chunk_id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    document_title: ShortText
+    layer: Slug
+    fused_score: float
+    rerank_score: float | None = None
+
+
+class RetrievalDetail(ContractModel):
+    """What one search did: the query, the collections and the scores."""
+
+    query: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+    collections: dict[str, str] = Field(default_factory=dict)
+    hits: list[RetrievalHit] = Field(default_factory=list)
+    no_rule_found: bool
+    abstain_reason: Annotated[str, StringConstraints(max_length=500)] | None = None
+
+
+class KnowledgeChatFeedbackValue(StrEnum):
+    """A person's verdict on an answer."""
+
+    HELPFUL = "helpful"
+    NOT_HELPFUL = "not_helpful"
+
+
+class KnowledgeChatTurn(ContractModel):
+    """One question and its answer."""
+
+    turn_id: UUID
+    question: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+    status: KnowledgeChatStatus
+    answer: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    citations: list[KnowledgeCitation] = Field(default_factory=list)
+    steps: list[KnowledgeChatStep] = Field(default_factory=list)
+    retrieval: list[RetrievalDetail] = Field(
+        default_factory=list, description="Shown to admins only."
+    )
+    model_calls: int = Field(default=0, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0)
+    feedback: KnowledgeChatFeedbackValue | None = None
+    feedback_note: Note | None = None
+    created_at: AwareDatetime
+    finished_at: AwareDatetime | None = None
+
+
+class KnowledgeChatConversation(ContractModel):
+    """`GET /admin/knowledge/chat/{conversation_id}`."""
+
+    conversation_id: UUID
+    context: KnowledgeChatContext
+    document_ids: list[UUID]
+    turns: list[KnowledgeChatTurn]
+
+
+class KnowledgeChatFeedback(ContractModel):
+    """`POST /admin/knowledge/chat/turns/{turn_id}/feedback`."""
+
+    value: KnowledgeChatFeedbackValue
+    note: Note | None = None
+    save_as_eval: bool = Field(
+        default=False, description="Not helpful: add it to the evaluation candidates (SPEC-23)."
+    )
+    expected_source: Note | None = Field(
+        default=None, description="Which document should have answered it."
+    )
+
+
+class KnowledgeChatChanged(ContractModel):
+    """`knowledge_chat.changed` on `/stream`, sent only to the user who asked."""
+
+    tenant_id: Slug
+    user_id: UUID
+    conversation_id: UUID
+    turn_id: UUID
+    status: KnowledgeChatStatus
 
 
 class KnowledgeChunkView(ContractModel):
@@ -821,23 +1274,45 @@ __all__ = [
     "BatchSummary",
     "CaseListQuery",
     "CaseListResponse",
+    "ClientContact",
+    "ClientContactKind",
+    "ClientContactList",
     "ClientCreate",
     "ClientInfo",
     "ClientListResponse",
     "ClientRulesResponse",
     "ClientRulesUpdate",
     "ClientSettingsResponse",
+    "ClientTemplatesResponse",
+    "ClientTemplatesUpdate",
     "CurrentUser",
     "DecisionAccepted",
     "EmailIntakeMode",
     "EmailPreview",
+    "EmailTemplateUpdate",
+    "EmailTemplateView",
     "FieldProblem",
+    "HandoffTestRequest",
+    "HandoffTestResponse",
     "HealthResponse",
+    "IdentityKind",
     "InboxSort",
     "IngestionStatus",
     "IntakeFileReceipt",
     "IntakeFileStatus",
+    "KnowledgeChatAccepted",
+    "KnowledgeChatChanged",
+    "KnowledgeChatContext",
+    "KnowledgeChatConversation",
+    "KnowledgeChatFeedback",
+    "KnowledgeChatFeedbackValue",
+    "KnowledgeChatRequest",
+    "KnowledgeChatStatus",
+    "KnowledgeChatStep",
+    "KnowledgeChatStepKind",
+    "KnowledgeChatTurn",
     "KnowledgeChunkView",
+    "KnowledgeCitation",
     "KnowledgeDocument",
     "KnowledgeDocumentContent",
     "KnowledgeDocumentFile",
@@ -861,18 +1336,39 @@ __all__ = [
     "McpToolDescription",
     "McpToolGrantInfo",
     "McpToolReview",
+    "PeopleImportResponse",
+    "PeopleImportStatus",
+    "PeopleRpcOp",
+    "PeopleRpcRequest",
+    "PeopleRpcResult",
+    "PersonCase",
+    "PersonCreate",
+    "PersonDetail",
+    "PersonListResponse",
+    "PersonSummary",
+    "PersonUpdate",
+    "PlacementCreate",
+    "PlacementInfo",
+    "PlacementStatus",
+    "PlacementUpdate",
     "Problem",
     "ReadinessResponse",
     "ReadinessStatus",
     "ReopenRequest",
+    "RetrievalDetail",
+    "RetrievalHit",
     "RetrievedChunk",
+    "RuleSetHistory",
+    "SharedRulesUpdate",
     "SignedUrlResponse",
     "SignoffDocument",
     "SignoffView",
+    "ToolClientState",
     "ToolEnablementRequest",
     "ToolInfo",
     "ToolListResponse",
     "ToolRisk",
+    "ToolStateSource",
     "UploadResponse",
     "UserCreate",
     "UserInfo",

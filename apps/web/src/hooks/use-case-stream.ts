@@ -2,9 +2,14 @@
 
 // Live updates (SPEC-08 commit 3): one EventSource on /v1/stream. Each `case.changed` refreshes
 // the case queries, so the inbox moves without a reload; each `activity.changed` refreshes the
-// live activity board (SPEC-29); `resync` (the API's listener came back after a gap) refreshes
+// live activity board (SPEC-29); `knowledge_chat.changed` refreshes the Test knowledge drawer's
+// conversation (SPEC-31); `resync` (the API's listener came back after a gap) refreshes
 // everything. EventSource reconnects on its own, honouring `retry:`.
-import { ActivityChangedSchema, CaseChangedSchema } from "@lanyard/ts-common/contracts";
+import {
+  ActivityChangedSchema,
+  CaseChangedSchema,
+  KnowledgeChatChangedSchema,
+} from "@lanyard/ts-common/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -35,6 +40,17 @@ export function useCaseStream(): StreamStatus {
         JSON.parse((event as MessageEvent<string>).data),
       );
       if (parsed.success) void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    });
+    // The knowledge test agent's progress (SPEC-31): sent only to the user who asked.
+    source.addEventListener("knowledge_chat.changed", (event) => {
+      const parsed = KnowledgeChatChangedSchema.safeParse(
+        JSON.parse((event as MessageEvent<string>).data),
+      );
+      if (parsed.success) {
+        void queryClient.invalidateQueries({
+          queryKey: ["knowledge-chat", parsed.data.conversation_id],
+        });
+      }
     });
     source.addEventListener("resync", refresh);
     source.onerror = () =>

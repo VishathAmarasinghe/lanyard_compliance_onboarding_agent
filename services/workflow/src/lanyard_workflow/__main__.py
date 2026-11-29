@@ -5,7 +5,8 @@ queues the case on its lane. `WORKFLOW_ROLE=lane` with `WORKFLOW_LANE=urgent|nor
 one lane's worker pool: it runs case graphs, with a per-client cap (R09-4). Each pool is its own
 container, so the urgent lane always has reserved consumers. `WORKFLOW_ROLE=decisions` consumes
 people's decisions, client sign-offs and fired timers, and resumes each paused case (SPEC-16,
-SPEC-18).
+SPEC-18). `WORKFLOW_ROLE=knowledge` answers the knowledge test agent's questions
+(`knowledge.chat.requested`, SPEC-31). The intake role also answers `rpc.people`.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from py_common.llm import EmbeddingModelMismatch
 from py_common.log import configure_logging
 from py_common.messaging.connection import connect
 from py_common.messaging.consumer import BaseConsumer, Consumer
+from py_common.messaging.rpc import RpcServer
 from py_common.settings import ServiceSettings, postgres_url, rabbitmq_url
 from py_common.telemetry import init_telemetry
 from valkey.asyncio import Valkey
@@ -31,7 +33,10 @@ from lanyard_workflow.checking import AgentChecker, Checker, StubChecker
 from lanyard_workflow.checkpoints import checkpointer
 from lanyard_workflow.graph import CaseNodes, build_case_graph
 from lanyard_workflow.intake import handle_files_ready
+from lanyard_workflow.knowledge_chat import QUEUE as KNOWLEDGE_CHAT_QUEUE
 from lanyard_workflow.lanes import LaneConsumer, ValkeySemaphore
+from lanyard_workflow.people.rpc import QUEUE as PEOPLE_QUEUE
+from lanyard_workflow.people.rpc import PeopleRpc
 from lanyard_workflow.runner import CaseRunner, handle_case_message
 from lanyard_workflow.settings import ValkeySettings, WorkflowSettings
 from lanyard_workflow.vectors import check_embedding_stamps
@@ -80,13 +85,36 @@ async def serve() -> None:
         stack.push_async_callback(db.dispose)
         stack.push_async_callback(connection.close)
         channel = await connection.channel()
-        consumers: list[BaseConsumer] = []
+        consumers: list[BaseConsumer | RpcServer] = []
         if settings.role == "intake":
             consumers.append(
                 Consumer(
                     name="workflow.files_ready",
                     queue="case.files_ready",
                     handler=handle_files_ready,
+                    db=db,
+                    channel=channel,
+                )
+            )
+            # People written from the app (SPEC-31): the intake role holds the identity keys
+            # the roster importer uses, so both write candidates the same way.
+            consumers.append(
+                RpcServer(
+                    name="workflow.people",
+                    queue=PEOPLE_QUEUE,
+                    handler=PeopleRpc(db),
+                    channel=await connection.channel(),
+                )
+            )
+        elif settings.role == "knowledge":
+            from lanyard_workflow.knowledge_chat.consumer import open_knowledge_chat
+
+            chat = await stack.enter_async_context(open_knowledge_chat(db))
+            consumers.append(
+                Consumer(
+                    name="workflow.knowledge_chat",
+                    queue=KNOWLEDGE_CHAT_QUEUE,
+                    handler=chat.handle,
                     db=db,
                     channel=channel,
                 )

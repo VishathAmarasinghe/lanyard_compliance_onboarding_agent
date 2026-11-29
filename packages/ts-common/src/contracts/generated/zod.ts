@@ -63,7 +63,7 @@ export const AppendSheetRowActionSchema = z.strictObject({
 export const ApprovalModeSchema = z.enum(["automatic", "approval_required"]) satisfies z.ZodType<T.ApprovalMode>;
 
 /** Lifecycle of an outbound action waiting for a person. */
-export const ApprovalStatusSchema = z.enum(["pending", "approved", "edited", "rejected", "sent"]) satisfies z.ZodType<T.ApprovalStatus>;
+export const ApprovalStatusSchema = z.enum(["pending", "approved", "edited", "rejected", "sent", "superseded"]) satisfies z.ZodType<T.ApprovalStatus>;
 
 /** A person's decision on one outbound action. */
 export const ApprovalVerdictSchema = z.enum(["approve", "edit", "reject"]) satisfies z.ZodType<T.ApprovalVerdict>;
@@ -132,6 +132,9 @@ export const CheckOutcomeSchema = z.enum(["pass", "fail", "inconclusive"]) satis
 
 /** The outcome printed on a police clearance certificate. */
 export const ClearanceResultSchema = z.enum(["no_record", "record_found"]) satisfies z.ZodType<T.ClearanceResult>;
+
+/** Who a client contact is. Any contact may send a roster. */
+export const ClientContactKindSchema = z.enum(["hiring_manager", "hr", "delivery_manager"]) satisfies z.ZodType<T.ClientContactKind>;
 
 /** Kind of engagement; rule sets can differ by contract type. */
 export const ContractTypeSchema = z.enum(["contractor", "fixed_term", "permanent"]) satisfies z.ZodType<T.ContractType>;
@@ -216,6 +219,9 @@ export const HealthResponseSchema = z.strictObject({
   status: z.literal("ok").default("ok"),
 }) satisfies z.ZodType<T.HealthResponse>;
 
+/** Which identity number a person gave. */
+export const IdentityKindSchema = z.enum(["nic", "passport"]) satisfies z.ZodType<T.IdentityKind>;
+
 /** Image-quality hints for the confidence function (SPEC-07 R07-4, SPEC-11). */
 export const ImageQualitySchema = z.strictObject({
   width_px: z.number().int().gte(1),
@@ -239,6 +245,32 @@ export const IntakeFileStatusSchema = z.enum(["queued_for_scan", "rejected_at_in
 /** Status of one required item. */
 export const ItemStateSchema = z.enum(["satisfied", "missing", "not_accepted", "uncertain"]) satisfies z.ZodType<T.ItemState>;
 
+/** `202`: the turn is queued; `knowledge_chat.changed` frames follow on the stream. */
+export const KnowledgeChatAcceptedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+}) satisfies z.ZodType<T.KnowledgeChatAccepted>;
+
+/** A person's verdict on an answer. */
+export const KnowledgeChatFeedbackValueSchema = z.enum(["helpful", "not_helpful"]) satisfies z.ZodType<T.KnowledgeChatFeedbackValue>;
+
+/**
+ * Answer one knowledge-test question (SPEC-31, ADR-0048). The question, context and the
+ * selected document versions are read from `knowledge_chat_turns`, never from the message.
+ * `kind: feedback` sends the turn's stored feedback to Langfuse as a score instead.
+ */
+export const KnowledgeChatRequestedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+  kind: z.enum(["answer", "feedback"]).default("answer"),
+}) satisfies z.ZodType<T.KnowledgeChatRequested>;
+
+/** Where a turn is. */
+export const KnowledgeChatStatusSchema = z.enum(["queued", "running", "answered", "no_answer", "failed"]) satisfies z.ZodType<T.KnowledgeChatStatus>;
+
+/** What a step of the "What I did" trail was. */
+export const KnowledgeChatStepKindSchema = z.enum(["rules", "search", "read", "model", "check"]) satisfies z.ZodType<T.KnowledgeChatStepKind>;
+
 /** One indexed chunk of a policy document, as the agent's search sees it. */
 export const KnowledgeChunkViewSchema = z.strictObject({
   index: z.number().int().gte(0),
@@ -247,6 +279,18 @@ export const KnowledgeChunkViewSchema = z.strictObject({
   page: z.number().int().gte(1).nullable().default(null),
   text: z.string().min(1).max(20000),
 }) satisfies z.ZodType<T.KnowledgeChunkView>;
+
+/** A passage an answer rests on. */
+export const KnowledgeCitationSchema = z.strictObject({
+  chunk_id: z.string().min(1).max(200),
+  document_id: z.uuid().nullable().default(null),
+  document_title: z.string().min(1).max(200),
+  document_version: z.string().min(1).max(200),
+  section_path: z.array(z.string().min(1).max(200)).optional(),
+  clause: z.string().min(1).max(100).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  chunk_index: z.number().int().gte(0).nullable().default(null),
+}) satisfies z.ZodType<T.KnowledgeCitation>;
 
 /** A short-lived link to a policy document's original file. */
 export const KnowledgeDocumentFileSchema = z.strictObject({
@@ -313,6 +357,41 @@ export const NotifySlackActionSchema = z.strictObject({
 /** The period a pay amount is quoted for. */
 export const PayPeriodSchema = z.enum(["hour", "day", "month", "year"]) satisfies z.ZodType<T.PayPeriod>;
 
+/** Where a People CSV import is: the file is scanned first, like any upload. */
+export const PeopleImportStatusSchema = z.enum(["scanning", "completed", "failed"]) satisfies z.ZodType<T.PeopleImportStatus>;
+
+/** What the API asks the workflow to do over `rpc.people` (SPEC-31, ADR-0048). */
+export const PeopleRpcOpSchema = z.enum(["create", "add_placement", "update_person", "update_placement", "masked"]) satisfies z.ZodType<T.PeopleRpcOp>;
+
+/** The answer to `rpc.people`. */
+export const PeopleRpcResultSchema = z.strictObject({
+  person_id: z.uuid(),
+  placement_id: z.uuid().nullable().default(null),
+  returning: z.boolean().default(false),
+  nic_masked: z.string().min(1).max(200).nullable().default(null),
+  passport_masked: z.string().min(1).max(200).nullable().default(null),
+}) satisfies z.ZodType<T.PeopleRpcResult>;
+
+/**
+ * The `documents_moved_out` case event (SPEC-30 build 5): another person's documents in
+ * this case's email went to that person's own case. IDs only, never identity values.
+ */
+export const PersonDocumentsMovedSchema = z.strictObject({
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  document_ids: z.array(z.uuid()).min(1),
+  triage: z.boolean(),
+}) satisfies z.ZodType<T.PersonDocumentsMoved>;
+
+/** `PATCH /people/{id}`: contact details. Identity numbers are never changed here. */
+export const PersonUpdateSchema = z.strictObject({
+  full_name: z.string().min(1).max(200).nullable().default(null),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(3).max(40).nullable().default(null),
+}) satisfies z.ZodType<T.PersonUpdate>;
+
+/** A placement's status. `completed` is shown as "Ended". */
+export const PlacementStatusSchema = z.enum(["active", "ready", "started", "completed", "withdrawn"]) satisfies z.ZodType<T.PlacementStatus>;
+
 /** A policy document of the client, ingested for retrieval (SPEC-12). */
 export const PolicyDocumentRefSchema = z.strictObject({
   path: z.string().min(1).max(500),
@@ -363,6 +442,15 @@ export const ReopenRequestSchema = z.strictObject({
 
 /** What a retention period counts from. */
 export const RetentionBasisSchema = z.enum(["days_after_close", "days_after_start"]) satisfies z.ZodType<T.RetentionBasis>;
+
+/** One ranked passage in the retrieval details (admins). */
+export const RetrievalHitSchema = z.strictObject({
+  chunk_id: z.string().min(1).max(200),
+  document_title: z.string().min(1).max(200),
+  layer: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  fused_score: z.number(),
+  rerank_score: z.number().nullable().default(null),
+}) satisfies z.ZodType<T.RetrievalHit>;
 
 /** A policy chunk returned by retrieval, with everything a citation needs (SPEC-13). */
 export const RetrievedChunkSchema = z.strictObject({
@@ -455,6 +543,9 @@ export const ToolEnablementRequestSchema = z.strictObject({
 
 /** What a tool can do (architecture section 9). */
 export const ToolRiskSchema = z.enum(["read", "code_check", "draft", "signal", "terminal", "write"]) satisfies z.ZodType<T.ToolRisk>;
+
+/** Why a tool is on or off for a client (SPEC-30 build 3). */
+export const ToolStateSourceSchema = z.enum(["always_on", "client_settings", "override"]) satisfies z.ZodType<T.ToolStateSource>;
 
 /** A placement that could fit a triage case's email (PRD B6, R16-3). */
 export const TriageOptionSchema = z.strictObject({
@@ -656,21 +747,28 @@ export const CheckResultSchema = z.strictObject({
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.CheckResult>;
 
+/** A person at a client who emails the agency (`/admin/clients/{id}/contacts`). */
+export const ClientContactSchema = z.strictObject({
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
+  name: z.string().min(1).max(200),
+  kind: ClientContactKindSchema,
+  created_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.ClientContact>;
+
 /**
- * `POST /admin/clients`: a new client, started from an existing one (admin).
+ * `POST /admin/clients`: a new client from agency defaults (admin, SPEC-31).
  *
- * The new client copies the starting client's thresholds, timers, approval rules, email
- * templates, rule sets and tool switches, never its contacts, spreadsheet, Slack channel or MCP
- * hand-offs: hand-off goes by email to `hr_contact`. Automation starts off, so every case goes
- * to a person until an admin has checked the settings and switched it on.
+ * Everything else comes from `config/shared/client-defaults.yaml`: automation off, every
+ * outbound action needs approval, hand-off by email to `hr_contact`. No templates and no client
+ * rule set are created; email uses the built-in templates in the chosen tone.
  */
 export const ClientCreateSchema = z.strictObject({
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   name: z.string().min(1).max(200),
   country: CountrySchema,
-  copy_from: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   hr_contact: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/),
   hr_contact_name: z.string().min(1).max(200).nullable().default(null),
+  tone: ToneSchema.default("friendly"),
 }) satisfies z.ZodType<T.ClientCreate>;
 
 /** A client in the admin list. */
@@ -709,6 +807,25 @@ export const DocumentSummarySchema = z.strictObject({
   quality_notes: z.array(z.string().min(1).max(200)).optional(),
   name_mismatch: z.boolean().default(false),
 }) satisfies z.ZodType<T.DocumentSummary>;
+
+/** One purpose: custom wording, or `custom: false` to go back to the default. */
+export const EmailTemplateUpdateSchema = z.strictObject({
+  purpose: EmailPurposeSchema,
+  custom: z.boolean(),
+  subject: z.string().min(1).max(300).nullable().default(null),
+  body: z.string().min(1).max(10000).nullable().default(null),
+}) satisfies z.ZodType<T.EmailTemplateUpdate>;
+
+/** One email purpose: the client's custom wording, or the built-in default in its tone. */
+export const EmailTemplateViewSchema = z.strictObject({
+  purpose: EmailPurposeSchema,
+  custom: z.boolean(),
+  subject: z.string().min(1).max(300),
+  body: z.string().min(1).max(10000),
+  default_subject: z.string().min(1).max(300),
+  default_body: z.string().min(1).max(10000),
+  content_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
+}) satisfies z.ZodType<T.EmailTemplateView>;
 
 /** A client or an institution, with every name it goes by (`resolve_client`, SPEC-13). */
 export const EntityPayloadSchema = z.strictObject({
@@ -752,6 +869,18 @@ export const FailedVerdictSchema = z.strictObject({
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.FailedVerdict>;
 
+/** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
+export const HandoffTestRequestSchema = z.strictObject({
+  destination: HandoffDestinationSchema,
+}) satisfies z.ZodType<T.HandoffTestRequest>;
+
+/** What the destination said; `ok: false` carries a plain reason. */
+export const HandoffTestResponseSchema = z.strictObject({
+  destination: HandoffDestinationSchema,
+  ok: z.boolean(),
+  detail: z.string().max(500).default(""),
+}) satisfies z.ZodType<T.HandoffTestResponse>;
+
 /** One file of a manual upload or an email. */
 export const IntakeFileReceiptSchema = z.strictObject({
   file_id: z.uuid(),
@@ -759,6 +888,57 @@ export const IntakeFileReceiptSchema = z.strictObject({
   status: IntakeFileStatusSchema,
   reason: FailureReasonSchema.nullable().default(null),
 }) satisfies z.ZodType<T.IntakeFileReceipt>;
+
+/** `knowledge_chat.changed` on `/stream`, sent only to the user who asked. */
+export const KnowledgeChatChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  user_id: z.uuid(),
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+  status: KnowledgeChatStatusSchema,
+}) satisfies z.ZodType<T.KnowledgeChatChanged>;
+
+/**
+ * What the knowledge agent answers for: a client (or shared only), country, contract type
+ * and the date the rules must be in effect on.
+ */
+export const KnowledgeChatContextSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  country: CountrySchema.nullable().default(null),
+  contract_type: ContractTypeSchema.nullable().default(null),
+  as_of: z.iso.date(),
+}) satisfies z.ZodType<T.KnowledgeChatContext>;
+
+/** `POST /admin/knowledge/chat/turns/{turn_id}/feedback`. */
+export const KnowledgeChatFeedbackSchema = z.strictObject({
+  value: KnowledgeChatFeedbackValueSchema,
+  note: z.string().min(1).max(2000).nullable().default(null),
+  save_as_eval: z.boolean().default(false),
+  expected_source: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.KnowledgeChatFeedback>;
+
+/** Envelope for `knowledge.chat.requested`. */
+export const KnowledgeChatRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("knowledge.chat.requested"),
+  payload: KnowledgeChatRequestedSchema,
+}) satisfies z.ZodType<T.KnowledgeChatRequestedEnvelope>;
+
+/** One line of the "What I did" trail. */
+export const KnowledgeChatStepSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: KnowledgeChatStepKindSchema,
+  label: z.string().min(1).max(300),
+  detail: z.string().max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.KnowledgeChatStep>;
 
 /** A policy document version in the retrieval registry. */
 export const KnowledgeDocumentSchema = z.strictObject({
@@ -877,6 +1057,68 @@ export const PaySchema = z.strictObject({
   period: PayPeriodSchema,
 }) satisfies z.ZodType<T.Pay>;
 
+/**
+ * `POST /people/import`: the batch the file became, on the Batches page. The counts are
+ * final once `status` is `completed`; while the file is still being scanned they are zero.
+ */
+export const PeopleImportResponseSchema = z.strictObject({
+  batch_id: z.uuid(),
+  status: PeopleImportStatusSchema.default("completed"),
+  rows: z.number().int().gte(0),
+  placements: z.number().int().gte(0),
+  merged: z.number().int().gte(0),
+  flagged: z.number().int().gte(0),
+  invalid: z.number().int().gte(0),
+}) satisfies z.ZodType<T.PeopleImportResponse>;
+
+/** A case of the person. */
+export const PersonCaseSchema = z.strictObject({
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  state: CaseStateSchema,
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  placement_id: z.uuid().nullable().default(null),
+  updated_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.PersonCase>;
+
+/** A row of the People table: the person and their latest placement. */
+export const PersonSummarySchema = z.strictObject({
+  person_id: z.uuid(),
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).nullable().default(null),
+  client_name: z.string().min(1).max(200).nullable().default(null),
+  role: z.string().min(1).max(200).nullable().default(null),
+  start_date: z.iso.date().nullable().default(null),
+  placement_status: PlacementStatusSchema.nullable().default(null),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  case_state: CaseStateSchema.nullable().default(null),
+  placements: z.number().int().gte(0),
+}) satisfies z.ZodType<T.PersonSummary>;
+
+/** A placement: one person at one client for one role and start date. */
+export const PlacementCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema.default("contractor"),
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+}) satisfies z.ZodType<T.PlacementCreate>;
+
+/** A placement on the person view. */
+export const PlacementInfoSchema = z.strictObject({
+  placement_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema,
+  country: CountrySchema,
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema,
+  previous_placement_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.PlacementInfo>;
+
 /** The placement in the case record. */
 export const PlacementRecordSchema = z.strictObject({
   placement_id: z.uuid().nullable().default(null),
@@ -899,6 +1141,15 @@ export const PlacementSummarySchema = z.strictObject({
   start_date: z.iso.date(),
   end_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.PlacementSummary>;
+
+/** `PATCH /placements/{id}`: only the fields given change. */
+export const PlacementUpdateSchema = z.strictObject({
+  role: z.string().min(1).max(200).nullable().default(null),
+  contract_type: ContractTypeSchema.nullable().default(null),
+  start_date: z.iso.date().nullable().default(null),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementUpdate>;
 
 /** One section chunk of one policy document version, as stored on its Qdrant point. */
 export const PolicyChunkPayloadSchema = z.strictObject({
@@ -993,6 +1244,15 @@ export const RetentionRuleSchema = z.strictObject({
   days: z.number().int().gte(1).lte(3650),
 }) satisfies z.ZodType<T.RetentionRule>;
 
+/** What one search did: the query, the collections and the scores. */
+export const RetrievalDetailSchema = z.strictObject({
+  query: z.string().min(1).max(1000),
+  collections: z.record(z.string(), z.string()).optional(),
+  hits: z.array(RetrievalHitSchema).optional(),
+  no_rule_found: z.boolean(),
+  abstain_reason: z.string().max(500).nullable().default(null),
+}) satisfies z.ZodType<T.RetrievalDetail>;
+
 /** One row of a joiner roster. Invalid cells are null with an issue, never guessed. */
 export const RosterRowSchema = z.strictObject({
   row_number: z.number().int().gte(1),
@@ -1074,16 +1334,13 @@ export const TimerFiredSchema = z.strictObject({
   fire_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.TimerFired>;
 
-/** A tool in the registry and the clients it is enabled for. */
-export const ToolInfoSchema = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
-  description: z.string().min(1).max(2000),
-  version: z.string().min(1).max(200),
-  risk: ToolRiskSchema,
-  approval: ApprovalModeSchema,
-  timeout_s: z.number().gt(0),
-  enabled_for: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
-}) satisfies z.ZodType<T.ToolInfo>;
+/** A tool's effective state for one client, by the same rule as `ToolRegistry.enabled`. */
+export const ToolClientStateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  effective: z.boolean(),
+  source: ToolStateSourceSchema,
+  locked: z.boolean(),
+}) satisfies z.ZodType<T.ToolClientState>;
 
 /**
  * A university in `data/reference/universities.yaml` (scope A5, SPEC-12 R12-2).
@@ -1219,6 +1476,36 @@ export const ClearanceResultFieldSchema = z.strictObject({
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.ClearanceResultField>;
 
+/** `GET /admin/clients/{id}/contacts`. */
+export const ClientContactListSchema = z.strictObject({
+  items: z.array(ClientContactSchema),
+}) satisfies z.ZodType<T.ClientContactList>;
+
+/**
+ * Agency defaults a new client starts from (`config/shared/client-defaults.yaml`, SPEC-31).
+ *
+ * `POST /admin/clients` takes only a name, ID, country, HR contact and tone; everything else
+ * comes from here. No templates and no client rule set are created: email uses the built-in
+ * templates by tone, and the client starts with the country and agency rule layers only.
+ */
+export const ClientDefaultsSchema = z.strictObject({
+  automation_enabled: z.boolean().default(false),
+  auto_approval_allowed: z.boolean().default(false),
+  default_confidence_threshold: z.number().gte(0).lte(1),
+  confidence_thresholds: z.record(z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/), z.number().gte(0).lte(1)).optional(),
+  signoff_required: z.boolean().default(false),
+  link_ttl_hours: z.number().int().gte(1).lte(720).default(72),
+  urgent_window_working_days: z.number().int().gte(0).lte(60),
+  reminder_interval_working_days: z.number().int().gte(1).lte(30),
+  chase_limit: z.number().int().gte(0).lte(20),
+  review_time_limit_hours: z.number().int().gte(1).lte(720),
+  escalation_working_days_before_start: z.number().int().gte(0).lte(60),
+  retention: RetentionRuleSchema,
+  approval_rules: z.array(ApprovalRuleSchema).optional(),
+  enabled_tools: z.record(z.string(), z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/))).optional(),
+  audit_sample_rate: z.number().gte(0).lte(1).default(0),
+}) satisfies z.ZodType<T.ClientDefaults>;
+
 /** `GET /admin/clients`. */
 export const ClientListResponseSchema = z.strictObject({
   items: z.array(ClientInfoSchema),
@@ -1252,6 +1539,19 @@ export const ClientSettingsSchema = z.strictObject({
   audit_sample_rate: z.number().gte(0).lte(1).default(0),
   policy_documents: z.array(PolicyDocumentRefSchema).optional(),
 }) satisfies z.ZodType<T.ClientSettings>;
+
+/** `GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders. */
+export const ClientTemplatesResponseSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  tone: ToneSchema,
+  placeholders: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
+  items: z.array(EmailTemplateViewSchema),
+}) satisfies z.ZodType<T.ClientTemplatesResponse>;
+
+/** `PUT /admin/clients/{id}/templates`. */
+export const ClientTemplatesUpdateSchema = z.strictObject({
+  items: z.array(EmailTemplateUpdateSchema).min(1),
+}) satisfies z.ZodType<T.ClientTemplatesUpdate>;
 
 /** An extracted contract type, mapped to Lanyard's values. */
 export const ContractTypeFieldSchema = z.strictObject({
@@ -1305,6 +1605,7 @@ export const InboundEmailSchema = z.strictObject({
   received_at: z.iso.datetime({ offset: true }),
   spf: AuthResultSchema,
   dkim: AuthResultSchema,
+  auth_domain: z.string().min(1).max(253).nullable().default(null),
   links_found: z.array(LinkFoundSchema).optional(),
   is_forward: z.boolean().default(false),
   forwarded_from: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
@@ -1335,6 +1636,34 @@ export const JoinerRosterDataSchema = z.strictObject({
   header: z.array(z.string().max(200)),
   rows: z.array(RosterRowSchema),
 }) satisfies z.ZodType<T.JoinerRosterData>;
+
+/**
+ * `POST /admin/knowledge/chat`: one question. A new context or selection starts a new
+ * conversation (no `conversation_id`).
+ */
+export const KnowledgeChatRequestSchema = z.strictObject({
+  conversation_id: z.uuid().nullable().default(null),
+  message: z.string().min(2).max(2000),
+  context: KnowledgeChatContextSchema,
+  document_ids: z.array(z.uuid()).min(1).max(200),
+}) satisfies z.ZodType<T.KnowledgeChatRequest>;
+
+/** One question and its answer. */
+export const KnowledgeChatTurnSchema = z.strictObject({
+  turn_id: z.uuid(),
+  question: z.string().min(1).max(2000),
+  status: KnowledgeChatStatusSchema,
+  answer: z.string().max(20000).nullable().default(null),
+  citations: z.array(KnowledgeCitationSchema).optional(),
+  steps: z.array(KnowledgeChatStepSchema).optional(),
+  retrieval: z.array(RetrievalDetailSchema).optional(),
+  model_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.number().gte(0).nullable().default(null),
+  feedback: KnowledgeChatFeedbackValueSchema.nullable().default(null),
+  feedback_note: z.string().min(1).max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.KnowledgeChatTurn>;
 
 /** `GET /admin/knowledge`. */
 export const KnowledgeDocumentListSchema = z.strictObject({
@@ -1386,6 +1715,38 @@ export const PayFieldSchema = z.strictObject({
   checks: z.array(CheckResultSchema).optional(),
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.PayField>;
+
+/**
+ * `POST /people`: a candidate with a first placement. The identity number is encrypted and
+ * keyed-hashed by the workflow, as a roster row is (SPEC-31).
+ */
+export const PersonCreateSchema = z.strictObject({
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(3).max(40).nullable().default(null),
+  identity_kind: IdentityKindSchema.nullable().default(null),
+  identity_number: z.string().min(5).max(20).regex(/^[A-Za-z0-9]+$/).nullable().default(null),
+  placement: PlacementCreateSchema,
+}) satisfies z.ZodType<T.PersonCreate>;
+
+/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
+export const PersonDetailSchema = z.strictObject({
+  person_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(1).max(200).nullable().default(null),
+  nic_masked: z.string().min(1).max(200).nullable().default(null),
+  passport_masked: z.string().min(1).max(200).nullable().default(null),
+  placements: z.array(PlacementInfoSchema),
+  cases: z.array(PersonCaseSchema),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.PersonDetail>;
+
+/** `GET /people`. */
+export const PersonListResponseSchema = z.strictObject({
+  items: z.array(PersonSummarySchema),
+}) satisfies z.ZodType<T.PersonListResponse>;
 
 /** A right-to-work check record, as forwarded to the workflow. */
 export const RecordRtwCheckSchema = z.strictObject({
@@ -1504,10 +1865,18 @@ export const TimerFiredEnvelopeSchema = z.strictObject({
   payload: TimerFiredSchema,
 }) satisfies z.ZodType<T.TimerFiredEnvelope>;
 
-/** `GET /admin/tools`. */
-export const ToolListResponseSchema = z.strictObject({
-  items: z.array(ToolInfoSchema),
-}) satisfies z.ZodType<T.ToolListResponse>;
+/** A tool in the registry and its effective state for each client. */
+export const ToolInfoSchema = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  description: z.string().min(1).max(2000),
+  version: z.string().min(1).max(200),
+  risk: ToolRiskSchema,
+  approval: ApprovalModeSchema,
+  timeout_s: z.number().gt(0),
+  locked: z.boolean().default(false),
+  enabled_for: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
+  clients: z.array(ToolClientStateSchema).optional(),
+}) satisfies z.ZodType<T.ToolInfo>;
 
 /** The whole reference file. */
 export const UniversityListSchema = z.strictObject({
@@ -1642,6 +2011,14 @@ export const IngestRequestedEnvelopeSchema = z.strictObject({
   payload: IngestRequestedSchema,
 }) satisfies z.ZodType<T.IngestRequestedEnvelope>;
 
+/** `GET /admin/knowledge/chat/{conversation_id}`. */
+export const KnowledgeChatConversationSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  context: KnowledgeChatContextSchema,
+  document_ids: z.array(z.uuid()),
+  turns: z.array(KnowledgeChatTurnSchema),
+}) satisfies z.ZodType<T.KnowledgeChatConversation>;
+
 /** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
 export const McpConnectionDetailSchema = z.strictObject({
   connection_id: z.uuid(),
@@ -1696,6 +2073,20 @@ export const PassportDataSchema = z.strictObject({
   mrz_line_1: StrFieldSchema,
   mrz_line_2: StrFieldSchema,
 }) satisfies z.ZodType<T.PassportData>;
+
+/**
+ * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
+ * already checked the user may see the client; the workflow holds the identity keys.
+ */
+export const PeopleRpcRequestSchema = z.strictObject({
+  op: PeopleRpcOpSchema,
+  person_id: z.uuid().nullable().default(null),
+  placement_id: z.uuid().nullable().default(null),
+  person: PersonCreateSchema.nullable().default(null),
+  placement: PlacementCreateSchema.nullable().default(null),
+  person_update: PersonUpdateSchema.nullable().default(null),
+  placement_update: PlacementUpdateSchema.nullable().default(null),
+}) satisfies z.ZodType<T.PeopleRpcRequest>;
 
 /** A Sri Lankan police clearance certificate. */
 export const PoliceClearanceDataSchema = z.strictObject({
@@ -1791,6 +2182,14 @@ export const ShareCodeResultDataSchema = z.strictObject({
   reference_number: StrFieldSchema,
 }) satisfies z.ZodType<T.ShareCodeResultData>;
 
+/** `PUT /admin/rules/shared`: a new version of the country or the agency layer. */
+export const SharedRulesUpdateSchema = z.strictObject({
+  layer: z.enum(["country", "agency"]),
+  country: CountrySchema.nullable().default(null),
+  effective_date: z.iso.date(),
+  requirements: z.array(RequirementSchema).min(1),
+}) satisfies z.ZodType<T.SharedRulesUpdate>;
+
 /** A client non-disclosure agreement. */
 export const SignedNdaDataSchema = z.strictObject({
   document_type: z.literal("signed_nda"),
@@ -1813,6 +2212,11 @@ export const SignoffDecidedEnvelopeSchema = z.strictObject({
   type: z.literal("case.signoff_decided"),
   payload: SignoffDecidedSchema,
 }) satisfies z.ZodType<T.SignoffDecidedEnvelope>;
+
+/** `GET /admin/tools`. */
+export const ToolListResponseSchema = z.strictObject({
+  items: z.array(ToolInfoSchema),
+}) satisfies z.ZodType<T.ToolListResponse>;
 
 /** Envelope for `action.requested`. */
 export const ActionRequestedEnvelopeSchema = z.strictObject({
@@ -1882,6 +2286,11 @@ export const ReviewDecidedSchema = z.strictObject({
   decision: ReviewDecisionSchema,
 }) satisfies z.ZodType<T.ReviewDecided>;
 
+/** `GET /admin/rules/history`: every version of one layer, newest first. */
+export const RuleSetHistorySchema = z.strictObject({
+  items: z.array(RuleSetSchema),
+}) satisfies z.ZodType<T.RuleSetHistory>;
+
 /** One document read from a file: its pages, its typed data and any security flags. */
 export const ExtractionSchema = z.strictObject({
   document_id: z.uuid(),
@@ -1945,7 +2354,8 @@ export const CaseDetailSchema = z.strictObject({
   final_route: RouteSchema.nullable().default(null),
   closed_reason: z.string().min(1).max(2000).nullable().default(null),
   rule_set_version: z.number().int().gte(1).nullable().default(null),
+  sender_verified: z.boolean().nullable().default(null),
 }) satisfies z.ZodType<T.CaseDetail>;
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;
+export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;

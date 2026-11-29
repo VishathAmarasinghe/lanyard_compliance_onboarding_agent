@@ -4,7 +4,10 @@
 //
 //   x-lanyard-timestamp: 1764235200
 //   x-lanyard-signature: v1=<hex hmac>
-//   { "raw": "<base64 RFC 5322 email>", "spf": "pass", "dkim": "pass" }
+//   { "raw": "<base64 RFC 5322 email>", "spf": "pass", "dkim": "pass", "authenticated": true }
+//
+// A test email counts as sent by an authenticated sender (SPEC-30) unless the payload says
+// otherwise: `authenticated: false`, or SPF and DKIM given with neither a pass.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { AuthResultSchema } from "@lanyard/ts-common/contracts";
@@ -24,6 +27,7 @@ export const TestWebhookPayloadSchema = z.strictObject({
   provider_thread_id: z.string().min(1).max(998).optional(),
   spf: AuthResultSchema.optional(),
   dkim: AuthResultSchema.optional(),
+  authenticated: z.boolean().optional(),
 });
 
 export type TestWebhookPayload = z.infer<typeof TestWebhookPayloadSchema>;
@@ -70,6 +74,11 @@ export async function parseTestPayload(
     providerThreadId: payload.provider_thread_id ?? null,
     spf: payload.spf,
     dkim: payload.dkim,
+    authenticated:
+      payload.authenticated ??
+      (payload.spf === undefined && payload.dkim === undefined
+        ? true
+        : payload.spf === "pass" || payload.dkim === "pass"),
     defaultRecipient,
   });
 }

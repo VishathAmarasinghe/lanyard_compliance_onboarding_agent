@@ -63,6 +63,20 @@ async def client_country(connection: AsyncConnection, scope: str) -> str | None:
     return str(row[0]) if row else None
 
 
+async def upload_metadata(
+    connection: AsyncConnection, upload_id: UUID
+) -> tuple[str | None, date | None]:
+    """The version and effective date the uploader gave in the form (SPEC-31), if any."""
+    result = await connection.execute(
+        text("SELECT knowledge_version, knowledge_effective_date FROM uploads WHERE id = :id"),
+        {"id": upload_id},
+    )
+    row = result.first()
+    if row is None:
+        return None, None
+    return (str(row[0]) if row[0] else None), row[1]
+
+
 async def register_version(
     connection: AsyncConnection,
     *,

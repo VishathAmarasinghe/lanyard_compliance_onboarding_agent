@@ -1,0 +1,55 @@
+{
+  "automation_enabled": false,
+  "auto_approval_allowed": false,
+  "default_confidence_threshold": 0.9,
+  "confidence_thresholds": {},
+  "signoff_required": false,
+  "link_ttl_hours": 72,
+  "urgent_window_working_days": 3,
+  "reminder_interval_working_days": 2,
+  "chase_limit": 3,
+  "review_time_limit_hours": 24,
+  "escalation_working_days_before_start": 5,
+  "retention": {
+    "basis": "days_after_close",
+    "days": 365
+  },
+  "approval_rules": [
+    {
+      "action": "send_email",
+      "email_purpose": null,
+      "mode": "approval_required"
+    },
+    {
+      "action": "notify_slack",
+      "email_purpose": null,
+      "mode": "approval_required"
+    },
+    {
+      "action": "append_sheet_row",
+      "email_purpose": null,
+      "mode": "approval_required"
+    },
+    {
+      "action": "update_client_system",
+      "email_purpose": null,
+      "mode": "approval_required"
+    },
+    {
+      "action": "save_record",
+      "email_purpose": null,
+      "mode": "approval_required"
+    }
+  ],
+  "enabled_tools": {
+    "LK": [
+      "validate_nic",
+      "check_passport_mrz",
+      "compare_names",
+      "check_dates",
+      "check_university"
+    ],
+    "GB": ["check_passport_mrz", "compare_names", "check_dates", "check_university"]
+  },
+  "audit_sample_rate": 0.05
+}

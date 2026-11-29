@@ -85,17 +85,24 @@ class CaseThread(TypedDict, total=False):
 
 
 async def uncovered_uploads(conn: AsyncConnection, case_id: str) -> list[str]:
-    """Settled uploads on the case that no Checking pass has looked at yet (R09-3)."""
+    """Settled uploads on the case that no Checking pass has looked at yet (R09-3), and
+    documents another case moved here for this person (SPEC-30, `documents_moved_in`): each move
+    counts as one new upload until a pass covers its `move_id`."""
     result = await conn.execute(
         text(
             """
-            SELECT u.id::text FROM uploads u
-             WHERE u.case_id = :case AND u.settled_at IS NOT NULL
-               AND NOT EXISTS (
+            SELECT id FROM (
+                SELECT u.id::text AS id, u.settled_at AS at FROM uploads u
+                 WHERE u.case_id = :case AND u.settled_at IS NOT NULL
+                UNION ALL
+                SELECT m.payload ->> 'move_id', m.created_at FROM case_events m
+                 WHERE m.case_id = :case AND m.type = 'documents_moved_in'
+            ) pending
+             WHERE NOT EXISTS (
                    SELECT 1 FROM case_events e
                     WHERE e.case_id = :case AND e.type = 'checking_started'
-                      AND e.payload -> 'upload_ids' ? u.id::text)
-             ORDER BY u.settled_at, u.id
+                      AND e.payload -> 'upload_ids' ? pending.id)
+             ORDER BY at, id
             """
         ),
         {"case": case_id},

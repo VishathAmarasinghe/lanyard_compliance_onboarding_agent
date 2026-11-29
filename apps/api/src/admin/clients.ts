@@ -1,7 +1,7 @@
 // Clients, their settings and rule sets (SPEC-20 commit 1, R20-1).
 //
 //   GET /admin/clients                       every client (admin, compliance lead)
-//   POST /admin/clients                      add a client, started from an existing one (admin)
+//   POST /admin/clients                      add a client from the agency defaults (admin)
 //   DELETE /admin/clients/{id}               remove a client with no history (admin)
 //   GET, PUT /admin/clients/{id}/settings    settings, saved as a new version
 //   PUT /admin/clients/{id}/automation       the client's kill switch (architecture section 21)
@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import {
   AutomationSwitchSchema,
   ClientCreateSchema,
+  ClientDefaultsSchema,
   ClientInfoSchema,
   ClientListResponseSchema,
   ClientRulesResponseSchema,
@@ -34,9 +35,11 @@ import type { AuthContext } from "../auth/service.js";
 import { PG, pgErrorCode, type Database, type Tx } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
 import { ADMIN, canonical, ClientParams, conflictAs, iso, LEAD_OR_ADMIN, scope } from "./common.js";
+import { checkNotWeaker, sharedRequirements } from "./rules.js";
 
 type Requirement = z.output<typeof RequirementSchema>;
 type ClientCreate = z.output<typeof ClientCreateSchema>;
+type ClientDefaults = z.output<typeof ClientDefaultsSchema>;
 export type ClientSettings = z.output<typeof ClientSettingsSchema>;
 
 async function clientRow(trx: Tx, clientId: string) {
@@ -154,14 +157,45 @@ export async function currentSettings(trx: Tx, clientId: string): Promise<Client
   return parseSettings(client.settings);
 }
 
+/**
+ * Every client-layer version, plus the latest country set for the client's country and the
+ * latest agency set (scope `shared`) the client inherits (SPEC-30 build 2), each with its
+ * version and effective date, as the agent combines them (`agent/facts.py`).
+ */
 async function ruleSets(trx: Tx, clientId: string) {
-  const sets = await trx
+  const client = await trx
+    .selectFrom("clients")
+    .select(["country"])
+    .where("id", "=", clientId)
+    .executeTakeFirst();
+  const columns = ["id", "scope", "layer", "country", "version", "effective_date"] as const;
+  const own = await trx
     .selectFrom("rule_sets")
-    .select(["id", "scope", "layer", "country", "version", "effective_date"])
+    .select(columns)
     .where("scope", "=", clientId)
     .where("layer", "=", "client")
     .orderBy("version", "desc")
     .execute();
+  const country = client?.country
+    ? await trx
+        .selectFrom("rule_sets")
+        .select(columns)
+        .where("scope", "=", "shared")
+        .where("layer", "=", "country")
+        .where("country", "=", client.country)
+        .orderBy("version", "desc")
+        .limit(1)
+        .execute()
+    : [];
+  const agency = await trx
+    .selectFrom("rule_sets")
+    .select(columns)
+    .where("scope", "=", "shared")
+    .where("layer", "=", "agency")
+    .orderBy("version", "desc")
+    .limit(1)
+    .execute();
+  const sets = [...own, ...country, ...agency];
   const ids = sets.map((s) => s.id);
   const requirements = ids.length
     ? await trx.selectFrom("requirements").selectAll().where("rule_set_id", "in", ids).execute()
@@ -211,112 +245,68 @@ function checkRequirements(requirements: Requirement[]): void {
   }
 }
 
-/** A new client's first settings: the starting client's thresholds, timers, approval rules and
- * tools, under the new id, name and country. Contacts and channels are never copied: hand-off
- * and sign-off go to the new HR contact by email, and automation starts off until an admin has
- * checked everything (a person sees every case until then). */
-export function newClientSettings(source: ClientSettings, body: ClientCreate): ClientSettings {
+/**
+ * A new client's first settings (SPEC-31 build 1): the agency defaults (`tenants.client_defaults`,
+ * seeded from `config/shared/client-defaults.yaml`), with the email hand-off and sign-off to the
+ * HR contact. The same rule as `ClientDefaults.settings_for` in the contracts. Automation starts
+ * off, every outbound action needs approval, and the optional checks that fit the country are on.
+ * No templates and no client rule set: emails use the built-in templates in the chosen tone, and
+ * the client starts with the country and agency rule layers only.
+ */
+export function newClientSettings(defaults: ClientDefaults, body: ClientCreate): ClientSettings {
   return {
-    ...source,
     client_id: body.client_id,
     name: body.name,
     country: body.country,
-    automation_enabled: false,
-    template_set: body.client_id,
+    auto_approval_allowed: defaults.auto_approval_allowed,
+    automation_enabled: defaults.automation_enabled,
+    default_confidence_threshold: defaults.default_confidence_threshold,
+    confidence_thresholds: { ...(defaults.confidence_thresholds ?? {}) },
     signoff: {
-      ...source.signoff,
+      required: defaults.signoff_required,
       hr_contact: body.hr_contact,
       hr_contact_name: body.hr_contact_name ?? null,
+      link_ttl_hours: defaults.link_ttl_hours,
     },
+    urgent_window_working_days: defaults.urgent_window_working_days,
+    reminder_interval_working_days: defaults.reminder_interval_working_days,
+    chase_limit: defaults.chase_limit,
+    review_time_limit_hours: defaults.review_time_limit_hours,
+    escalation_working_days_before_start: defaults.escalation_working_days_before_start,
+    retention: { ...defaults.retention },
+    tone: body.tone,
+    template_set: body.client_id,
     handoff_destinations: ["email"],
-    handoff_email: body.hr_contact,
     sheet: null,
     slack_channel: null,
+    handoff_email: body.hr_contact,
+    approval_rules: (defaults.approval_rules ?? []).map((rule) => ({ ...rule })),
+    enabled_tools: [...(defaults.enabled_tools?.[body.country] ?? [])],
     allowed_mcp_tools: [],
-    approval_rules: (source.approval_rules ?? []).filter(
-      (rule) => rule.action !== "update_client_system",
-    ),
+    audit_sample_rate: defaults.audit_sample_rate,
     policy_documents: [],
   };
 }
 
-/** Copy the starting client's email templates, newest client rule set and tool switches. */
-async function copyFrom(trx: Tx, auth: AuthContext, from: string, to: string): Promise<void> {
-  const templates = await trx
-    .selectFrom("email_templates")
-    .select(["purpose", "subject", "body", "content_sha256"])
-    .where("client_id", "=", from)
-    .execute();
-  if (templates.length) {
-    await trx
-      .insertInto("email_templates")
-      .values(templates.map((t) => ({ tenant_id: auth.tenantId, client_id: to, ...t })))
-      .execute();
+/** The agency defaults a new client starts from; a 503 when the bootstrap never wrote them. */
+export async function agencyDefaults(trx: Tx): Promise<ClientDefaults> {
+  const row = await trx.selectFrom("tenants").select(["client_defaults"]).executeTakeFirst();
+  if (!row?.client_defaults) {
+    throw new HttpProblem(
+      503,
+      "The agency's client defaults are not set up yet: run the seed's bootstrap profile.",
+    );
   }
-  const latest = await trx
-    .selectFrom("rule_sets")
-    .select(["id", "country", "content_sha256"])
-    .where("scope", "=", from)
-    .where("layer", "=", "client")
-    .orderBy("version", "desc")
-    .executeTakeFirst();
-  if (latest) {
-    const created = await trx
-      .insertInto("rule_sets")
-      .values({
-        tenant_id: auth.tenantId,
-        scope: to,
-        layer: "client",
-        country: latest.country,
-        version: 1,
-        effective_date: new Date().toISOString().slice(0, 10),
-        content_sha256: latest.content_sha256,
-      })
-      .returning(["id"])
-      .executeTakeFirstOrThrow();
-    const requirements = await trx
-      .selectFrom("requirements")
-      .selectAll()
-      .where("rule_set_id", "=", latest.id)
-      .execute();
-    if (requirements.length) {
-      await trx
-        .insertInto("requirements")
-        .values(
-          requirements.map((r) => ({
-            tenant_id: auth.tenantId,
-            rule_set_id: created.id,
-            requirement_id: r.requirement_id,
-            title: r.title,
-            document_type: r.document_type,
-            contract_types: r.contract_types,
-            conditions: JSON.stringify(r.conditions ?? {}),
-            required_checks: r.required_checks,
-            coordinator_verification: r.coordinator_verification,
-          })),
-        )
-        .execute();
-    }
+  const parsed = ClientDefaultsSchema.safeParse(row.client_defaults);
+  if (!parsed.success) {
+    throw new HttpProblem(503, "The agency's client defaults do not match the contract.", {
+      errors: parsed.error.issues.map((i) => ({
+        path: `client_defaults.${i.path.join(".")}`,
+        message: i.message,
+      })),
+    });
   }
-  const tools = await trx
-    .selectFrom("tool_enablement")
-    .select(["tool_name", "enabled"])
-    .where("client_id", "=", from)
-    .execute();
-  if (tools.length) {
-    await trx
-      .insertInto("tool_enablement")
-      .values(
-        tools.map((t) => ({
-          tenant_id: auth.tenantId,
-          client_id: to,
-          tool_name: t.tool_name,
-          enabled: t.enabled,
-          updated_by: auth.userId,
-        })),
-      )
-      .execute();
-  }
+  return parsed.data;
 }
 
 export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, { db }) => {
@@ -355,7 +345,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
       preValidation: requireRole(...ADMIN),
       schema: {
         tags: ["admin"],
-        summary: "Add a client, started from an existing one (automation starts off)",
+        summary: "Add a client from the agency defaults (automation starts off, email hand-off)",
         body: ClientCreateSchema,
         response: {
           201: ClientInfoSchema,
@@ -364,6 +354,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
           403: ProblemSchema,
           409: ProblemSchema,
           422: ProblemSchema,
+          503: ProblemSchema,
         },
       },
     },
@@ -371,18 +362,8 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
       const auth = authOf(request);
       const body = request.body;
       const row = await db.transaction(scope(auth), async (trx) => {
-        const source = await trx
-          .selectFrom("clients")
-          .select(["settings"])
-          .where("id", "=", body.copy_from)
-          .executeTakeFirst();
-        if (!source) {
-          throw new HttpProblem(422, "The client to start from does not exist.", {
-            errors: [{ path: "body.copy_from", message: "no such client" }],
-          });
-        }
         const parsed = ClientSettingsSchema.safeParse(
-          newClientSettings(parseSettings(source.settings), body),
+          newClientSettings(await agencyDefaults(trx), body),
         );
         if (!parsed.success) {
           throw new HttpProblem(422, "The new client's settings break a rule; nothing was saved.", {
@@ -423,13 +404,12 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
             source: `admin:${auth.userId}`,
           })
           .execute();
-        await copyFrom(trx, auth, body.copy_from, body.client_id);
         await audit(trx, {
           tenantId: auth.tenantId,
           actor: auth.userId,
           action: "client.created",
           target: `client:${body.client_id}`,
-          details: { copy_from: body.copy_from, country: body.country, version: 1 },
+          details: { from: "agency_defaults", country: body.country, tone: body.tone, version: 1 },
         });
         return created;
       });
@@ -632,7 +612,21 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
       const body = request.body;
       checkRequirements(body.requirements.map((r) => RequirementSchema.parse(r)));
       return db.transaction(scope(auth), async (trx) => {
-        await clientRow(trx, request.params.id);
+        const client = await clientRow(trx, request.params.id);
+        // A client adds requirements; it never removes or weakens a country or agency one.
+        const shared = await sharedRequirements(trx, client.country);
+        const weaker = checkNotWeaker(
+          body.requirements.map((r) => RequirementSchema.parse(r)),
+          [
+            { label: "country", requirements: shared.country },
+            { label: "agency", requirements: shared.agency },
+          ],
+        );
+        if (weaker.length) {
+          throw new HttpProblem(422, "The rule set breaks a rule; nothing was saved.", {
+            errors: weaker,
+          });
+        }
         const latest = await trx
           .selectFrom("rule_sets")
           .select(["version"])

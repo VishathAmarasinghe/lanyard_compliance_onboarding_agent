@@ -61,7 +61,7 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       schema: {
         tags: ["cases"],
         summary:
-          "Server-Sent Events: `case.changed` and `activity.changed` for what the user may see",
+          "Server-Sent Events: `case.changed`, `activity.changed` and the user's own `knowledge_chat.changed`",
         produces: ["text/event-stream"],
       },
     },
@@ -84,6 +84,11 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       const send = (signal: StreamSignal) => {
         if (signal.kind === "resync") {
           raw.write(frame("resync", {}));
+        } else if (signal.kind === "knowledge_chat_changed") {
+          // A knowledge test answer goes to the person who asked, and to nobody else.
+          if (signal.event.tenant_id === auth.tenantId && signal.event.user_id === auth.userId) {
+            raw.write(frame("knowledge_chat.changed", signal.event));
+          }
         } else if (signal.kind === "activity_changed") {
           if (canSeeActivity(signal.event, auth.tenantId, clientIds, auth.role)) {
             raw.write(frame("activity.changed", signal.event));

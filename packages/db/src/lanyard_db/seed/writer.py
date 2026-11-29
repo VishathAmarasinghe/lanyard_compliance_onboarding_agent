@@ -20,7 +20,7 @@ from sqlalchemy import Connection, text
 
 from lanyard_db.identity import IdentityCipher
 from lanyard_db.seed.config import SeedConfig
-from lanyard_db.seed.demo import CASE_PREFIX, TENANT_ID, TENANT_NAME, DemoData
+from lanyard_db.seed.demo import CASE_PREFIX, TENANT_ID, TENANT_NAME, DemoData, DemoUser
 
 
 class SeedConflictError(ValueError):
@@ -62,16 +62,20 @@ class _Writer:
 
     # ------------------------------------------------------------------------ tenant, clients
 
-    def tenant(self) -> None:
+    def tenant(self, config: SeedConfig) -> None:
+        defaults = config.client_defaults.model_dump(mode="json")
         row = self.one(
             """
-            INSERT INTO tenants (id, name, case_prefix) VALUES (:id, :name, :prefix)
-            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+            INSERT INTO tenants (id, name, case_prefix, client_defaults)
+            VALUES (:id, :name, :prefix, CAST(:defaults AS jsonb))
+            ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name, client_defaults = EXCLUDED.client_defaults
             RETURNING (xmax = 0) AS inserted
             """,
             id=TENANT_ID,
             name=TENANT_NAME,
             prefix=CASE_PREFIX,
+            defaults=json.dumps(defaults),
         )
         self.report.note("tenants", "inserted" if row.inserted else "unchanged")
 
@@ -210,9 +214,9 @@ class _Writer:
 
     # ------------------------------------------------------------------------- people
 
-    def users(self, demo: DemoData, passwords: dict[str, str]) -> None:
+    def users(self, users: tuple[DemoUser, ...], passwords: dict[str, str]) -> None:
         hasher = PasswordHasher()
-        for user in demo.users:
+        for user in users:
             existing = self.one(
                 "SELECT id, password_hash FROM users "
                 "WHERE tenant_id = :t AND lower(email) = lower(:e)",
@@ -389,12 +393,29 @@ def seed_database(
     report = SeedReport()
     connection.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": TENANT_ID})
     writer = _Writer(connection, report)
-    writer.tenant()
+    writer.tenant(config)
     writer.client(config)
     writer.templates(config)
     writer.rule_sets(config)
-    writer.users(demo, passwords)
+    writer.users(demo.users, passwords)
     writer.contacts(demo)
     candidate_ids = writer.candidates(demo, cipher)
     writer.placements(demo, candidate_ids)
+    return report
+
+
+def seed_bootstrap(
+    connection: Connection,
+    config: SeedConfig,
+    users: tuple[DemoUser, ...],
+    passwords: dict[str, str],
+) -> SeedReport:
+    """The production start (SPEC-31 build 6): the tenant with its client defaults, the shared
+    country and agency rule layers, and the two users. Nothing else."""
+    report = SeedReport()
+    connection.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": TENANT_ID})
+    writer = _Writer(connection, report)
+    writer.tenant(config)
+    writer.rule_sets(config)
+    writer.users(users, passwords)
     return report

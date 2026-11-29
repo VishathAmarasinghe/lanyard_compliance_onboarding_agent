@@ -4,7 +4,7 @@ The runbook for the hosted instance (SPEC-25; architecture sections 20, 21 and 2
 
 | Host | Serves | Login |
 | --- | --- | --- |
-| `https://<domain>` | The web app (`/v1/*` goes straight to the API) | Staff users from the seed (`DEMO_*_PASSWORD`) |
+| `https://<domain>` | The web app (`/v1/*` goes straight to the API) | The admin and the compliance lead from the bootstrap seed (`PROD_ADMIN_*`, `PROD_LEAD_*`) |
 | `https://api.<domain>` | The API for machines (email webhook, Gmail push), and `/mcp`, the read-only MCP server | HMAC, OIDC or bearer tokens |
 | `https://files.<domain>` | Signed, short-lived document links (GET only) | The signature |
 | `https://langfuse.<domain>` | Langfuse: traces, evaluations, prompts | `LANGFUSE_INIT_USER_EMAIL` / `_PASSWORD` |
@@ -40,7 +40,7 @@ Day-to-day commands go through the compose wrapper. It decrypts the settings int
 C=/opt/lanyard/current/deploy/scripts/compose.sh
 sudo -u deploy $C ps
 sudo -u deploy $C logs -f --tail 100 workflow-urgent
-sudo -u deploy $C run --rm seed
+sudo -u deploy $C run --rm seed --profile bootstrap
 ```
 
 ## A fresh VM, start to finish
@@ -58,10 +58,9 @@ sudo -u deploy $C run --rm seed
    sudo -u deploy LANYARD_SMOKE=0 /opt/lanyard/releases/<id>/deploy/scripts/deploy.sh <id> --build
    ```
    The first run takes 20 to 40 minutes: the image builds, plus ClamAV's first signature download.
-7. **Data.**
+7. **Data.** The bootstrap profile writes only the tenant, its client defaults (`config/shared/client-defaults.yaml`), the shared country and agency rule layers (`config/shared/rules.yaml`) and two users: the admin (`PROD_ADMIN_EMAIL`, `_NAME`, `_PASSWORD`) and the compliance lead (`PROD_LEAD_*`). Clients, policies, people and contacts are then added in the app (SPEC-31, ADR-0049). The demo profile (`--profile demo`) refuses to run in production.
    ```sh
-   sudo -u deploy $C run --rm seed
-   sudo -u deploy $C run --rm ingest-demo
+   sudo -u deploy $C run --rm seed --profile bootstrap
    ```
 8. **Smoke test.** `sudo -u deploy /opt/lanyard/current/deploy/scripts/smoke.sh <id>`, then open every host in the table above.
 9. **Backups.** See "Backups" below.
@@ -200,6 +199,33 @@ sudo systemctl start lanyard-backup.service && journalctl -u lanyard-backup -n 3
   7. Start Postgres alone, check the data, then start the rest.
 - **Langfuse:** `pg_restore` the Langfuse dump the same way, into `langfuse-postgres`.
 - **Buckets:** untar the buckets archive into the `lanyard_seaweedfs-data` volume while SeaweedFS is stopped.
+
+## Start clean
+
+Removes the demo data from a running instance (SPEC-31, ADR-0049): the demo clients (`lumio`, `northbank`, `orbit`, `test_client`) and the unassigned cases, with all their cases, documents, approvals, actions, timers, activity, candidates, placements, contacts, settings, templates, rule sets, tool switches and MCP grants; every user except the admin and the compliance lead; the demo's audit rows; the `orbit-tickets` MCP connection; and, after the database commit, the removed policies' Qdrant points (by payload filter, never by dropping a collection) and the stored files under the removed uploads. Shared policies stay unless you add `--shared-demo`. It cannot be undone, so take a backup first.
+
+1. **Back up.** `sudo systemctl start lanyard-backup.service && journalctl -u lanyard-backup -n 30`.
+2. **Confirm the restore point.** `sudo -u deploy /opt/lanyard/current/deploy/scripts/restore.sh test /opt/lanyard/backups/<time>`, and check that the row counts match.
+3. **The two users.** Set `PROD_ADMIN_EMAIL`, `_NAME`, `_PASSWORD` and `PROD_LEAD_EMAIL`, `_NAME`, `_PASSWORD` in `deploy/env/production.sops.env` (see "Configuration"), then create them. The purge refuses to run until both exist.
+   ```sh
+   sudo -u deploy $C run --rm seed --profile bootstrap
+   ```
+4. **Dry run.** It prints the rows per table, the policy versions and the storage prefixes it would remove, and changes nothing.
+   ```sh
+   sudo -u deploy $C run --rm purge-demo
+   ```
+5. **Apply.** Add `--shared-demo` only if the shared country and agency policies should go too.
+   ```sh
+   sudo -u deploy $C run --rm purge-demo --apply
+   ```
+   If storage fails after the database commit, it exits 3 and prints the Qdrant document IDs and object prefixes left to delete.
+6. **Check.** Log in as both users. Clients, People and the Inbox are empty. Add a client and a person, and send one email to see a case run.
+7. **Restart the workers**, so no process holds a removed client in memory:
+   ```sh
+   sudo -u deploy $C restart workflow-intake workflow-urgent workflow-normal workflow-bulk \
+     workflow-decisions workflow-knowledge scheduler ingestion-worker action-runner mcp-server api api-2
+   ```
+8. Update `credentials/production-logins.md` on your laptop to the two logins, and empty `MCP_SERVER_TOKENS` in the settings file (SPEC-32 issues tokens from the app).
 
 ## Troubleshooting
 

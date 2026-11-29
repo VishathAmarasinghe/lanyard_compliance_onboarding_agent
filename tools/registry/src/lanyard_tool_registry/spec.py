@@ -9,7 +9,7 @@ harness passes the server-side `ToolContext` to every call.
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -41,6 +41,18 @@ class RetryPolicy:
         if not 0 <= self.max_retries <= 5:
             raise ValueError("max_retries must be 0 to 5")
 
+
+LOCKED_TOOLS = frozenset(
+    {
+        "list_attachments",
+        "read_document",
+        "get_client_rules",
+        "search_policy",
+        "request_human_review",
+        "propose_route",
+    }
+)
+"""Tools the agent cannot work without (SPEC-30 build 3): always on, and admin has no switch."""
 
 ToolFunc = Callable[[Any, Any], Awaitable[BaseModel]]
 """`async def tool(args: InputModel, ctx: ToolContext) -> OutputModel`."""
@@ -92,7 +104,28 @@ class ToolSpec:
     def read_only(self) -> bool:
         return self.risk in READ_ONLY_RISKS
 
+    @property
+    def locked(self) -> bool:
+        """No switch: a terminal tool or one the agent cannot work without."""
+        return self.terminal or self.name in LOCKED_TOOLS
+
     def enabled_for_client(self, client_id: str, switched_on: Iterable[str]) -> bool:
         if self.enabled_for is not None and client_id not in self.enabled_for:
             return False
         return self.always_on or self.name in set(switched_on)
+
+    def effective_state(
+        self,
+        client_id: str,
+        switched_on: Iterable[str],
+        overrides: Mapping[str, bool] | None = None,
+    ) -> tuple[bool, str]:
+        """Whether the tool is on for this client and why (`always_on`, `client_settings`,
+        `override`). The one rule behind `ToolRegistry.enabled` and the admin screen; the API
+        mirrors it in `apps/api/src/admin/tool-state.ts` (keep both in step)."""
+        capped = self.enabled_for is not None and client_id not in self.enabled_for
+        if not self.locked and overrides and self.name in overrides:
+            return (bool(overrides[self.name]) and not capped, "override")
+        if self.always_on or self.locked:
+            return (not capped, "always_on")
+        return (not capped and self.name in set(switched_on), "client_settings")

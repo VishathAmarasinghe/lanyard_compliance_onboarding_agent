@@ -12,6 +12,9 @@ Real policy documents carry such a block; reading it from the text means the sam
 the same registry row whether it arrives by upload or by `make ingest-demo`, with no side
 channel. The title is the document's own title. A policy without a version or an effective date
 is refused: a rule with no date cannot be filtered by start date, and guessing one is worse.
+Ordinary policies rarely carry the block (SPEC-31), so two other sources are read, in order after
+it: the version and effective date the uploader typed in the upload form, then the document's
+own prose ("Version 1.2", "Effective 1 November 2026"). Nothing is ever invented.
 
 **Sections.** A chunk is one section: a heading and the text under it, down to the next heading.
 Numbered headings ("2.1 Background-check consent") give the clause and the section path, so a
@@ -26,7 +29,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 from lanyard_contracts.knowledge import ANY, KnowledgeDocumentKind
 
@@ -94,22 +97,83 @@ def _scoped_list(
     return tuple(dict.fromkeys(values)) or (ANY,)
 
 
-def read_control(parsed: ParsedDocument, *, fallback_title: str) -> DocumentControl:
-    """Read the document control block from the first part of the document."""
+_PROSE_VERSION = re.compile(r"(?i)\bversion\s*(?:no\.?|number)?\s*[:#]?\s*v?(\d+(?:\.\d+){0,3})\b")
+_PROSE_EFFECTIVE = re.compile(
+    r"(?i)\beffective(?:\s+(?:date|from|on|as\s+of))?\s*[:\-\u2013]?\s*"
+    r"([0-9A-Za-z][0-9A-Za-z ,/.\-]{4,30}?\d{4})"
+)
+_DATE_FORMATS = (
+    "%d %B %Y",
+    "%d %b %Y",
+    "%B %d, %Y",
+    "%B %d %Y",
+    "%b %d, %Y",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+    "%d.%m.%Y",
+)
+
+
+def parse_date(text: str) -> date | None:
+    """An ISO date, or a written one such as "1 November 2026" or "01/11/2026" (day first)."""
+    value = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", text.strip().rstrip(".,"), flags=re.I)
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        pass
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def read_control(
+    parsed: ParsedDocument,
+    *,
+    fallback_title: str,
+    stated_version: str | None = None,
+    stated_effective_date: date | None = None,
+) -> DocumentControl:
+    """Read the document control block from the first part of the document; fill a missing
+    version or effective date from the upload form, then from the document's prose."""
     head = "\n".join(block.text for block in parsed.blocks[:40])
     found: dict[str, str] = {}
     for match in _CONTROL.finditer(head):
         name = _KEYS[match["key"].lower()]
         found.setdefault(name, match["value"].strip().strip("|").strip())
-    missing = [k for k in ("version", "effective_date") if k not in found]
-    if missing:
-        raise PolicyMetadataError(f"document control block has no {' or '.join(missing)}")
-    try:
-        effective = date.fromisoformat(found["effective_date"][:10])
-    except ValueError as exc:
+    effective: date | None = None
+    if "effective_date" in found:
+        effective = parse_date(found["effective_date"])
+        if effective is None:
+            raise PolicyMetadataError(
+                f"effective date {found['effective_date']!r} is not a date (use YYYY-MM-DD)"
+            )
+    if "version" not in found and stated_version:
+        found["version"] = stated_version
+    if effective is None and stated_effective_date is not None:
+        effective = stated_effective_date
+    if "version" not in found and (prose := _PROSE_VERSION.search(head)):
+        found["version"] = prose.group(1)
+    if effective is None:
+        for prose_date in _PROSE_EFFECTIVE.finditer(head):
+            effective = parse_date(prose_date.group(1))
+            if effective is not None:
+                break
+    missing = [
+        name
+        for name, absent in (
+            ("version", "version" not in found),
+            ("effective date", effective is None),
+        )
+        if absent
+    ]
+    if missing or effective is None:
         raise PolicyMetadataError(
-            f"effective date {found['effective_date']!r} is not YYYY-MM-DD"
-        ) from exc
+            f"the policy states no {' or '.join(missing)}: type it in the upload form, or add "
+            "'Version: 1.0' and 'Effective date: YYYY-MM-DD' lines near the top"
+        )
     raw_type = found.get("document_type", KnowledgeDocumentKind.ONBOARDING_POLICY.value)
     try:
         kind = KnowledgeDocumentKind(raw_type.strip().lower().replace(" ", "_").replace("-", "_"))

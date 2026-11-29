@@ -28,8 +28,8 @@ KEEP_RELEASES=${KEEP_RELEASES:-5}
 
 # Started in this order, one at a time (step 4). api and api-2 are the two replicas.
 APP_SERVICES=(model-server outbox-relay scan-worker workflow-intake workflow-urgent
-  workflow-normal workflow-bulk workflow-decisions scheduler ingestion-worker action-runner
-  fake-orbit-mcp mcp-server prompt-watchdog api api-2 web pgadmin caddy)
+  workflow-normal workflow-bulk workflow-decisions workflow-knowledge scheduler ingestion-worker
+  action-runner mcp-server prompt-watchdog api api-2 web pgadmin caddy)
 STORES=(postgres valkey qdrant rabbitmq seaweedfs mailpit otel-collector egress-proxy
   clamav-updater clamav)
 OPS=(langfuse-postgres langfuse-clickhouse langfuse-valkey langfuse-storage langfuse-web
@@ -167,7 +167,7 @@ if [ "$MODE" = --pull ]; then
     [ -n "$token" ] && printf '%s' "$token" | docker login ghcr.io -u lanyard-deploy --password-stdin >/dev/null
   fi
   log "pull images"
-  compose "$SHA" pull --quiet "${APP_SERVICES[@]}" migrate ingest-demo \
+  compose "$SHA" pull --quiet "${APP_SERVICES[@]}" migrate \
     || die "image pull failed (is main's image build for $SHA finished?)"
   docker logout ghcr.io >/dev/null 2>&1 || true
 else

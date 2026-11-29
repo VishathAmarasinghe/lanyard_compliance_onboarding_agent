@@ -130,6 +130,71 @@ def _values(facts: PlanFacts, missing_items: str) -> dict[str, str]:
     }
 
 
+def _t(subject: str, body: str) -> EmailTemplate:
+    return EmailTemplate(subject=subject, body=body)
+
+
+# The built-in wording for the purposes that are not a document request (SPEC-31: a client created
+# from scratch has no templates). A document request and a resend use `DEFAULT_TEMPLATES`. The
+# API's template editor shows the same text (`apps/api/src/admin/client-setup.ts`).
+PURPOSE_DEFAULTS: dict[tuple[EmailPurpose, Tone], EmailTemplate] = {
+    (EmailPurpose.REMINDER, Tone.FRIENDLY): _t(
+        "Friendly reminder: documents for your start, {candidate_first_name}",
+        "Hi {candidate_first_name},\n\nJust a quick nudge: we are still waiting for the items "
+        "below before your start on {start_date}.\n\n{missing_items}\n\nReply with the files "
+        "attached whenever you are ready.\n\nThanks,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.REMINDER, Tone.FORMAL): _t(
+        "Reminder: documents outstanding ({case_id})",
+        "Dear {candidate_name},\n\nThe following items remain outstanding ahead of your start "
+        "on {start_date}:\n\n{missing_items}\n\nYours sincerely,\n{coordinator_name}\n"
+        "TalentBridge",
+    ),
+    (EmailPurpose.WELCOME, Tone.FRIENDLY): _t(
+        "You're all set, {candidate_first_name}!",
+        "Hi {candidate_first_name},\n\nGreat news: everything is in order for your start as "
+        "{role} on {start_date}. The team at {client_name} will be in touch with your first-day "
+        "details.\n\nWelcome aboard,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.WELCOME, Tone.FORMAL): _t(
+        "Onboarding complete ({case_id})",
+        "Dear {candidate_name},\n\nYour onboarding for the {role} role is complete. "
+        "{client_name} will contact you with your first-day arrangements for {start_date}.\n\n"
+        "Yours sincerely,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.SIGNOFF_REQUEST, Tone.FRIENDLY): _t(
+        "Sign-off requested: {candidate_name}, {role} ({case_id})",
+        "Hello,\n\nTalentBridge has completed its checks for {candidate_name}, starting as {role} "
+        "on {start_date}. Please review the summary and approve or reject using this link: "
+        "{signoff_link}\n\nThe link can be used once and expires on {signoff_expires}.\n\n"
+        "Thanks,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.SIGNOFF_REQUEST, Tone.FORMAL): _t(
+        "Sign-off requested: {candidate_name}, {role} ({case_id})",
+        "Dear {client_name} HR,\n\nTalentBridge has completed its checks for {candidate_name}, "
+        "starting as {role} on {start_date}. Please review the summary and approve or reject "
+        "using this link: {signoff_link}\n\nThe link can be used once and expires on "
+        "{signoff_expires}.\n\nYours sincerely,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.CLIENT_HANDOFF, Tone.FRIENDLY): _t(
+        "Ready to start: {candidate_name}, {role} ({case_id})",
+        "Hello,\n\n{candidate_name} is ready to start as {role} on {start_date}. Every requirement "
+        "has been verified.\n\nThanks,\n{coordinator_name}\nTalentBridge",
+    ),
+    (EmailPurpose.CLIENT_HANDOFF, Tone.FORMAL): _t(
+        "Ready to start: {candidate_name}, {role} ({case_id})",
+        "Dear {client_name} HR,\n\n{candidate_name} is ready to start as {role} on {start_date}. "
+        "Every requirement has been verified.\n\nYours sincerely,\n{coordinator_name}\n"
+        "TalentBridge",
+    ),
+}
+
+
+def default_template(purpose: EmailPurpose, tone: Tone) -> EmailTemplate:
+    """The built-in wording for a purpose in a tone (a document request for the rest)."""
+    return PURPOSE_DEFAULTS.get((purpose, tone), DEFAULT_TEMPLATES[tone])
+
+
 def _template(facts: PlanFacts, purpose: EmailPurpose) -> EmailTemplate:
     found = facts.templates.get(purpose)
     if found is not None:
@@ -137,7 +202,7 @@ def _template(facts: PlanFacts, purpose: EmailPurpose) -> EmailTemplate:
     if purpose is EmailPurpose.RESEND_REQUEST and EmailPurpose.CANDIDATE_REQUEST in facts.templates:
         return facts.templates[EmailPurpose.CANDIDATE_REQUEST]
     tone = facts.settings.tone if facts.settings is not None else Tone.FRIENDLY
-    return DEFAULT_TEMPLATES[tone]
+    return default_template(purpose, tone)
 
 
 def render_email(facts: PlanFacts, purpose: EmailPurpose, missing_items: str) -> tuple[str, str]:

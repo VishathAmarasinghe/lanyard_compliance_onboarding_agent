@@ -4,16 +4,9 @@
 // takes the same path as any untrusted file: `POST /intake/upload` with `purpose=policy`, the scan
 // worker, then ingestion. The list shows scan and ingestion status per version; only active
 // versions are searched. The test search shows the ranked chunks with their scores.
-import type {
-  ContractType,
-  Country,
-  IngestionStatus,
-  KnowledgeDocument,
-  KnowledgeSearchResponse,
-  UserRole,
-} from "@lanyard/ts-common/contracts";
+import type { IngestionStatus, KnowledgeDocument, UserRole } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Search, Trash2, Upload } from "lucide-react";
+import { Eye, Sparkles, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -56,6 +49,8 @@ import { problemsOf } from "@/lib/admin";
 import { api } from "@/lib/api/client";
 import { problemText } from "@/lib/api/errors";
 
+import { KnowledgeTestDrawer, type ClientOption } from "./knowledge-test-drawer";
+
 const STATUS_TONE: Record<IngestionStatus, "info" | "warning" | "success" | "danger"> = {
   scanning: "info",
   ingesting: "warning",
@@ -68,10 +63,8 @@ const STATUS_TEXT: Record<IngestionStatus, string> = {
   ready: "Ready",
   failed: "Failed",
 };
-const ANY = "__any";
 
-/** Scopes to pick from. Only the compliance lead uploads shared policies (R20-3); anyone on
- * this screen may search them. */
+/** Scopes to pick from. The compliance lead and admins upload shared policies (SPEC-31). */
 function useScopes(withShared: boolean) {
   const clients = useQuery({ queryKey: ["admin", "clients"], queryFn: () => api.clients() });
   const scopes = [
@@ -83,18 +76,24 @@ function useScopes(withShared: boolean) {
 
 function UploadCard({ role }: { role: UserRole }) {
   const queryClient = useQueryClient();
-  const scopes = useScopes(role === "compliance_lead");
+  const scopes = useScopes(role === "compliance_lead" || role === "admin");
   const [scope, setScope] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [version, setVersion] = useState("");
+  // Empty: read the date from the document. Filled: used when the document states none.
+  const [effectiveDate, setEffectiveDate] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const upload = useMutation({
-    mutationFn: () => api.uploadPolicy(scope, file as File),
+    mutationFn: () =>
+      api.uploadPolicy(scope, file as File, { version: version.trim(), effectiveDate }),
     onSuccess: (result) => {
       const refused = result.files.filter((f) => f.status === "rejected_at_intake");
       if (refused.length)
         toast.error(`${refused[0]?.filename}: ${refused[0]?.reason ?? "refused"}`);
       else toast.success("Uploaded; it is scanned, then ingested.");
       setFile(null);
+      setVersion("");
+      setEffectiveDate("");
       if (input.current) input.current.value = "";
       void queryClient.invalidateQueries({ queryKey: ["admin", "knowledge"] });
     },
@@ -132,6 +131,28 @@ function UploadCard({ role }: { role: UserRole }) {
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="policy-version">Version</Label>
+            <Input
+              id="policy-version"
+              data-testid="upload-version"
+              className="w-28"
+              placeholder="1.0"
+              value={version}
+              onChange={(e) => setVersion(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="policy-effective">Effective from</Label>
+            <Input
+              id="policy-effective"
+              type="date"
+              data-testid="upload-effective"
+              className="w-40"
+              value={effectiveDate}
+              onChange={(e) => setEffectiveDate(e.target.value)}
+            />
+          </div>
           <Button
             data-testid="upload-submit"
             disabled={!scope || !file || upload.isPending}
@@ -140,12 +161,15 @@ function UploadCard({ role }: { role: UserRole }) {
             <Upload /> Upload
           </Button>
         </div>
-        {role !== "compliance_lead" && (
-          <p className="text-xs text-muted-foreground">
-            Only the compliance lead may upload shared policies.
-          </p>
-        )}
+        <p className="text-xs text-muted-foreground">
+          Version and effective date are used only when the document does not state its own (a
+          &quot;Version:&quot; or &quot;Effective date:&quot; line near the top wins). Leave them
+          empty to read them from the document; a policy with neither is refused and says so.
+        </p>
         <FieldProblems problems={upload.isError ? problemsOf(upload.error) : []} />
+        {upload.isError && problemsOf(upload.error).length === 0 && (
+          <p className="text-sm text-destructive">{problemText(upload.error)}</p>
+        )}
       </CardContent>
     </Card>
   );
@@ -317,152 +341,56 @@ function Versions() {
   );
 }
 
-function TestSearch() {
-  const scopes = useScopes(true);
-  const [scope, setScope] = useState("shared");
-  const [text, setText] = useState("");
-  const [country, setCountry] = useState<string>(ANY);
-  const [contractType, setContractType] = useState<string>(ANY);
-  const [asOf, setAsOf] = useState("");
-  const [result, setResult] = useState<KnowledgeSearchResponse | null>(null);
-  const search = useMutation({
-    mutationFn: () =>
-      api.searchKnowledge({
-        scope,
-        query: text.trim(),
-        country: country === ANY ? null : (country as Country),
-        contract_type: contractType === ANY ? null : (contractType as ContractType),
-        as_of: asOf || null,
-      }),
-    onSuccess: setResult,
+function TestKnowledgeCard({ role, clientIds }: { role: UserRole; clientIds: string[] }) {
+  const [open, setOpen] = useState(false);
+  const lead = role === "admin" || role === "compliance_lead";
+  const clients = useQuery({
+    queryKey: ["admin", "clients"],
+    queryFn: () => api.clients(),
+    enabled: lead,
   });
+  // Coordinators have no client list endpoint: their assigned clients, by id.
+  const options: ClientOption[] = lead
+    ? (clients.data?.items ?? []).map((c) => ({
+        client_id: c.client_id,
+        name: c.name,
+        country: c.country,
+      }))
+    : clientIds.map((id) => ({ client_id: id, name: id, country: "LK" as const }));
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm">Test search</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Sparkles className="size-4 text-primary" /> Test knowledge
+        </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (text.trim()) search.mutate();
-          }}
-        >
-          <div className="flex min-w-72 flex-1 flex-col gap-1">
-            <Label htmlFor="search-query">Question</Label>
-            <Input
-              id="search-query"
-              data-testid="search-query"
-              placeholder="How recent must a police clearance be?"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>Scope</Label>
-            <Select value={scope} onValueChange={setScope}>
-              <SelectTrigger className="w-48" data-testid="search-scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {scopes.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>
-                    {s.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>Country</Label>
-            <Select value={country} onValueChange={setCountry}>
-              <SelectTrigger className="w-28">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>Any</SelectItem>
-                <SelectItem value="LK">LK</SelectItem>
-                <SelectItem value="GB">GB</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>Contract type</Label>
-            <Select value={contractType} onValueChange={setContractType}>
-              <SelectTrigger className="w-36">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>Any</SelectItem>
-                <SelectItem value="contractor">Contractor</SelectItem>
-                <SelectItem value="fixed_term">Fixed term</SelectItem>
-                <SelectItem value="permanent">Permanent</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="search-asof">In effect on</Label>
-            <Input
-              id="search-asof"
-              type="date"
-              value={asOf}
-              onChange={(e) => setAsOf(e.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            data-testid="search-submit"
-            disabled={!text.trim() || search.isPending}
-          >
-            <Search /> Search
-          </Button>
-        </form>
-        <FieldProblems problems={search.isError ? problemsOf(search.error) : []} />
-        {result && result.no_rule_found && (
-          <p className="text-sm text-warning" data-testid="search-no-rule">
-            No rule found: nothing scored high enough to cite.
-          </p>
-        )}
-        {result && (
-          <ol className="flex flex-col gap-2" data-testid="search-results">
-            {result.chunks.map((c, i) => (
-              <li key={c.chunk_id} className="rounded-md border p-3 text-sm">
-                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-semibold">#{i + 1}</span>
-                  <ToneBadge tone="info">score {c.score.toFixed(3)}</ToneBadge>
-                  <span>
-                    {c.document_title} {c.document_version}
-                  </span>
-                  {c.section_path && c.section_path.length > 0 && (
-                    <span className="text-muted-foreground">{c.section_path.join(" › ")}</span>
-                  )}
-                  {c.clause && <span className="font-mono">§{c.clause}</span>}
-                  {c.page && <span className="text-muted-foreground">page {c.page}</span>}
-                  <span className="text-muted-foreground">
-                    {c.scope} · effective {c.effective_date}
-                  </span>
-                </div>
-                <p className="whitespace-pre-wrap">{c.text}</p>
-              </li>
-            ))}
-          </ol>
-        )}
+      <CardContent className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Ask the knowledge agent what a client&apos;s policies and rules say, in plain words. It
+          answers only from the documents you select, cites every claim, and shows what it did.
+        </p>
+        <Button data-testid="open-test-knowledge" onClick={() => setOpen(true)}>
+          <Sparkles /> Test knowledge
+        </Button>
       </CardContent>
+      {open && (
+        <KnowledgeTestDrawer open={open} onOpenChange={setOpen} role={role} clients={options} />
+      )}
     </Card>
   );
 }
 
-export function KnowledgeView({ role }: { role: UserRole }) {
+export function KnowledgeView({ role, clientIds = [] }: { role: UserRole; clientIds?: string[] }) {
+  const lead = role === "admin" || role === "compliance_lead";
   return (
     <section className="flex flex-col gap-4">
       <PageHeader
         title="Knowledge"
         description="Policy documents the agent cites. Open one to read the original and the passages the agent searches. Uploads are scanned like any untrusted file before ingestion; only active versions are searched."
       />
-      <UploadCard role={role} />
-      <Versions />
-      <TestSearch />
+      <TestKnowledgeCard role={role} clientIds={clientIds} />
+      {lead && <UploadCard role={role} />}
+      {lead && <Versions />}
     </section>
   );
 }

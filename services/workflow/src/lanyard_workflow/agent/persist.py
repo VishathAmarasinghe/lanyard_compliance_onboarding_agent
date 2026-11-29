@@ -232,6 +232,19 @@ async def persist_pass(
         raise LookupError(f"no case {facts.case_id}")
     await record_run(conn, facts, run)
     summary.files_read = await _store_readings(conn, facts, run, case)
+    # One case per person (SPEC-30 build 5): other people's documents move to their own cases
+    # in this transaction, and this pass continues with the documents that remain.
+    from lanyard_workflow.agent.split import drop_moved, split_people
+
+    pages = {
+        d.extraction.document_id: (d.extraction.file_id, tuple(d.extraction.pages))
+        for reading in run.recorder.readings.values()
+        for d in reading.documents
+    }
+    moved = await split_people(conn, case, summary.pass_number)
+    if moved:
+        summary = drop_moved(summary, moved, pages)
+        case = await cases.get_case(conn, facts.case_id, lock=True) or case
     for draft in run.recorder.drafts.values():
         await cases.append_event(
             conn,

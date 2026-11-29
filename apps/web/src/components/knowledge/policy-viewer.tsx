@@ -121,10 +121,17 @@ function Original({ content }: { content: KnowledgeDocumentContent }) {
   );
 }
 
-function ChunkCard({ chunk }: { chunk: KnowledgeChunkView }) {
+function ChunkCard({ chunk, focused }: { chunk: KnowledgeChunkView; focused?: boolean }) {
   const sections = chunk.section_path ?? [];
   return (
-    <article className="rounded-lg border bg-card p-4" data-testid="policy-chunk">
+    <article
+      className={`rounded-lg border bg-card p-4 ${focused ? "ring-2 ring-primary" : ""}`}
+      data-testid="policy-chunk"
+      data-focused={focused ? "true" : undefined}
+      ref={(node) => {
+        if (focused && node) node.scrollIntoView({ block: "center" });
+      }}
+    >
       <header className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="font-mono">#{chunk.index + 1}</span>
         {sections.length > 0 && (
@@ -148,9 +155,12 @@ function ChunkCard({ chunk }: { chunk: KnowledgeChunkView }) {
 export function PolicyViewer({
   documentId,
   onClose,
+  focusChunk = null,
 }: {
   documentId: string | null;
   onClose: () => void;
+  /** A cited passage (its index): opens the Indexed text tab on it (SPEC-31 citations). */
+  focusChunk?: number | null;
 }) {
   const [tab, setTab] = useState<string | null>(null);
   const content = useQuery({
@@ -162,7 +172,7 @@ export function PolicyViewer({
     refetchInterval: 4 * 60_000,
   });
   const data = content.data;
-  const current = tab ?? (data && !data.file ? "text" : "file");
+  const current = tab ?? (focusChunk !== null || (data && !data.file) ? "text" : "file");
   return (
     <Sheet
       open={documentId !== null}
@@ -223,7 +233,13 @@ export function PolicyViewer({
                     No indexed text: this version is still being scanned or indexed, or failed.
                   </Notice>
                 ) : (
-                  data.chunks.map((chunk) => <ChunkCard key={chunk.index} chunk={chunk} />)
+                  data.chunks.map((chunk) => (
+                    <ChunkCard
+                      key={chunk.index}
+                      chunk={chunk}
+                      focused={focusChunk === chunk.index}
+                    />
+                  ))
                 )}
               </TabsContent>
             </Tabs>

@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "scope": "shared",
+      "layer": "agency",
+      "country": null,
+      "version": 2,
+      "effective_date": "2027-01-01",
+      "requirements": [
+        {
+          "requirement_id": "agency.photo_id",
+          "title": "Photo ID",
+          "document_type": "passport",
+          "contract_types": [],
+          "conditions": {
+            "accepted_types": ["passport", "nic"]
+          },
+          "required_checks": [],
+          "coordinator_verification": false
+        }
+      ]
+    }
+  ]
+}

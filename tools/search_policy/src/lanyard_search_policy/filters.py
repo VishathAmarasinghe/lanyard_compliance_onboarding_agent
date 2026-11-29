@@ -7,7 +7,8 @@ Only text that applies to this case is a candidate:
 - active versions only;
 - in effect on the case's date: `effective_date` on or before it, and `valid_until` (the next
   version's effective date) after it or unset;
-- the case's country and contract type, or text marked `any`.
+- the case's country and contract type, or text marked `any`;
+- for the knowledge test agent only (SPEC-31): the document versions the person selected.
 """
 
 from __future__ import annotations
@@ -39,6 +40,9 @@ class SearchScope:
     as_of: date
     country: str | None = None
     contract_type: str | None = None
+    document_ids: tuple[str, ...] | None = None
+    """Only these policy versions (`knowledge_documents` IDs); None searches every active one.
+    The knowledge test agent's source rail (SPEC-31); the case agent never sets it."""
 
     def __post_init__(self) -> None:
         # `__` separates an alias from its version (`policies__lumio__v2`): a client ID that
@@ -75,6 +79,12 @@ def policy_filter(scope: SearchScope, *, collection_scope: str) -> models.Filter
         must.append(
             models.FieldCondition(
                 key="contract_type", match=models.MatchAny(any=[scope.contract_type, ANY])
+            )
+        )
+    if scope.document_ids is not None:
+        must.append(
+            models.FieldCondition(
+                key="document_id", match=models.MatchAny(any=list(scope.document_ids) or [""])
             )
         )
     return models.Filter(must=must)

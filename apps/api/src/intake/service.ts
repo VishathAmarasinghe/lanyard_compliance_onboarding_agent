@@ -52,6 +52,12 @@ export interface UploadRequest {
   caseId: string | null;
   /** For policy uploads: a client ID or `shared`. */
   scope: string | null;
+  /** A People CSV import (SPEC-31): the client whose placements the file lists. The workflow
+   * imports it through the roster importer once the scan passes it. */
+  rosterClientId?: string | null;
+  /** A policy upload's version and effective date from the form (SPEC-31). */
+  policyVersion?: string | null;
+  policyEffectiveDate?: string | null;
 }
 
 export interface UploadOutcome {
@@ -177,6 +183,7 @@ export class IntakeService {
       received_at: email.receivedAt.toISOString(),
       spf: email.spf,
       dkim: email.dkim,
+      auth_domain: email.authDomain,
       links_found: email.links,
       is_forward: email.isForward,
       forwarded_from: email.forwardedFrom,
@@ -203,6 +210,7 @@ export class IntakeService {
             received_at: email.receivedAt,
             spf: record.spf,
             dkim: record.dkim,
+            auth_domain: record.auth_domain ?? null,
             links_found: JSON.stringify(record.links_found ?? []),
             is_forward: record.is_forward ?? false,
             forwarded_from: record.forwarded_from ?? null,
@@ -252,7 +260,8 @@ export class IntakeService {
   }
 
   #emailCard(
-    email: Pick<ParsedEmail, "from" | "subject" | "files">,
+    email: Pick<ParsedEmail, "from" | "subject" | "files"> &
+      Partial<Pick<ParsedEmail, "authDomain">>,
     ids: { emailId: string | null; uploadId: string | null; refused: number },
   ): EmailCard {
     return {
@@ -264,6 +273,7 @@ export class IntakeService {
       files: email.files.length,
       refused: ids.refused,
       traceId: currentTraceId(),
+      senderVerified: email.authDomain === undefined ? null : email.authDomain !== null,
     };
   }
 
@@ -349,6 +359,9 @@ export class IntakeService {
           placementId: request.placementId,
           uploadedBy: request.uploadedBy,
           scope: request.scope,
+          rosterClientId: request.rosterClientId ?? null,
+          policyVersion: request.policyVersion ?? null,
+          policyEffectiveDate: request.policyEffectiveDate ?? null,
         });
         // A case upload's card on the activity board (SPEC-29); policy uploads stay on the
         // Knowledge page.
@@ -363,7 +376,9 @@ export class IntakeService {
             refused: plan.rejected.length,
             traceId: currentTraceId(),
             caseId: request.caseId,
-            clientId: await this.#clientOf(trx, request.caseId, request.placementId),
+            clientId:
+              request.rosterClientId ??
+              (await this.#clientOf(trx, request.caseId, request.placementId)),
           });
         }
       },
@@ -400,6 +415,9 @@ export class IntakeService {
       placementId: string | null;
       uploadedBy: string | null;
       scope: string | null;
+      rosterClientId?: string | null;
+      policyVersion?: string | null;
+      policyEffectiveDate?: string | null;
     },
   ): Promise<void> {
     const { uploadId, plan, purpose } = upload;
@@ -415,6 +433,10 @@ export class IntakeService {
         case_id: upload.caseId,
         placement_id: upload.placementId,
         uploaded_by: upload.uploadedBy,
+        roster_client_id: upload.rosterClientId ?? null,
+        knowledge_version: purpose === "policy" ? (upload.policyVersion ?? null) : null,
+        knowledge_effective_date:
+          purpose === "policy" ? (upload.policyEffectiveDate ?? null) : null,
         expected_file_count: plan.accepted.length,
       })
       .execute();

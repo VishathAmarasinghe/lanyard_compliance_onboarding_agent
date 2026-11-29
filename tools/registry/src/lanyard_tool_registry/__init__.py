@@ -7,6 +7,7 @@ from lanyard_tool_registry.errors import ToolError, ToolNotEnabled, ToolTimeout,
 from lanyard_tool_registry.registry import ToolRegistry, approval_of, risk_of
 from lanyard_tool_registry.spec import (
     FORBIDDEN_ARGUMENTS,
+    LOCKED_TOOLS,
     READ_ONLY_RISKS,
     RetryPolicy,
     ToolFunc,
@@ -16,6 +17,7 @@ from lanyard_tool_registry.sync import sync_tools, tool_overrides
 
 __all__ = [
     "FORBIDDEN_ARGUMENTS",
+    "LOCKED_TOOLS",
     "READ_ONLY_RISKS",
     "CalendarDays",
     "Calendars",

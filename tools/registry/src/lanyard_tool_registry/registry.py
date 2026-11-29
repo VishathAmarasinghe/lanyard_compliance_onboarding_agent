@@ -153,16 +153,7 @@ class ToolRegistry:
         """The tools this client may use: always-on tools, the client's `enabled_tools`, then
         per-client switches from admin (`tool_enablement`, SPEC-20) on top."""
         on = set(switched_on)
-        chosen = []
-        for spec in self:
-            enabled = spec.enabled_for_client(client_id, on)
-            if overrides and spec.name in overrides and not spec.terminal:
-                enabled = overrides[spec.name] and (
-                    spec.enabled_for is None or client_id in spec.enabled_for
-                )
-            if enabled:
-                chosen.append(spec)
-        return chosen
+        return [spec for spec in self if spec.effective_state(client_id, on, overrides)[0]]
 
     # ----------------------------------------------------------------------------- run
 
@@ -296,6 +287,7 @@ class ToolRegistry:
                     risk=spec.risk,
                     approval=spec.approval,
                     timeout_s=spec.timeout_s,
+                    locked=spec.locked,
                     enabled_for=clients,
                 )
             )

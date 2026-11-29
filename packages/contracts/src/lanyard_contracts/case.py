@@ -267,6 +267,13 @@ class CaseDetail(CaseSummary):
     )
     closed_reason: Note | None = None
     rule_set_version: int | None = Field(default=None, ge=1)
+    sender_verified: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the latest email on the case came from an authenticated sender (DKIM or SPF "
+            "aligned, SPEC-30); null when the case has no email."
+        ),
+    )
 
 
 CASE_CHANGED_CHANNEL = "lanyard_case_changed"

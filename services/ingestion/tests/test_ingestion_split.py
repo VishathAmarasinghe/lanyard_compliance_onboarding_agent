@@ -93,14 +93,29 @@ async def test_docx_policy_reads_headings_and_control_lines() -> None:
 async def test_a_policy_without_an_effective_date_is_refused() -> None:
     data = b"# Policy\n\nVersion: 1\n\n## 1. Scope\n\nText.\n"
     parsed = await _parse(data)
-    with pytest.raises(PolicyMetadataError, match="effective_date"):
+    with pytest.raises(PolicyMetadataError, match="effective date"):
         read_control(parsed, fallback_title="p")
+
+
+async def test_the_upload_form_and_the_prose_fill_a_missing_version_and_date() -> None:
+    # SPEC-31: an ordinary policy has no control block; the form's values come first, then prose.
+    parsed = await _parse(b"# Policy\n\nVersion 1.2. Effective 1 November 2026.\n\n## 1. A\n\nT.\n")
+    control = read_control(parsed, fallback_title="p")
+    assert (control.version, control.effective_date) == ("1.2", date(2026, 11, 1))
+    bare = await _parse(b"# Policy\n\n## 1. A\n\nT.\n")
+    control = read_control(
+        bare, fallback_title="p", stated_version="3", stated_effective_date=date(2026, 12, 1)
+    )
+    assert (control.version, control.effective_date) == ("3", date(2026, 12, 1))
+    block = await _parse(b"# Policy\n\nVersion: 2\nEffective date: 2026-01-01\n\n## 1. A\n\nT.\n")
+    control = read_control(block, fallback_title="p", stated_version="9")
+    assert control.version == "2", "the document's own control block wins"
 
 
 @pytest.mark.parametrize(
     ("raw", "message"),
     [
-        ("Effective date: 01/02/2026", "YYYY-MM-DD"),
+        ("Effective date: soon", "YYYY-MM-DD"),
         ("Effective date: 2026-01-01\nDocument type: memo", "document type"),
         ("Effective date: 2026-01-01\nCountry: FR", "country"),
     ],

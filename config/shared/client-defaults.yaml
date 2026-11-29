@@ -1,0 +1,31 @@
+# Agency defaults for a new client (SPEC-31 build 1). Validated as `ClientDefaults` (contracts).
+# `POST /admin/clients` asks only a name, ID, country, HR contact and tone; everything else comes
+# from here. No email templates and no client rule set are created: emails use the built-in
+# templates in the client's tone, and the client starts with the country and agency rule layers.
+# Change a client afterwards on the Clients screen; each save is a new settings version.
+automation_enabled: false # every case goes to a person until an admin switches it on
+auto_approval_allowed: false
+default_confidence_threshold: 0.9
+confidence_thresholds: {}
+signoff_required: false
+link_ttl_hours: 72
+urgent_window_working_days: 3
+reminder_interval_working_days: 2
+chase_limit: 3
+review_time_limit_hours: 24
+escalation_working_days_before_start: 5
+retention:
+  basis: days_after_close
+  days: 365
+# Every outbound action needs a person's approval until the client's settings say otherwise.
+approval_rules:
+  - { action: send_email, mode: approval_required }
+  - { action: notify_slack, mode: approval_required }
+  - { action: append_sheet_row, mode: approval_required }
+  - { action: update_client_system, mode: approval_required }
+  - { action: save_record, mode: approval_required }
+# The optional checks that fit each country (the always-on tools need no switch).
+enabled_tools:
+  LK: [validate_nic, check_passport_mrz, compare_names, check_dates, check_university]
+  GB: [check_passport_mrz, compare_names, check_dates, check_university]
+audit_sample_rate: 0.05

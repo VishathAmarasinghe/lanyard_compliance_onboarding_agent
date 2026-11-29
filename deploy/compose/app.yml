@@ -254,6 +254,8 @@ services:
       # The agent (SPEC-14): models, the clean bucket, the reranker and its budgets.
       WORKFLOW_AGENT: ${WORKFLOW_AGENT:-true}
       WORKFLOW_COORDINATOR_CHANNEL: ${WORKFLOW_COORDINATOR_CHANNEL:-#lanyard-coordinators}
+      # Sender trust in matching (SPEC-30); false only for local demos.
+      INTAKE_REQUIRE_SENDER_AUTH: ${INTAKE_REQUIRE_SENDER_AUTH:-true}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       S3_ENDPOINT: http://seaweedfs:8333
@@ -345,6 +347,15 @@ services:
       <<: *workflow-env
       WORKFLOW_ROLE: decisions
       LANYARD_SERVICE_NAME: workflow-decisions
+
+  # The knowledge test agent (SPEC-31, ADR-0048): answers questions from the Knowledge page's
+  # Test knowledge drawer, read-only, on its own process so chat load never slows case work.
+  workflow-knowledge:
+    <<: *workflow
+    environment:
+      <<: *workflow-env
+      WORKFLOW_ROLE: knowledge
+      LANYARD_SERVICE_NAME: workflow-knowledge
 
   # The scheduler (SPEC-18 R18-7): due timers from scheduled_jobs become case.timer_fired through
   # the outbox, and the daily retention sweep deletes documents past each client's limit (R18-1).

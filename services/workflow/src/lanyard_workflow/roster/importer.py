@@ -36,13 +36,15 @@ from typing import Any
 
 from lanyard_contracts.case import Lane
 from lanyard_contracts.events import FilesReady, build_envelope
-from lanyard_db.identity import IdentityCipher, IdentityKeyError
+from lanyard_db.identity import IdentityCipher
 from py_common.outbox import write_outbox
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import cases
 from lanyard_workflow.lanes import choose_lane, lane_queue
+from lanyard_workflow.matching import sender_trusted
+from lanyard_workflow.people import records
 from lanyard_workflow.roster.parse import RosterReadError, read_roster
 from lanyard_workflow.roster.rows import (
     FLAG_TEXT,
@@ -88,14 +90,16 @@ def batch_id_for(upload_id: uuid.UUID, file_id: uuid.UUID) -> uuid.UUID:
 
 
 async def roster_sender(conn: AsyncConnection, inbound_email_id: Any) -> tuple[str, str] | None:
-    """(client ID, sender address) when the email came from a known client contact (R19-1)."""
+    """(client ID, sender address) when the email came from a known client contact (R19-1)
+    whose address is authenticated (SPF or DKIM aligned, SPEC-30); a roster from an address that
+    fails authentication takes the normal path and lands in triage."""
     if inbound_email_id is None:
         return None
     row = (
         await conn.execute(
             text(
                 """
-                SELECT c.client_id, lower(e.from_address) AS sender
+                SELECT c.client_id, lower(e.from_address) AS sender, e.auth_domain
                   FROM inbound_emails e
                   JOIN client_contacts c ON lower(c.email) = lower(e.from_address)
                  WHERE e.id = :id
@@ -105,13 +109,15 @@ async def roster_sender(conn: AsyncConnection, inbound_email_id: Any) -> tuple[s
             {"id": inbound_email_id},
         )
     ).first()
-    return (str(row.client_id), str(row.sender)) if row else None
+    if row is None or not sender_trusted(row.auth_domain):
+        return None
+    return (str(row.client_id), str(row.sender))
 
 
 def _cipher() -> IdentityCipher:
     try:
-        return IdentityCipher.from_env()
-    except IdentityKeyError as error:
+        return records.cipher()
+    except records.IdentityKeysMissing as error:
         # Transient by design: the message is retried, then dead-lettered with an alert.
         raise RuntimeError(f"roster import needs the identity keys: {error}") from None
 
@@ -152,61 +158,26 @@ async def _client(conn: AsyncConnection, client_id: str) -> Any:
 async def _candidate(
     conn: AsyncConnection, tenant: str, row: RosterRow, cipher: IdentityCipher, ref: str
 ) -> tuple[uuid.UUID, bool]:
-    """The candidate for a row: an existing one with the same identity hash, or a new one."""
-    digest = cipher.keyed_hash(row.identity) if row.identity else None
-    column = "passport_hmac" if row.identity_kind == "passport" else "nic_hmac"
-    if digest is not None:
-        found = (
-            await conn.execute(
-                text(f"SELECT id FROM candidates WHERE {column} = :h ORDER BY created_at LIMIT 1"),  # noqa: S608 - column is one of two literals
-                {"h": digest},
-            )
-        ).scalar_one_or_none()
-        if found is not None:
-            return uuid.UUID(str(found)), True
-    nic = row.identity if row.identity and row.identity_kind == "nic" else None
-    passport = row.identity if row.identity and row.identity_kind == "passport" else None
-    created = (
-        await conn.execute(
-            text(
-                """
-                INSERT INTO candidates (tenant_id, external_ref, full_name, email, phone,
-                                        nic_ciphertext, nic_hmac, passport_ciphertext,
-                                        passport_hmac)
-                VALUES (:t, :ref, :name, :email, :phone, :nic, :nic_h, :pp, :pp_h)
-                ON CONFLICT (tenant_id, external_ref) DO UPDATE SET updated_at = now()
-                RETURNING id
-                """
-            ),
-            {
-                "t": tenant,
-                "ref": ref,
-                "name": row.name,
-                "email": row.email or None,
-                "phone": row.phone or None,
-                "nic": cipher.encrypt(nic) if nic else None,
-                "nic_h": cipher.keyed_hash(nic) if nic else None,
-                "pp": cipher.encrypt(passport) if passport else None,
-                "pp_h": cipher.keyed_hash(passport) if passport else None,
-            },
-        )
-    ).scalar_one()
-    return uuid.UUID(str(created)), False
+    """The candidate for a row: an existing one with the same identity hash, or a new one (the
+    one identity path, `people.records`, shared with *Add person*)."""
+    found = await records.find_or_create_candidate(
+        conn,
+        tenant,
+        records.PersonIn(
+            name=row.name,
+            email=row.email or None,
+            phone=row.phone or None,
+            identity=row.identity or None,
+            identity_kind=row.identity_kind,
+        ),
+        cipher,
+        ref=ref,
+    )
+    return found.candidate_id, found.returning
 
 
 async def _previous_placement(conn: AsyncConnection, candidate_id: uuid.UUID) -> Any:
-    return (
-        await conn.execute(
-            text(
-                """
-                SELECT p.id, p.client_id, cl.name AS client_name, p.role, p.start_date
-                  FROM placements p LEFT JOIN clients cl ON cl.id = p.client_id
-                 WHERE p.candidate_id = :c ORDER BY p.start_date DESC LIMIT 1
-                """
-            ),
-            {"c": candidate_id},
-        )
-    ).first()
+    return await records.previous_placement(conn, candidate_id)
 
 
 async def _placement(
@@ -220,33 +191,18 @@ async def _placement(
     start: date,
     previous: Any,
 ) -> uuid.UUID:
-    created = (
-        await conn.execute(
-            text(
-                """
-                INSERT INTO placements (tenant_id, external_ref, candidate_id, client_id, role,
-                                        contract_type, country, start_date, status,
-                                        previous_placement_id)
-                VALUES (:t, :ref, :cand, :client, :role, :contract, :country, :start, 'active',
-                        :previous)
-                ON CONFLICT (tenant_id, external_ref) DO UPDATE SET updated_at = now()
-                RETURNING id
-                """
-            ),
-            {
-                "t": tenant,
-                "ref": ref,
-                "cand": candidate_id,
-                "client": client.id,
-                "role": (row.role or NO_ROLE)[:200],
-                "contract": row.contract_type or DEFAULT_CONTRACT,
-                "country": client.country,
-                "start": start,
-                "previous": previous.id if previous is not None else None,
-            },
-        )
-    ).scalar_one()
-    return uuid.UUID(str(created))
+    return await records.create_placement(
+        conn,
+        tenant,
+        ref=ref,
+        candidate_id=candidate_id,
+        client_id=client.id,
+        country=client.country,
+        role=row.role or NO_ROLE,
+        contract_type=row.contract_type or DEFAULT_CONTRACT,
+        start=start,
+        previous_id=previous.id if previous is not None else None,
+    )
 
 
 async def _case_for(

@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "purpose": "candidate_request",
+      "custom": true,
+      "subject": "Documents for {candidate_first_name}",
+      "body": "Hi {candidate_first_name}, SPECIMEN – SYNTHETIC"
+    },
+    {
+      "purpose": "reminder",
+      "custom": false
+    }
+  ]
+}

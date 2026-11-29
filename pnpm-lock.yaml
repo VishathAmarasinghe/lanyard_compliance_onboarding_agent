@@ -92,6 +92,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      tldts:
+        specifier: 7.5.5
+        version: 7.5.5
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -4138,6 +4141,13 @@ packages:
 
   tlds@1.261.0:
     resolution: {integrity: sha512-QXqwfEl9ddlGBaRFXIvNKK6OhipSiLXuRuLJX5DErz0o0Q0rYxulWLdFryTkV5PkdZct5iMInwYEGe/eR++1AA==}
+    hasBin: true
+
+  tldts-core@7.6.3:
+    resolution: {integrity: sha512-HjQiEhyxofqR2GM1cOp8CSwMYoKpmz/guhmZniTUayo7W/8d6uXebMelNanMFwRz0jKcMIprTzQDLuPdDyTBNA==}
+
+  tldts@7.5.5:
+    resolution: {integrity: sha512-Hy6IImaWALzJOgCIss4gIFi4G0M9lqk95pFKCUVxQPZw+biZ1Pv6f28JpYgahpJB+BufA0HYsIU/aP/WIx3KRg==}
     hasBin: true
 
   to-regex-range@5.0.1:
@@ -8250,6 +8260,12 @@ snapshots:
       picomatch: 4.0.7
 
   tlds@1.261.0: {}
+
+  tldts-core@7.6.3: {}
+
+  tldts@7.5.5:
+    dependencies:
+      tldts-core: 7.6.3
 
   to-regex-range@5.0.1:
     dependencies:

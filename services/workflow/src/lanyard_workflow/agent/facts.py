@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from lanyard_agent_tools import (
@@ -65,6 +65,14 @@ async def pinned_rule_set_version(conn: AsyncConnection, case_id: str) -> int | 
     return int(found) if found is not None else None
 
 
+async def case_opened_at(conn: AsyncConnection, case_id: str) -> datetime | None:
+    """When the case opened: the shared rule layers it uses are the ones saved by then."""
+    found = (
+        await conn.execute(text("SELECT created_at FROM cases WHERE id = :id"), {"id": case_id})
+    ).scalar_one_or_none()
+    return found if isinstance(found, datetime) else None
+
+
 async def load_requirements(
     conn: AsyncConnection,
     client_id: str,
@@ -73,10 +81,13 @@ async def load_requirements(
     as_of: date,
     *,
     client_version: int | None = None,
+    opened_at: datetime | None = None,
 ) -> tuple[tuple[EffectiveRequirement, ...], dict[str, int]]:
     """The effective requirements in force when the case opened. `client_version` pins the
     client's own rule set to the version the case started under, so a version saved later
-    (even one effective the same day) never changes a running case (SPEC-20 R20-1)."""
+    (even one effective the same day) never changes a running case (SPEC-20 R20-1). The country
+    and agency layers are editable too (SPEC-31): `opened_at` keeps a running case on the shared
+    versions saved before it opened, so a new shared version reaches new cases only."""
     result = await conn.execute(
         text(
             """
@@ -86,13 +97,21 @@ async def load_requirements(
              WHERE rs.effective_date <= :as_of
                AND (rs.layer <> 'client' OR CAST(:pinned AS integer) IS NULL
                     OR rs.version <= CAST(:pinned AS integer))
+               AND (rs.layer = 'client' OR CAST(:opened_at AS timestamptz) IS NULL
+                    OR rs.created_at <= CAST(:opened_at AS timestamptz))
                AND ((rs.layer = 'country' AND rs.scope = 'shared' AND rs.country = :country)
                     OR (rs.layer = 'agency' AND rs.scope = 'shared')
                     OR (rs.layer = 'client' AND rs.scope = :client))
              ORDER BY rs.scope, rs.layer, rs.country, rs.version DESC
             """
         ),
-        {"as_of": as_of, "country": country, "client": client_id, "pinned": client_version},
+        {
+            "as_of": as_of,
+            "country": country,
+            "client": client_id,
+            "pinned": client_version,
+            "opened_at": opened_at,
+        },
     )
     sets = result.all()
     order = {RuleLayer.COUNTRY: 0, RuleLayer.AGENCY: 1, RuleLayer.CLIENT: 2}
@@ -212,6 +231,7 @@ async def load_case_facts(
         placement.contract_type if placement else None,
         opened,
         client_version=await pinned_rule_set_version(conn, case_id),
+        opened_at=await case_opened_at(conn, case_id),
     )
 
     documents = await load_documents(conn, case_id)

@@ -72,6 +72,9 @@ class PolicySource:
     upload_id: UUID | None = None
     file_id: UUID | None = None
     clean_key: str | None = None
+    # What the uploader stated in the form, used when the document has no control block.
+    stated_version: str | None = None
+    stated_effective_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -248,7 +251,10 @@ class PolicyIngestor:
                 source.data, filename=source.filename, mime=source.mime
             )
             control = read_control(
-                parsed, fallback_title=PurePosixPath(source.filename).stem.replace("-", " ")
+                parsed,
+                fallback_title=PurePosixPath(source.filename).stem.replace("-", " "),
+                stated_version=source.stated_version,
+                stated_effective_date=source.stated_effective_date,
             )
             async with self._db.transaction(tenant_id) as connection:
                 row = await registry.register_version(

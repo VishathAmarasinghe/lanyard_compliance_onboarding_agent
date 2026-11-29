@@ -40,7 +40,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import activity, cases
 from lanyard_workflow.lanes import choose_lane, lane_queue
-from lanyard_workflow.matching import Match, MatchedBy, UploadFacts, match_upload
+from lanyard_workflow.matching import (
+    SENDER_NOT_VERIFIED,
+    Match,
+    MatchedBy,
+    UploadFacts,
+    match_upload,
+    sender_trusted,
+)
 from lanyard_workflow.roster.importer import RosterFile, RosterSource, import_roster, roster_sender
 from lanyard_workflow.roster.parse import roster_kind
 
@@ -86,7 +93,7 @@ async def _facts(conn: AsyncConnection, upload: Any, named_case: str | None) -> 
             text(
                 """
                 SELECT id, from_address, forwarded_from, is_forward, subject, in_reply_to,
-                       "references", provider_thread_id
+                       "references", provider_thread_id, auth_domain
                   FROM inbound_emails WHERE id = :id
                 """
             ),
@@ -108,6 +115,7 @@ async def _facts(conn: AsyncConnection, upload: Any, named_case: str | None) -> 
         thread_refs=refs,
         provider_thread_id=email.provider_thread_id if email else None,
         inbound_email_id=email.id if email else None,
+        sender_authenticated=sender_trusted(email.auth_domain) if email else True,
     )
 
 
@@ -314,6 +322,8 @@ async def _activity_steps(
         matched = ActivityStepStatus.WARNING, "Several placements fit; a person must choose"
     elif match.by is MatchedBy.NONE:
         matched = ActivityStepStatus.WARNING, "No placement matches; a person must choose"
+    elif match.by is MatchedBy.UNVERIFIED_SENDER:
+        matched = ActivityStepStatus.WARNING, f"{SENDER_NOT_VERIFIED}; a person must choose"
     else:
         how = MATCH_LABELS.get(match.by, "its details")
         matched = ActivityStepStatus.DONE, f"{case.id}{f' · {client}' if client else ''}, by {how}"
@@ -346,7 +356,8 @@ async def handle_files_ready(context: MessageContext) -> None:
         result = await conn.execute(
             text(
                 """
-                SELECT id, purpose, inbound_email_id, case_id, placement_id, uploaded_by, settled_at
+                SELECT id, purpose, inbound_email_id, case_id, placement_id, uploaded_by,
+                       settled_at, roster_client_id
                   FROM uploads WHERE id = :id FOR UPDATE
                 """
             ),
@@ -447,6 +458,17 @@ async def handle_files_ready(context: MessageContext) -> None:
             await cases.append_event(
                 conn, case, "triage", "No placement matches this email; a person must choose"
             )
+        elif created and match.by is MatchedBy.UNVERIFIED_SENDER:
+            await cases.append_event(
+                conn,
+                case,
+                "triage",
+                f"{SENDER_NOT_VERIFIED}; a person must choose the placement",
+                payload={
+                    "reason": "sender_not_verified",
+                    "placements": [option.describe() for option in match.options],
+                },
+            )
 
         settings = await cases.client_settings(conn, case.client_id)
         priority, lane = choose_lane(
@@ -494,12 +516,29 @@ async def _import_rosters(
     Only an upload whose files are all rosters is taken this way: a roster sent together with
     other documents goes to a person (triage), who can sort it out."""
     passed = [v for v in ready.verdicts if isinstance(v, PassedVerdict)]
+    imported = upload.roster_client_id is not None
+    if imported:
+        # A People CSV import (SPEC-31): staff chose the client; only roster files are read, and
+        # the upload never becomes a case, whatever else it holds.
+        passed = [v for v in passed if roster_kind(v.true_type, v.filename)]
+        if not passed:
+            await conn.execute(
+                text("UPDATE uploads SET settled_at = now() WHERE id = :id"), {"id": upload.id}
+            )
+            log.warning(
+                "people import had no readable roster file", extra={"upload": str(upload.id)}
+            )
+            return True
     if not passed:
         return False
     kinds = [roster_kind(v.true_type, v.filename) for v in passed]
     if not all(kinds):
         return False
-    sender = await roster_sender(conn, upload.inbound_email_id)
+    sender = (
+        await _importer(conn, upload)
+        if imported
+        else await roster_sender(conn, upload.inbound_email_id)
+    )
     if sender is None:
         return False
     client_id, address = sender
@@ -526,6 +565,16 @@ async def _import_rosters(
         text("UPDATE uploads SET settled_at = now() WHERE id = :id"), {"id": upload.id}
     )
     return True
+
+
+async def _importer(conn: AsyncConnection, upload: Any) -> tuple[str, str]:
+    """(client ID, who imported it) for a People CSV import: the staff member's address."""
+    who = (
+        await conn.execute(
+            text("SELECT email FROM users WHERE id = :id"), {"id": upload.uploaded_by}
+        )
+    ).scalar_one_or_none()
+    return str(upload.roster_client_id), str(who or "people import")
 
 
 async def _is_roster_child(conn: AsyncConnection, case_id: str) -> bool:

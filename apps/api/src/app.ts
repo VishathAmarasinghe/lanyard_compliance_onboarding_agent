@@ -38,6 +38,7 @@ import { IntakeService } from "./intake/service.js";
 import type { KeyValueStore } from "./kv/store.js";
 import { loggerOptions } from "./logging/logger.js";
 import { mailboxRoutes } from "./mailbox/routes.js";
+import { peopleRoutes } from "./people/routes.js";
 import { MailboxService, type MailboxGoogle } from "./mailbox/service.js";
 import { AmqpRpcClient, type RpcClient } from "./rpc/client.js";
 import { resolveSecret } from "./secrets.js";
@@ -223,6 +224,12 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
       });
       await v1.register(reviewRoutes, { db: deps.db });
       await v1.register(batchRoutes, { db: deps.db });
+      await v1.register(peopleRoutes, {
+        db: deps.db,
+        rpc,
+        intake,
+        maxFileBytes: config.intake.maxFileBytes,
+      });
       await v1.register(adminRoutes, { db: deps.db, rpc, signer });
       await v1.register(mailboxRoutes, { mailbox });
       await v1.register(signoffRoutes, {

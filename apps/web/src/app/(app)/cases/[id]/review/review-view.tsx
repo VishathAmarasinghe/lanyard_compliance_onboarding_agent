@@ -376,6 +376,11 @@ function Triage({ detail }: { detail: CaseDetail }) {
         <CardTitle className="text-sm">Choose the placement</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
+        {detail.sender_verified === false && (
+          <p className="text-warning" data-testid="sender-not-verified">
+            Sender could not be verified (SPF/DKIM). Check who really sent this before choosing.
+          </p>
+        )}
         {options.length === 0 && (
           <p className="text-muted-foreground">No active placement fitted the email.</p>
         )}

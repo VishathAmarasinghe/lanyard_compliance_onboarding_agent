@@ -196,6 +196,7 @@ async def load_gate_inputs(
             contract_type,
             opened,
             client_version=await facts_db.pinned_rule_set_version(conn, case.id),
+            opened_at=await facts_db.case_opened_at(conn, case.id),
         )
     rtw, verified = await facts_db.load_coordinator_records(conn, case.id, requirements)
 

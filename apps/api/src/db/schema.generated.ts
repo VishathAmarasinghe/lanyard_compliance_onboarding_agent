@@ -344,6 +344,46 @@ export interface ApiKnowledgeDocuments {
   version: string | null;
 }
 
+export interface ApiPeople {
+  created_at: Timestamp | null;
+  email: string | null;
+  external_ref: string | null;
+  full_name: string | null;
+  has_nic: boolean | null;
+  has_passport: boolean | null;
+  person_id: string | null;
+  phone: string | null;
+  tenant_id: string | null;
+  updated_at: Timestamp | null;
+}
+
+export interface ApiPeopleCases {
+  candidate_id: string | null;
+  case_id: string | null;
+  client_id: string | null;
+  placement_id: string | null;
+  state: string | null;
+  tenant_id: string | null;
+  updated_at: Timestamp | null;
+}
+
+export interface ApiPeoplePlacements {
+  candidate_id: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  contract_type: string | null;
+  country: string | null;
+  created_at: Timestamp | null;
+  end_date: string | null;
+  external_ref: string | null;
+  placement_id: string | null;
+  previous_placement_id: string | null;
+  role: string | null;
+  start_date: string | null;
+  status: string | null;
+  tenant_id: string | null;
+}
+
 export interface ApiPlacements {
   candidate_id: string | null;
   candidate_name: string | null;
@@ -404,6 +444,15 @@ export interface AuditSamples {
   verdict: string | null;
 }
 
+export interface ClientContacts {
+  client_id: string;
+  created_at: Generated<Timestamp>;
+  email: string;
+  kind: string;
+  name: string;
+  tenant_id: string;
+}
+
 export interface Clients {
   auto_approval: boolean;
   automation_enabled: boolean;
@@ -433,6 +482,34 @@ export interface ClientSettingsVersions {
   version: number;
 }
 
+export interface DatasetCandidates {
+  case_id: string | null;
+  /**
+   * What the person decided
+   */
+  corrected: Json | null;
+  created_at: Generated<Timestamp>;
+  document_id: string | null;
+  /**
+   * When it was added to the evaluation dataset
+   */
+  exported_at: Timestamp | null;
+  field_path: string | null;
+  id: Generated<string>;
+  kind: string;
+  /**
+   * What the system had (masked for identifiers)
+   */
+  original: Json | null;
+  reason_codes: Generated<string[]>;
+  /**
+   * The decision that produced it
+   */
+  review_id: string | null;
+  reviewer_id: string | null;
+  tenant_id: string;
+}
+
 export interface EmailTemplates {
   body: string;
   client_id: string;
@@ -444,6 +521,10 @@ export interface EmailTemplates {
 }
 
 export interface InboundEmails {
+  /**
+   * From's organisational domain when DKIM or SPF passed aligned; else null.
+   */
+  auth_domain: string | null;
   /**
    * Untrusted data, never instructions
    */
@@ -473,6 +554,56 @@ export interface InboundEmails {
   subject: Generated<string>;
   tenant_id: string;
   to_addresses: string[];
+}
+
+export interface KnowledgeChats {
+  as_of: string;
+  /**
+   * Null: shared policies only
+   */
+  client_id: string | null;
+  contract_type: string | null;
+  country: string | null;
+  created_at: Generated<Timestamp>;
+  document_ids: string[];
+  id: Generated<string>;
+  tenant_id: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
+export interface KnowledgeChatSteps {
+  created_at: Generated<Timestamp>;
+  detail: string | null;
+  id: Generated<string>;
+  kind: string;
+  label: string;
+  seq: number;
+  tenant_id: string;
+  turn_id: string;
+}
+
+export interface KnowledgeChatTurns {
+  answer: string | null;
+  citations: Generated<Json>;
+  conversation_id: string;
+  cost_usd: Numeric | null;
+  created_at: Generated<Timestamp>;
+  /**
+   * Why a turn failed, in plain words
+   */
+  error: string | null;
+  feedback: string | null;
+  feedback_note: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  model_calls: Generated<number>;
+  question: string;
+  retrieval: Generated<Json>;
+  status: Generated<string>;
+  tenant_id: string;
+  trace_id: string | null;
+  user_id: string;
 }
 
 export interface KnowledgeDocuments {
@@ -653,6 +784,17 @@ export interface Sessions {
   user_id: string;
 }
 
+export interface Tenants {
+  case_prefix: string;
+  /**
+   * ClientDefaults (contracts): what a new client starts from (SPEC-31)
+   */
+  client_defaults: Json | null;
+  created_at: Generated<Timestamp>;
+  id: string;
+  name: string;
+}
+
 export interface ToolEnablement {
   client_id: string;
   enabled: boolean;
@@ -663,10 +805,17 @@ export interface ToolEnablement {
 }
 
 export interface Tools {
+  always_on: Generated<boolean>;
   approval: string;
   description: string;
+  /**
+   * Clients the tool may ever run for; null means every client.
+   */
+  enabled_for: string[] | null;
+  locked: Generated<boolean>;
   name: string;
   risk: string;
+  terminal: Generated<boolean>;
   timeout_s: Numeric;
   updated_at: Generated<Timestamp>;
   version: string;
@@ -709,11 +858,23 @@ export interface Uploads {
   id: Generated<string>;
   inbound_email_id: string | null;
   /**
+   * Policy upload: the effective date to use when the document states none
+   */
+  knowledge_effective_date: string | null;
+  /**
    * For policy uploads: a client or 'shared'
    */
   knowledge_scope: string | null;
+  /**
+   * Policy upload: the version to use when the document states none
+   */
+  knowledge_version: string | null;
   placement_id: string | null;
   purpose: string;
+  /**
+   * A People CSV import: the client whose placements the file lists (SPEC-31)
+   */
+  roster_client_id: string | null;
   /**
    * When case.files_ready was handled
    */
@@ -764,15 +925,23 @@ export interface DB {
   api_case_triage_options: ApiCaseTriageOptions;
   api_clients: ApiClients;
   api_knowledge_documents: ApiKnowledgeDocuments;
+  api_people: ApiPeople;
+  api_people_cases: ApiPeopleCases;
+  api_people_placements: ApiPeoplePlacements;
   api_placements: ApiPlacements;
   api_tools: ApiTools;
   api_users: ApiUsers;
   audit_log: AuditLog;
   audit_samples: AuditSamples;
+  client_contacts: ClientContacts;
   client_settings_versions: ClientSettingsVersions;
   clients: Clients;
+  dataset_candidates: DatasetCandidates;
   email_templates: EmailTemplates;
   inbound_emails: InboundEmails;
+  knowledge_chat_steps: KnowledgeChatSteps;
+  knowledge_chat_turns: KnowledgeChatTurns;
+  knowledge_chats: KnowledgeChats;
   knowledge_documents: KnowledgeDocuments;
   mailbox_connections: MailboxConnections;
   mailbox_cursors: MailboxCursors;
@@ -783,6 +952,7 @@ export interface DB {
   requirements: Requirements;
   rule_sets: RuleSets;
   sessions: Sessions;
+  tenants: Tenants;
   tool_enablement: ToolEnablement;
   tools: Tools;
   upload_files: UploadFiles;

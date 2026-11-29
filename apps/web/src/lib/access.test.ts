@@ -4,17 +4,21 @@ import { canOpen, isPublic, navFor, rolesFor, safeNext } from "./access";
 
 describe("role-aware navigation (R08-2)", () => {
   it("gives each role its screens", () => {
+    // Coordinators open Knowledge for the Test knowledge drawer on their own clients (SPEC-31).
     expect(navFor("coordinator").map((item) => item.label)).toEqual([
       "Inbox",
       "Live",
       "Approvals",
       "Batches",
+      "People",
+      "Knowledge",
     ]);
     expect(navFor("compliance_lead").map((item) => item.label)).toEqual([
       "Inbox",
       "Live",
       "Approvals",
       "Batches",
+      "People",
       "Rules",
       "Knowledge",
     ]);
@@ -23,6 +27,7 @@ describe("role-aware navigation (R08-2)", () => {
       "Live",
       "Approvals",
       "Batches",
+      "People",
       "Rules",
       "Knowledge",
       "Clients",
@@ -34,15 +39,11 @@ describe("role-aware navigation (R08-2)", () => {
   });
 
   it("keeps coordinators out of every admin route", () => {
-    for (const path of [
-      "/admin",
-      "/admin/users",
-      "/admin/clients/lumio",
-      "/admin/rules",
-      "/admin/knowledge",
-    ]) {
+    for (const path of ["/admin", "/admin/users", "/admin/clients/lumio", "/admin/rules"]) {
       expect(canOpen("coordinator", path)).toBe(false);
     }
+    expect(canOpen("coordinator", "/admin/knowledge")).toBe(true);
+    expect(canOpen("coordinator", "/people")).toBe(true);
     expect(canOpen("compliance_lead", "/admin/rules")).toBe(true);
     expect(canOpen("compliance_lead", "/admin/users")).toBe(false);
     expect(canOpen("admin", "/admin/users")).toBe(true);

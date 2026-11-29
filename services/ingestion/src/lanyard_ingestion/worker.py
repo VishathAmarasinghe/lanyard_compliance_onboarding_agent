@@ -46,6 +46,9 @@ class IngestWorker:
                 )
             if not request.files:
                 return
+            stated_version, stated_effective = await registry.upload_metadata(
+                context.connection, request.upload_id
+            )
             sources = []
             for verdict in request.files:
                 data = await self._store.get(self._store.buckets.clean, verdict.clean_key)
@@ -57,6 +60,8 @@ class IngestWorker:
                         upload_id=request.upload_id,
                         file_id=verdict.file_id,
                         clean_key=verdict.clean_key,
+                        stated_version=stated_version,
+                        stated_effective_date=stated_effective,
                     )
                 )
             result = await self._ingestor.ingest(envelope.tenant_id, request.client_id, sources)

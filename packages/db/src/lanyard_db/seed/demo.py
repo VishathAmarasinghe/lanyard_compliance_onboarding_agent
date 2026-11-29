@@ -123,6 +123,35 @@ def user_passwords(env: Mapping[str, str]) -> dict[str, str]:
     return passwords
 
 
+BOOTSTRAP_ROLES = (("PROD_ADMIN", "admin"), ("PROD_LEAD", "compliance_lead"))
+
+
+def bootstrap_users(env: Mapping[str, str]) -> tuple[tuple[DemoUser, ...], dict[str, str]]:
+    """The two production users (SPEC-31 build 6) from `PROD_ADMIN_*` and `PROD_LEAD_*`.
+
+    Each needs `_EMAIL`, `_NAME` and `_PASSWORD` (at least 12 characters); the two emails differ.
+    """
+    users: list[DemoUser] = []
+    passwords: dict[str, str] = {}
+    for prefix, role in BOOTSTRAP_ROLES:
+        email = env.get(f"{prefix}_EMAIL", "").strip()
+        name = env.get(f"{prefix}_NAME", "").strip()
+        password = env.get(f"{prefix}_PASSWORD", "")
+        if "@" not in email:
+            raise DemoSettingsError(f"{prefix}_EMAIL must be set to an email address")
+        if not name:
+            raise DemoSettingsError(f"{prefix}_NAME must be set")
+        if len(password) < MIN_PASSWORD_LENGTH:
+            raise DemoSettingsError(
+                f"{prefix}_PASSWORD must be set to at least {MIN_PASSWORD_LENGTH} characters"
+            )
+        if email.lower() in (key.lower() for key in passwords):
+            raise DemoSettingsError("PROD_ADMIN_EMAIL and PROD_LEAD_EMAIL must differ")
+        users.append(DemoUser(email, name, role, f"{prefix}_PASSWORD"))
+        passwords[email] = password
+    return tuple(users), passwords
+
+
 def build_demo(
     today: date, *, twist: bool = False, env: Mapping[str, str] | None = None
 ) -> DemoData:
