@@ -27,6 +27,81 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Activity {
+  case_id: string | null;
+  client_id: string | null;
+  file_count: number | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  /**
+   * The outbound action (send cards)
+   */
+  idempotency_key: string | null;
+  inbound_email_id: string | null;
+  kind: string;
+  /**
+   * How it ended, in plain words
+   */
+  outcome: string | null;
+  /**
+   * The sender's address (email cards)
+   */
+  sender: string | null;
+  started_at: Generated<Timestamp>;
+  status: Generated<string>;
+  /**
+   * Masked at the source
+   */
+  subject: string | null;
+  tenant_id: string;
+  title: string;
+  trace_id: string | null;
+  updated_at: Generated<Timestamp>;
+  upload_id: string | null;
+}
+
+export interface ActivitySteps {
+  activity_id: string;
+  detail: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  label: string;
+  stage: string;
+  started_at: Generated<Timestamp>;
+  status: string;
+  tenant_id: string;
+}
+
+export interface ApiActivity {
+  case_id: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  file_count: number | null;
+  finished_at: Timestamp | null;
+  id: string | null;
+  kind: string | null;
+  outcome: string | null;
+  sender: string | null;
+  started_at: Timestamp | null;
+  status: string | null;
+  subject: string | null;
+  tenant_id: string | null;
+  title: string | null;
+  trace_id: string | null;
+  updated_at: Timestamp | null;
+}
+
+export interface ApiActivitySteps {
+  activity_id: string | null;
+  detail: string | null;
+  finished_at: Timestamp | null;
+  id: string | null;
+  label: string | null;
+  stage: string | null;
+  started_at: Timestamp | null;
+  status: string | null;
+}
+
 export interface ApiApprovals {
   action_type: string | null;
   approval_id: string | null;
@@ -358,6 +433,16 @@ export interface ClientSettingsVersions {
   version: number;
 }
 
+export interface EmailTemplates {
+  body: string;
+  client_id: string;
+  content_sha256: string;
+  purpose: string;
+  subject: string;
+  tenant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface InboundEmails {
   /**
    * Untrusted data, never instructions
@@ -414,6 +499,31 @@ export interface KnowledgeDocuments {
   upload_id: string | null;
   uploaded_by: string | null;
   version: string;
+}
+
+export interface MailboxConnections {
+  connected_at: Generated<Timestamp>;
+  connected_by: string | null;
+  disconnected_at: Timestamp | null;
+  email_address: string;
+  id: Generated<string>;
+  last_checked_at: Timestamp | null;
+  /**
+   * Short and masked; why it needs reconnecting
+   */
+  last_error: string | null;
+  provider: Generated<string>;
+  /**
+   * AES-256-GCM, key in the secret store; NULL once disconnected
+   */
+  refresh_token_sealed: string | null;
+  /**
+   * The scopes Google granted, as returned with the token
+   */
+  scopes: Generated<string[]>;
+  status: string;
+  tenant_id: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface MailboxCursors {
@@ -631,6 +741,10 @@ export interface Users {
 }
 
 export interface DB {
+  activity: Activity;
+  activity_steps: ActivitySteps;
+  api_activity: ApiActivity;
+  api_activity_steps: ApiActivitySteps;
   api_approvals: ApiApprovals;
   api_audit_samples: ApiAuditSamples;
   api_batch_rows: ApiBatchRows;
@@ -653,8 +767,10 @@ export interface DB {
   audit_samples: AuditSamples;
   client_settings_versions: ClientSettingsVersions;
   clients: Clients;
+  email_templates: EmailTemplates;
   inbound_emails: InboundEmails;
   knowledge_documents: KnowledgeDocuments;
+  mailbox_connections: MailboxConnections;
   mailbox_cursors: MailboxCursors;
   mcp_connections: McpConnections;
   mcp_tool_descriptions: McpToolDescriptions;

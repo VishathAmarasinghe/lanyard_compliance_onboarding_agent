@@ -247,8 +247,10 @@ def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., E
     roles = {name: (bypass, superuser, login) for name, bypass, superuser, login in rows}
     assert set(roles) == {
         "lanyard_api",
+        "lanyard_client_admin",
         "lanyard_workflow",
         "lanyard_ingestion",
+        "lanyard_knowledge_admin",
         "lanyard_mcp",
         "lanyard_prompts",
         "lanyard_prompt_watchdog",
@@ -258,6 +260,8 @@ def test_service_roles_cannot_bypass_row_level_security(connect: Callable[..., E
     }
     assert all(not bypass and not superuser for bypass, superuser, _ in roles.values())
     assert roles["lanyard_reader"][2] is False  # the view owner cannot log in
+    assert roles["lanyard_client_admin"][2] is False  # delete_client's owner cannot log in
+    assert roles["lanyard_knowledge_admin"][2] is False  # same for delete_knowledge_document
     assert roles["lanyard_signoff"][2] is False  # the sign-off functions' owner cannot log in
 
 
@@ -424,3 +428,87 @@ def test_the_readonly_role_reads_one_tenant_and_writes_nothing(
     ):
         db.execute(text("SET TRANSACTION READ WRITE"))
         db.execute(text("UPDATE cases SET state = state"))
+
+
+def _add_client(db: Connection, client: str) -> None:
+    db.execute(
+        text(
+            "INSERT INTO clients (tenant_id, id, name, country, auto_approval, "
+            "automation_enabled, settings, settings_version) "
+            "VALUES (:t, :c, :c, 'LK', false, false, '{}', 1)"
+        ),
+        {"t": TENANT, "c": client},
+    )
+    db.execute(
+        text(
+            "INSERT INTO client_settings_versions "
+            "(tenant_id, client_id, version, settings, effective_from, source) "
+            "VALUES (:t, :c, 1, '{}', now(), 'admin')"
+        ),
+        {"t": TENANT, "c": client},
+    )
+    db.execute(
+        text(
+            "INSERT INTO email_templates (tenant_id, client_id, purpose, subject, body, "
+            "content_sha256) VALUES (:t, :c, 'reminder', 's', 'b', 'x')"
+        ),
+        {"t": TENANT, "c": client},
+    )
+    db.execute(
+        text(
+            "INSERT INTO rule_sets (tenant_id, scope, layer, country, version, effective_date, "
+            "content_sha256) VALUES (:t, :c, 'client', NULL, 1, '2026-01-01', 'x')"
+        ),
+        {"t": TENANT, "c": client},
+    )
+
+
+def test_the_api_adds_a_client_and_removes_one_without_history(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """Adding and removing clients (admin screen): only a client with no history may go."""
+    with connect("lanyard_api").begin() as db:
+        _as(db, TENANT)
+        _add_client(db, "fresh")
+    with connect("lanyard_api").begin() as db:
+        _as(db, TENANT)
+        db.execute(text("SELECT app.delete_client('fresh')"))
+    with connect().connect() as db:
+        for table, column in (
+            ("clients", "id"),
+            ("client_settings_versions", "client_id"),
+            ("email_templates", "client_id"),
+            ("rule_sets", "scope"),
+        ):
+            left = db.execute(
+                text(f"SELECT count(*) FROM {table} WHERE {column} = 'fresh'")  # noqa: S608
+            ).scalar_one()
+            assert left == 0, table
+
+
+def test_delete_client_refuses_a_client_with_history_or_another_tenants(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    with (
+        pytest.raises(DBAPIError, match="the client has cases"),
+        connect("lanyard_api").begin() as db,
+    ):
+        _as(db, TENANT)
+        db.execute(text("SELECT app.delete_client('lumio')"))
+    # Another tenant's client is invisible under row-level security: "no such client".
+    with (
+        pytest.raises(DBAPIError, match="no such client"),
+        connect("lanyard_api").begin() as db,
+    ):
+        _as(db, TENANT)
+        db.execute(text("SELECT app.delete_client('acme')"))
+    with pytest.raises(DBAPIError, match="no tenant"), connect("lanyard_api").begin() as db:
+        db.execute(text("SELECT app.delete_client('lumio')"))
+    # The API itself still cannot delete clients or rule sets directly.
+    for statement in ("DELETE FROM clients", "DELETE FROM rule_sets"):
+        with (
+            pytest.raises(DBAPIError, match="permission denied"),
+            connect("lanyard_api").begin() as db,
+        ):
+            _as(db, TENANT)
+            db.execute(text(statement))

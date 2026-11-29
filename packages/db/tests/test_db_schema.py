@@ -7,6 +7,12 @@ from collections.abc import Callable
 from enum import StrEnum
 
 import pytest
+from lanyard_contracts.activity import (
+    ActivityKind,
+    ActivityStage,
+    ActivityStatus,
+    ActivityStepStatus,
+)
 from lanyard_contracts.api import (
     ApprovalStatus,
     IngestionStatus,
@@ -62,8 +68,10 @@ EXPECTED_TABLES = {
     "audit_log",
     "approvals",
     "signoff_tokens",
+    "mailbox_connections",
     "mailbox_cursors",
     "knowledge_documents",
+    "knowledge_file_purges",
     "index_versions",
     "tools",
     "tool_enablement",
@@ -74,6 +82,8 @@ EXPECTED_TABLES = {
     "dataset_candidates",
     "audit_samples",
     "mcp_tool_descriptions",
+    "activity",
+    "activity_steps",
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
 
@@ -112,6 +122,10 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("tools", "approval"): ApprovalMode,
     ("mcp_tool_grants", "approval"): ApprovalMode,
     ("mcp_connections", "status"): McpConnectionStatus,
+    ("activity", "kind"): ActivityKind,
+    ("activity", "status"): ActivityStatus,
+    ("activity_steps", "stage"): ActivityStage,
+    ("activity_steps", "status"): ActivityStepStatus,
 }
 
 

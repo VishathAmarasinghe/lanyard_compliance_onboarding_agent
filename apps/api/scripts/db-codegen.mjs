@@ -21,10 +21,15 @@ const objects = [
   "upload_files",
   "outbox",
   "mailbox_cursors",
+  "mailbox_connections",
   "audit_log",
+  // The live activity board (SPEC-29): the API opens and refuses email and upload cards.
+  "activity",
+  "activity_steps",
   // Admin configuration the API writes directly, narrowly granted and audited (ADR-0039).
   "clients",
   "client_settings_versions",
+  "email_templates",
   "rule_sets",
   "requirements",
   "tools",
