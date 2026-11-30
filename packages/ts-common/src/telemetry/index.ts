@@ -13,12 +13,14 @@
 // - Span names and keys follow the pinned GenAI conventions (1.44.0), as the Python side does.
 import {
   context,
+  createContextKey,
   propagation,
   SpanKind,
   SpanStatusCode,
   trace,
   type Attributes,
   type AttributeValue,
+  type Context,
   type Span,
   type Tracer,
 } from "@opentelemetry/api";
@@ -60,6 +62,9 @@ export const ATTR = {
   step: "lanyard.workflow.step",
   session: "langfuse.session.id",
   observationType: "langfuse.observation.type",
+  traceName: "langfuse.trace.name",
+  input: "langfuse.observation.input",
+  output: "langfuse.observation.output",
 } as const;
 
 export type Mask = (text: string) => string;
@@ -305,17 +310,52 @@ export function workflowAttributes(step: string, caseId?: string | null): Record
     [ATTR.operation]: "invoke_workflow",
     [ATTR.step]: step,
     [ATTR.observationType]: "chain",
+    [ATTR.input]: JSON.stringify({ step, case_id: caseId ?? null }),
     [ATTR.caseId]: caseId ?? undefined,
     [ATTR.session]: caseId ?? undefined,
     [ATTR.conversation]: caseId ?? undefined,
   };
 }
 
+/** A request's server span as its trace's root; `marked` once the trace reaches a worker. */
+export interface TraceRoot {
+  span: Span;
+  name: string;
+  marked: boolean;
+}
+
+const TRACE_ROOT = createContextKey("lanyard.trace_root");
+
+/** `ctx` with `root.span` current and recorded as the root of its trace. */
+export function withTraceRoot(ctx: Context, root: TraceRoot): Context {
+  return trace.setSpan(ctx, root.span).setValue(TRACE_ROOT, root);
+}
+
+/**
+ * Make the current trace's root visible in Langfuse. Langfuse receives only spans with a
+ * Langfuse type and builds the tree from parent links; without its root, a trace has no name
+ * ("undefined") and each worker's steps show as separate pieces. Called when the trace leaves
+ * this process, so a request that only reads data never becomes a Langfuse trace.
+ */
+export function markLangfuseRoot(): void {
+  const root = context.active().getValue(TRACE_ROOT) as TraceRoot | undefined;
+  if (!root || root.marked || !root.span.isRecording()) return;
+  root.marked = true;
+  root.span.setAttributes({
+    [ATTR.observationType]: "span",
+    [ATTR.traceName]: root.name,
+    // The trace's input in Langfuse is its root's: what was asked of the API.
+    [ATTR.input]: JSON.stringify({ request: root.name }),
+  });
+}
+
 /** The `traceparent` to put in an outgoing envelope or message, or null outside a trace. */
 export function currentTraceparent(): string | null {
   const carrier: Record<string, string> = {};
   propagation.inject(context.active(), carrier);
-  return carrier["traceparent"] ?? null;
+  const traceparent = carrier["traceparent"] ?? null;
+  if (traceparent) markLangfuseRoot();
+  return traceparent;
 }
 
 /** The current trace ID as 32 hex characters, or null outside a recorded span. */

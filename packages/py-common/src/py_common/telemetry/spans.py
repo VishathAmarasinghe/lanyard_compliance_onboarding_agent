@@ -25,6 +25,7 @@ from opentelemetry.util.types import AttributeValue
 
 from py_common.masking import mask_value
 from py_common.telemetry import genai as g
+from py_common.telemetry.io import set_io
 from py_common.telemetry.masking import mask_attribute
 
 _MAX_TEXT = 4_000
@@ -99,6 +100,8 @@ def _case_attributes(
         # One case is one session in Langfuse, so every trace of a case groups together.
         g.LF_SESSION_ID: case_id,
         g.GEN_AI_CONVERSATION_ID: case_id,
+        # Tags are set when a span starts and never change; one per client, for filtering.
+        g.LF_TRACE_TAGS: [f"client:{client_id}"] if client_id else None,
     }
 
 
@@ -125,7 +128,14 @@ def workflow_span(
         },
         tracer_name="lanyard.workflow",
     ) as span:
-        yield span
+        set_io(span, input={"step": step, "case_id": case_id, "state_from": state_from})
+        try:
+            yield span
+        finally:
+            # Where the step left the case, when the step recorded it.
+            moved = (getattr(span, "attributes", None) or {}).get("lanyard.case.state_to")
+            if moved is not None:
+                set_io(span, output={"state_to": moved})
 
 
 @contextmanager
@@ -133,7 +143,13 @@ def scan_span(*, file_id: str, upload_id: str, tenant_id: str | None = None) -> 
     """`scan`: one file through the scan worker; verdict, true type and signature age later."""
     with start_span(
         g.SPAN_SCAN,
-        {"lanyard.file_id": file_id, "lanyard.upload_id": upload_id, g.TENANT_ID: tenant_id},
+        {
+            "lanyard.file_id": file_id,
+            "lanyard.upload_id": upload_id,
+            g.TENANT_ID: tenant_id,
+            # The virus and type scan keeps unsafe files away from the agent.
+            g.LF_OBSERVATION_TYPE: "guardrail",
+        },
         kind=SpanKind.CONSUMER,
         tracer_name="lanyard.scan",
     ) as span:
@@ -185,6 +201,8 @@ def tool_span(
         },
         tracer_name="lanyard.tools",
     ) as span:
+        # The full arguments as the tool's input (the attribute above is cut at 4,000 chars).
+        set_io(span, input=arguments)
         yield span
 
 
@@ -244,6 +262,9 @@ def action_span(
             "lanyard.action.idempotency_key": idempotency_key,
             g.CASE_ID: case_id,
             g.TENANT_ID: tenant_id,
+            g.LF_SESSION_ID: case_id,
+            # An outbound call to another system (email, sheet, client API): a tool in Langfuse.
+            g.LF_OBSERVATION_TYPE: "tool",
         },
         kind=SpanKind.CLIENT,
         tracer_name="lanyard.actions",

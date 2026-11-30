@@ -34,6 +34,9 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+        # Model-call spans carry their whole prompt (masked, at most LANYARD_TRACE_IO_MAX_CHARS
+        # per value), so one export from a busy worker can pass the 20 MiB default.
+        max_request_body_size: 67108864
   prometheus/rabbitmq:
     config:
       scrape_configs:
@@ -54,6 +57,12 @@ processors:
 
   batch:
     send_batch_size: 512
+    timeout: 2s
+
+  # Langfuse gets smaller batches: its spans carry full prompts and tool results.
+  batch/langfuse:
+    send_batch_size: 64
+    send_batch_max_size: 64
     timeout: 2s
 
   redaction:
@@ -115,6 +124,15 @@ processors:
   # Langfuse gets the GenAI spans only (section 23): those with a GenAI operation or a Langfuse
   # observation type. The Langfuse callback handler's spans go to Tempo only: they repeat our
   # model and tool spans without the prompt link or the ledger's cost (decisions log).
+  #
+  # This filter works span by span, so a trace stays whole only if every parent of a GenAI span
+  # passes too: Langfuse needs the trace's root and builds the tree from parent links, and a
+  # missing parent leaves its children as separate, nameless ("undefined") pieces. The spans
+  # that carry a case between processes therefore carry a Langfuse type at the source
+  # (`py_common.telemetry.genai.langfuse_hop`, `markLangfuseRoot` in ts-common): the API request
+  # whose trace reaches a worker, every queue delivery and RPC call, the scan (a guardrail), the
+  # email-body read and each outbound action (a tool). A new span between two GenAI spans needs
+  # the same, or the tree breaks again.
   filter/langfuse:
     error_mode: ignore
     trace_conditions:
@@ -160,7 +178,7 @@ service:
       exporters: [otlphttp/tempo]
     traces/langfuse:
       receivers: [otlp]
-      processors: [memory_limiter, filter/langfuse, redaction, transform/mask, batch]
+      processors: [memory_limiter, filter/langfuse, redaction, transform/mask, batch/langfuse]
       exporters: [otlphttp/langfuse]
     metrics:
       receivers: [otlp, prometheus/rabbitmq]

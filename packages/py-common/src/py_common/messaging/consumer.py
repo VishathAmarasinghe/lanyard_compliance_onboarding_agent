@@ -30,6 +30,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from aio_pika import DeliveryMode, Message
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue, HeadersType
@@ -56,6 +57,8 @@ from py_common.messaging.topology import (
 )
 from py_common.telemetry import continue_trace, start_span
 from py_common.telemetry import metrics as m
+from py_common.telemetry.genai import langfuse_hop
+from py_common.telemetry.io import set_error, set_io
 
 log = logging.getLogger(__name__)
 
@@ -196,21 +199,39 @@ class BaseConsumer(abc.ABC):
                     "lanyard.event_type": envelope.type.value,
                     "lanyard.case_id": envelope.case_id,
                     "lanyard.attempt": attempt,
+                    # A delivery with no producer trace (a timer) starts the trace: name it.
+                    **langfuse_hop(
+                        trace_name=None if envelope.traceparent else envelope.type.value,
+                        case_id=envelope.case_id,
+                    ),
                 },
                 kind=SpanKind.CONSUMER,
                 tracer_name="lanyard.messaging",
             ),
         ):
+            hop = trace.get_current_span()
+            # The message this worker received (masked), as the hop's input in Langfuse.
+            set_io(
+                hop,
+                input={
+                    "event": envelope.type.value,
+                    "case_id": envelope.case_id,
+                    "attempt": attempt,
+                    "payload": _payload_of(envelope),
+                },
+            )
             try:
                 outcome = await self._handle(envelope, attempt)
             except Exception as error:
                 span = trace.get_current_span()
                 span.record_exception(error)
                 span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+                set_error(span, error)
                 outcome = await self._fail(message, error, attempt, envelope.occurred_at)
                 self._count(outcome)
                 return outcome
             await message.ack()
+            set_io(hop, output={"outcome": outcome.value})
             log.info("message %s", outcome.value)
             self._count(outcome)
             return outcome
@@ -371,3 +392,9 @@ class StatelessConsumer(BaseConsumer):
             log.info("message dropped as stale: %s", stale)
             return Outcome.STALE
         return Outcome.HANDLED
+
+
+def _payload_of(envelope: Any) -> Any:
+    payload = getattr(envelope, "payload", None)
+    dump = getattr(payload, "model_dump", None)
+    return dump(mode="json") if callable(dump) else payload

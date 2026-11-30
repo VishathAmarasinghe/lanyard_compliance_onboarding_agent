@@ -525,7 +525,8 @@ class DocumentReader:
         """Values typed in an email (share code, bank details, emergency contact), with evidence
         quoting the body (R11-2). Quoted earlier messages are left out."""
         with self._tracer.start_as_current_span(
-            "read_document.email_body", attributes={"lanyard.email_id": str(source.email_id)}
+            "read_document.email_body",
+            attributes={**genai.LANGFUSE_STEP, "lanyard.email_id": str(source.email_id)},
         ):
             body = strip_quoted(source.text)
             drafts: list[_Draft] = []

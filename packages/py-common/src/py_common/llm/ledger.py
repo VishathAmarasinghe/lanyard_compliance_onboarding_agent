@@ -37,10 +37,9 @@ from lanyard_contracts.case import CostSummary
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from py_common.llm.config import Price
-from py_common.llm.content import message_parts
-from py_common.masking import mask
 from py_common.telemetry import genai as g
 from py_common.telemetry import metrics as m
+from py_common.telemetry.io import chat_input, chat_output, model_parameters, set_error, set_io
 from py_common.telemetry.spans import clean_attributes, tracer
 
 log = logging.getLogger(__name__)
@@ -255,7 +254,22 @@ class UsageCallback(BaseCallbackHandler):
         **kwargs: Any,
     ) -> None:
         meta, run = dict(metadata or {}), _current.get()
-        self._started[run_id] = _Started(time.monotonic(), meta, run, _start_chat_span(meta, run))
+        span = _start_chat_span(meta, run)
+        invocation = kwargs.get("invocation_params") or {}
+        # The whole prompt as the model saw it (system prompt, conversation, tool results) and
+        # the tools it was offered: the LangSmith-style view of the call (masked first).
+        set_io(
+            span,
+            input=chat_input(
+                messages[0] if messages else [],
+                invocation.get("tools"),
+                reasoning=_trace_thoughts(),
+            ),
+        )
+        parameters = model_parameters(invocation)
+        if parameters and span.is_recording():
+            span.set_attribute(g.LF_MODEL_PARAMETERS, parameters)
+        self._started[run_id] = _Started(time.monotonic(), meta, run, span)
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         started = self._started.pop(run_id, None)
@@ -303,6 +317,7 @@ class UsageCallback(BaseCallbackHandler):
         if started is not None and started.span is not None:
             started.span.record_exception(error)
             started.span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+            set_error(started.span, error)
             started.span.end()
 
 
@@ -338,10 +353,12 @@ def _finish_chat(started: _Started, call: ModelCall, message: AIMessage | None) 
                 # The ledger's own numbers, so Langfuse shows what the run was charged.
                 g.LF_USAGE_DETAILS: json.dumps(_usage_details(call.usage)),
                 g.LF_COST_DETAILS: json.dumps({"total": float(call.cost_usd)}),
-                g.LF_OUTPUT: _thought_output(call, message),
             }
         )
     )
+    # The reply as the model gave it: text, tool calls (as Langfuse's tool-call cards) and, with
+    # AGENT_TRACE_THOUGHTS on, the reasoning beside it (SPEC-33).
+    set_io(span, output=chat_output(message, reasoning=_trace_thoughts()))
     span.end()
 
 
@@ -352,26 +369,6 @@ def _trace_thoughts() -> bool:
         "no",
         "off",
     }
-
-
-def _thought_output(call: ModelCall, message: AIMessage | None) -> str | None:
-    """The agent's thought and note, masked, as the generation's output in Langfuse (SPEC-33):
-    the trace shows the thinking beside the model call. The collector masks it again. Agent
-    role only, and only with AGENT_TRACE_THOUGHTS on."""
-    if call.role != "agent" or message is None or not _trace_thoughts():
-        return None
-    parts = message_parts(message)
-    pieces = []
-    if parts.reasoning_text:
-        pieces.append(f"Thought: {parts.reasoning_text}")
-    if parts.visible_text:
-        pieces.append(f"Note: {parts.visible_text}")
-    calls = [str(c.get("name")) for c in getattr(message, "tool_calls", None) or []]
-    if calls:
-        pieces.append("Tools: " + ", ".join(calls))
-    if not pieces:
-        return None
-    return mask("\n\n".join(pieces))[:4000]
 
 
 def _usage_details(usage: TokenUsage) -> dict[str, int]:

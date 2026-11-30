@@ -143,7 +143,8 @@ def test_every_pipeline_redacts_before_export() -> None:
     for name, pipeline in pipelines.items():
         processors = pipeline["processors"]
         assert "redaction" in processors, name
-        assert processors.index("redaction") < processors.index("batch"), name
+        batch = next(p for p in processors if p == "batch" or p.startswith("batch/"))
+        assert processors.index("redaction") < processors.index(batch), name
         if name != "metrics":
             assert "transform/mask" in processors, name
 

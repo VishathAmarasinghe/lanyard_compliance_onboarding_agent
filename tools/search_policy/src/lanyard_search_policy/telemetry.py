@@ -16,7 +16,7 @@ from typing import Any
 
 from opentelemetry.trace import Span
 from py_common.telemetry import metrics as m
-from py_common.telemetry import retrieval_span, set_attributes
+from py_common.telemetry import retrieval_span, set_attributes, set_io
 
 from lanyard_search_policy.filters import SearchScope
 from lanyard_search_policy.results import SearchResult
@@ -52,6 +52,24 @@ def record_result(span: Any, result: SearchResult, *, client_id: str) -> None:
             "lanyard.retrieval.dropped_for_isolation": result.dropped_for_isolation,
             "lanyard.retrieval.degraded": result.degraded,
         },
+    )
+    # The question and the clauses it found, scored: the retriever's input and output.
+    set_io(
+        span,
+        input={"query": result.query},
+        output=[
+            {
+                "chunk_id": h.chunk.chunk_id,
+                "document": h.chunk.document_title,
+                "clause": h.chunk.clause,
+                "section": " > ".join(h.chunk.section_path),
+                "layer": str(getattr(h.layer, "value", h.layer)),
+                "rerank_score": h.rerank_score,
+                "text": h.chunk.text,
+            }
+            for h in result.hits
+        ]
+        or {"no_rule_found": True},
     )
     m.retrievals.add(
         1,

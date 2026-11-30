@@ -29,7 +29,8 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 from lanyard_contracts.api import ToolInfo, ToolRisk
 from lanyard_contracts.settings import ApprovalMode
-from py_common.telemetry import set_attributes, tool_span
+from py_common.telemetry import genai as g
+from py_common.telemetry import set_attributes, set_error, set_io, tool_span
 from pydantic import BaseModel, ValidationError
 
 from lanyard_tool_registry.context import ToolContext
@@ -183,9 +184,12 @@ class ToolRegistry:
                 result = await spec.func(parsed, ctx)
         except TimeoutError:
             outcome = "timeout"
-            raise ToolTimeout(f"{name} did not answer within {spec.timeout_s:g}s") from None
+            timeout = ToolTimeout(f"{name} did not answer within {spec.timeout_s:g}s")
+            set_error(span, timeout)
+            raise timeout from None
         except Exception as error:
             outcome = type(error).__name__
+            _record_failure(span, error)
             raise
         finally:
             duration_ms = int((time.monotonic() - started) * 1000)
@@ -198,6 +202,9 @@ class ToolRegistry:
             )
         if not isinstance(result, spec.output_model):
             raise TypeError(f"{name} returned {type(result).__name__}, not its output model")
+        # What the tool gave back, as the model will read it (masked): the tool's output in
+        # Langfuse, beside the arguments the span already carries.
+        set_io(span, output=result.model_dump(mode="json", exclude_none=True))
         return result
 
     def langchain_tool(self, spec: ToolSpec) -> BaseTool:
@@ -300,3 +307,14 @@ def risk_of(registry: ToolRegistry, name: str) -> ToolRisk:
 
 def approval_of(registry: ToolRegistry, name: str) -> ApprovalMode:
     return registry.get(name).approval
+
+
+def _record_failure(span: Any, error: Exception) -> None:
+    """A refused call (the model's mistake, `ToolError`) is a warning the model reads and fixes;
+    anything else is an error. Either way Langfuse shows the message as the tool's output."""
+    if type(error) is ToolError or isinstance(error, ToolNotEnabled):
+        if span is not None and span.is_recording():
+            span.set_attribute(g.LF_LEVEL, "WARNING")
+        set_io(span, output={"refused": f"{type(error).__name__}: {error}"})
+    else:
+        set_error(span, error)

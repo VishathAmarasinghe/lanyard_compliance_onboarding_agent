@@ -201,6 +201,8 @@ services:
       SCAN_MAX_UNCOMPRESSED_BYTES: ${SCAN_MAX_UNCOMPRESSED_BYTES:-104857600}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       scan: {}
@@ -292,6 +294,8 @@ services:
       SECRETS_DIR: /run/secrets
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
       # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
       # prompts go to Langfuse's API over the ops network.
@@ -392,6 +396,8 @@ services:
       S3_RETENTION_SECRET_KEY: ${S3_RETENTION_SECRET_KEY}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
@@ -458,6 +464,8 @@ services:
       SEARCH_POLICY_TOOL_TIMEOUT_S: ${SEARCH_POLICY_TOOL_TIMEOUT_S:-30}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
       # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
       # prompts go to Langfuse's API over the ops network.
@@ -571,6 +579,8 @@ services:
       LANYARD_SECRET_ORBIT_MCP: ${FAKE_ORBIT_TOKEN}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}

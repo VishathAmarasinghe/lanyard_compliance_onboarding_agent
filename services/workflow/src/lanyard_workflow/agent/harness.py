@@ -63,7 +63,7 @@ from py_common.llm import (
 )
 from py_common.llm.ledger import META_PROMPT_NAME, META_PROMPT_VERSION
 from py_common.prompts import PromptLoader
-from py_common.telemetry import agent_span, current_trace_ids, set_attributes
+from py_common.telemetry import agent_span, current_trace_ids, set_attributes, set_io
 from py_common.telemetry import metrics as m
 from py_common.telemetry.langfuse import langfuse_callback, trace_metadata
 
@@ -357,6 +357,8 @@ class AgentHarness:
             model_run() as ledger,
         ):
             trace_id, span_id = current_trace_ids()
+            # The task as the agent got it; the model calls below show the full prompts.
+            set_io(span, input={"case_id": facts.case_id, "task": messages[0].content})
             ledger.client_id = facts.client_id
             # Fetched inside the run, so a bundled (fallback) prompt marks it degraded.
             prompts = self.current_prompts()
@@ -409,6 +411,16 @@ class AgentHarness:
                     outcome = RunOutcome.INVALID_OUTPUT
                     error = error or "the run ended without an accepted propose_route call"
             _record_run_span(span, outcome, proposal, recorder, ledger, repairs)
+            set_io(
+                span,
+                output={
+                    "outcome": outcome.value,
+                    "proposal": proposal.model_dump(mode="json") if proposal else None,
+                    "error": error,
+                    "model_calls": len(ledger.calls),
+                    "tool_calls": len(recorder.tool_calls),
+                },
+            )
         duration_ms = int((time.monotonic() - started) * 1000)
         degraded = list(recorder.degraded_reasons)
         for reason in ledger.degraded_reasons:

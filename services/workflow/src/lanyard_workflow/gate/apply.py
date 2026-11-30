@@ -28,7 +28,7 @@ from lanyard_contracts.agent_run import GatePayload, TrailItem
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Route
 from lanyard_contracts.common import EmailPurpose
 from opentelemetry import trace
-from py_common.telemetry import gate_span, set_attributes
+from py_common.telemetry import gate_span, set_attributes, set_io
 from py_common.telemetry import metrics as m
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -274,6 +274,17 @@ def _record_gate(decision: GateDecision, client_id: str | None, degraded: bool) 
             "lanyard.gate.frozen": decision.frozen,
             "lanyard.gate.degraded": degraded,
             "lanyard.gate.version": GATE_VERSION,
+        },
+    )
+    set_io(
+        span,
+        input={"proposed_route": decision.proposed.value},
+        output={
+            "final_route": decision.route.value,
+            "changed": decision.changed,
+            "frozen": decision.frozen,
+            "conditions": decision.condition_codes(),
+            "reasons": [r.model_dump(mode="json") for r in decision.reasons],
         },
     )
     m.gate_decisions.add(
