@@ -58,6 +58,21 @@ class ObjectStoreClean:
 
 
 @dataclass
+class DbClientDirectory:
+    """The resolver's live client list: the `clients` table, read on each lookup, so a client
+    created in admin resolves by name straight away (not only after an entity rebuild)."""
+
+    db: Database
+
+    async def clients(self, tenant_id: str) -> list[tuple[str, str, str]]:
+        async with self.db.transaction(tenant_id) as conn:
+            rows = (
+                await conn.execute(text("SELECT id, name, country FROM clients ORDER BY id"))
+            ).all()
+        return [(str(r[0]), str(r[1]), str(r[2])) for r in rows]
+
+
+@dataclass
 class DbPastPlacements:
     """Exact-key lookups (architecture section 12): the candidate record, and other candidate
     records of the same tenant whose identity numbers have the same keyed hash."""
@@ -83,7 +98,8 @@ class DbPastPlacements:
                                  ORDER BY d.created_at DESC LIMIT 1) AS last_route
                           FROM placements p JOIN candidates c ON c.id = p.candidate_id, me
                          WHERE p.client_id = :client
-                           AND (:placement IS NULL OR p.id <> CAST(:placement AS uuid))
+                           AND (CAST(:placement AS uuid) IS NULL
+                                OR p.id <> CAST(:placement AS uuid))
                            AND (c.id = me.id
                                 OR (me.nic_hmac IS NOT NULL AND c.nic_hmac = me.nic_hmac)
                                 OR (me.passport_hmac IS NOT NULL
@@ -225,6 +241,7 @@ async def open_agent_runtime(
                         entities,
                         dense=embeddings,
                         sparse=Bm25QueryEncoder(cache_dir=search_settings.fastembed_cache_dir),
+                        clients=DbClientDirectory(db),
                     ),
                     store=ObjectStoreClean(ObjectStore.from_settings("WORKFLOW")),
                     past=DbPastPlacements(db),

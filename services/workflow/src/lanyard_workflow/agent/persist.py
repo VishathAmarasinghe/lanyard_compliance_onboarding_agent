@@ -63,6 +63,10 @@ class PassSummary(BaseModel):
     degraded_reasons: list[str] = Field(default_factory=list)
     budget_hit: str | None = None
     tool_errors: list[str] = Field(default_factory=list)
+    tool_mistakes: list[str] = Field(
+        default_factory=list,
+        description="Calls refused as the model's own mistake and retried; not a system issue.",
+    )
     draft_ids: list[str] = Field(default_factory=list)
     files_read: list[str] = Field(default_factory=list)
     extraction_document_ids: list[str] = Field(default_factory=list)
@@ -328,7 +332,8 @@ def summarise(
         ],
         degraded_reasons=run.degraded_reasons,
         budget_hit=run.budget_hit,
-        tool_errors=list(recorder.tool_errors),
+        tool_errors=recorder.outages(),
+        tool_mistakes=list(recorder.tool_mistakes),
         draft_ids=list(recorder.drafts),
         extraction_document_ids=[str(k) for k in recorder.extractions],
         chunks=list(recorder.chunks.values()),

@@ -95,7 +95,7 @@ def test_chunk_citation_prefix() -> None:
 
 
 def _reranker(handler: object) -> HttpReranker:
-    reranker = HttpReranker("http://model-server:8080")
+    reranker = HttpReranker("http://model-server:8080", retry_delay_s=0)
     reranker._client = httpx.AsyncClient(
         base_url="http://model-server:8080",
         transport=httpx.MockTransport(handler),  # type: ignore[arg-type]
@@ -130,6 +130,42 @@ async def test_reranker_client_failures_are_typed(response: httpx.Response) -> N
     reranker = _reranker(lambda request: response)
     with pytest.raises(RerankerUnavailable):
         await reranker.rerank("q", ["a", "b"])
+    await reranker.aclose()
+
+
+async def test_reranker_client_waits_for_a_server_that_is_still_loading() -> None:
+    # Production's one degraded run came right after a deploy: the model was still loading.
+    answers = iter(
+        [
+            httpx.Response(503, json={"title": "Model not loaded"}),
+            httpx.Response(200, json={"model": "m", "scores": [0.7]}),
+        ]
+    )
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return next(answers)
+
+    reranker = _reranker(handler)
+    assert await reranker.rerank("q", ["a"]) == [0.7]
+    assert len(calls) == 3  # refused, 503, then the answer
+    await reranker.aclose()
+
+
+async def test_reranker_client_gives_up_after_its_retries() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, json={"title": "Busy"})
+
+    reranker = _reranker(handler)
+    with pytest.raises(RerankerUnavailable):
+        await reranker.rerank("q", ["a"])
+    assert len(calls) == 3  # the first try and two retries
     await reranker.aclose()
 
 

@@ -40,6 +40,10 @@ class ModelServerSettings(BaseSettings):
     max_document_chars: int = Field(default=8000, ge=1, le=200_000)
     """Longer texts are refused, not cut: a silent cut would score text nobody can see."""
 
+    score_cache_size: int = Field(default=20_000, ge=0, le=1_000_000)
+    """Pair scores kept in memory (by digest); a repeated question about the same policy chunk
+    costs nothing the second time. 0 turns the cache off."""
+
     max_queue: int = Field(default=256, ge=1, le=100_000)
     """Pairs waiting at once; beyond it the server answers 503 so callers back off."""
 

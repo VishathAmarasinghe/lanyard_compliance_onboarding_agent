@@ -45,6 +45,10 @@ class IngestionSettings(BaseSettings):
     retired_versions_kept: int = Field(default=2, ge=0, le=20)
     """Retired physical collections kept per alias after a swap, for rollback."""
 
+    entity_sync_interval_s: float = Field(default=60.0, ge=0, le=86_400)
+    """How often the worker checks `entities__clients` against the `clients` table and rebuilds
+    it when a client was added or renamed (0 turns the check off)."""
+
     fastembed_cache_dir: Path | None = Field(
         default=None,
         description="FastEmbed BM25 files (baked into the image; fetched once locally).",

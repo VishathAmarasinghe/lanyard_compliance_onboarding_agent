@@ -149,6 +149,26 @@ def check_issue_age(issued: date, *, on: date, max_age_days: int, subject: str) 
     return passed("issue_age", subject, f"Issued {age} days ago (limit {max_age_days}).")
 
 
+def check_issue_date(
+    issued: date, *, today: date, subject: str, start: date | None = None
+) -> CheckResult:
+    """`issue_date_plausible`: for a document whose rules set no age limit, the issue date is
+    not in the future, and its age (today and on the start date) is stated so a person, or a
+    policy clause the rule set lacks, can judge it."""
+    if issued > today:
+        return failed(
+            "issue_date_plausible", subject, f"Issue date {issued.isoformat()} is in the future."
+        )
+    detail = f"Issued {issued.isoformat()}, {(today - issued).days} days ago"
+    if start is not None and start >= issued:
+        detail += f" and {(start - issued).days} days before the start on {start.isoformat()}"
+    return passed(
+        "issue_date_plausible",
+        subject,
+        detail + ". This case's rules set no age limit for this document.",
+    )
+
+
 def check_date_order(
     earlier: date,
     later: date,

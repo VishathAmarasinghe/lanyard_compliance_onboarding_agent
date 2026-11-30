@@ -21,11 +21,12 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from lanyard_contracts.knowledge import EntityKind, EntityPayload
 from lanyard_search_policy.encoders import DenseQueryEncoder, SparseQueryEncoder
 from lanyard_search_policy.fusion import rrf
+from py_common.entities import client_entities
 from py_common.llm import EmbeddingsUnavailable
 from py_common.vectors import ENTITY_ALIAS_PREFIX
 from pydantic import Field, ValidationError
@@ -93,8 +94,20 @@ class Resolution:
         return self.entity.entity_id if self.entity else None
 
 
+class ClientDirectory(Protocol):
+    """The tenant's clients as they are now: (id, name, country) rows from the `clients` table."""
+
+    async def clients(self, tenant_id: str) -> list[tuple[str, str, str]]: ...
+
+
 class EntityResolver:
-    """Resolves names for one process; entity lists are cached per tenant and kind."""
+    """Resolves names for one process; entity lists are cached per tenant and kind.
+
+    With a `ClientDirectory`, the client list comes from the database on every call, so a client
+    added in admin a minute ago resolves by exact and fuzzy name at once, and a deleted one never
+    does. The hybrid search step still reads `entities__clients`, which the ingestion worker keeps
+    in step with the table.
+    """
 
     def __init__(
         self,
@@ -103,10 +116,12 @@ class EntityResolver:
         dense: DenseQueryEncoder | None,
         sparse: SparseQueryEncoder,
         settings: ResolverSettings | None = None,
+        clients: ClientDirectory | None = None,
     ) -> None:
         self._qdrant = qdrant
         self._dense = dense
         self._sparse = sparse
+        self._clients = clients
         self.settings = settings or ResolverSettings()
         self._cache: dict[tuple[str, EntityKind], tuple[float, dict[str, EntityPayload]]] = {}
 
@@ -234,6 +249,9 @@ class EntityResolver:
         )
 
     async def _entities(self, tenant_id: str, kind: EntityKind) -> dict[str, EntityPayload]:
+        if kind is EntityKind.CLIENT and self._clients is not None:
+            rows = await self._clients.clients(tenant_id)
+            return {e.entity_id: e for e in client_entities(tenant_id, rows)}
         cache_key = (tenant_id, kind)
         cached = self._cache.get(cache_key)
         now = time.monotonic()

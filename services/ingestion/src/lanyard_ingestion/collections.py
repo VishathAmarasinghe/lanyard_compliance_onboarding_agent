@@ -214,6 +214,32 @@ class ScopedCollections:
         result = await self.client.count(collection_name=self.own(name), exact=True)
         return int(result.count)
 
+    async def payloads(self, tenant_id: str) -> dict[str, dict[str, Any]] | None:
+        """Every point payload in the live collection for one tenant, by `entity_id`; None when
+        the alias points nowhere yet. Used to tell whether an entity build is out of date."""
+        live = await self.active()
+        if live is None:
+            return None
+        found: dict[str, dict[str, Any]] = {}
+        offset: Any = None
+        flt = models.Filter(
+            must=[models.FieldCondition(key="tenant_id", match=models.MatchValue(value=tenant_id))]
+        )
+        while True:
+            points, offset = await self.client.scroll(
+                live,
+                scroll_filter=flt,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for point in points:
+                payload = dict(point.payload or {})
+                found[str(payload.get("entity_id"))] = payload
+            if offset is None:
+                return found
+
     async def swap(self, new: str) -> str | None:
         """Point the alias at `new` in one atomic call. Returns the collection it left."""
         self.own(new)

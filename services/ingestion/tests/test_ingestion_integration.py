@@ -611,3 +611,33 @@ async def test_the_demo_policies_and_entities_index_end_to_end(
     names = {EntityPayload.model_validate(r.payload).entity_id: r.payload for r in clients}
     assert set(names) == {"lumio", "northbank", "orbit"}
     assert "Orbit" in names["orbit"]["names"]  # type: ignore[index]
+
+
+@pytest.mark.integration
+async def test_client_entities_follow_the_clients_table(
+    pg: PgEnv, qdrant: AsyncQdrantClient
+) -> None:
+    """A client added or renamed in admin reaches `entities__clients` without anyone running
+    `entities`: the worker's sync rebuilds only when the table and the collection differ."""
+    entities = EntityIndexer(
+        db=pg.db,
+        collections=entity_collections(qdrant, CollectionTemplate(STAMP)),
+        dense=HashDense(),
+        sparse=HashSparse(),
+    )
+    first = await entities.sync_clients(TENANT)
+    assert first is not None  # no collection yet, so the first sync builds one
+    assert await entities.sync_clients(TENANT) is None  # in step: nothing to do
+
+    with pg.admin.begin() as conn:
+        conn.execute(text("UPDATE clients SET name = 'Orbit Telecom Group' WHERE id = 'orbit'"))
+    rebuilt = await entities.sync_clients(TENANT)
+    assert rebuilt is not None and rebuilt.version == first.version + 1
+    clients, _ = await qdrant.scroll("entities__clients", limit=10, with_payload=True)
+    orbit = next(
+        EntityPayload.model_validate(r.payload)
+        for r in clients
+        if (r.payload or {}).get("entity_id") == "orbit"
+    )
+    assert orbit.canonical_name == "Orbit Telecom Group"
+    assert await entities.sync_clients(TENANT) is None

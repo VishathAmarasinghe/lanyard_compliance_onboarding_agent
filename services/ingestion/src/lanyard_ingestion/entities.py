@@ -5,8 +5,9 @@ policies: an email that says "Northbank" or a degree from "UoM" finds the right 
 the wording differs. Each entity is one point whose text is every name it goes by. A build writes
 a new versioned collection and swaps the alias, like a policy build.
 
-Clients come from the `clients` table (the seeded names) plus simple variants: the slug and the
-name without a trailing company word ("Orbit Telecom" -> "Orbit"). Institutions come from
+Clients come from the `clients` table plus simple variants: the slug and the name without a
+trailing company word ("Orbit Telecom" -> "Orbit"), built by `py_common.entities`, the same
+functions the resolver's live client directory uses. Institutions come from
 `data/reference/universities.yaml`.
 """
 
@@ -17,9 +18,9 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from lanyard_contracts.common import Country
 from lanyard_contracts.knowledge import EntityKind, EntityPayload, UniversityList
 from py_common.db import Database
+from py_common.entities import client_entities, client_names
 from qdrant_client import models
 from sqlalchemy import text
 
@@ -36,52 +37,9 @@ from lanyard_ingestion.vectors import DenseEncoder, SparseEncoder, encode
 
 log = logging.getLogger(__name__)
 
+__all__ = ["EntityIndexer", "client_entities", "client_names", "institution_entities"]
+
 ENTITY_NAMESPACE = uuid.UUID("9a3c5e7f-1b2d-4f6a-8c0e-2d4f6a8c0e1b")
-_COMPANY_WORDS = {
-    "telecom",
-    "financial",
-    "finance",
-    "bank",
-    "group",
-    "ltd",
-    "limited",
-    "plc",
-    "inc",
-    "llc",
-    "technologies",
-    "technology",
-    "holdings",
-}
-
-
-def client_names(client_id: str, name: str) -> list[str]:
-    """The seeded name, the name without trailing company words, and the slug."""
-    names = [name]
-    words = name.split()
-    while len(words) > 1 and words[-1].strip(".,").lower() in _COMPANY_WORDS:
-        words = words[:-1]
-        names.append(" ".join(words))
-    names.append(client_id.replace("-", " ").replace("_", " ").title())
-    return list(dict.fromkeys(n for n in names if n))
-
-
-def client_entities(tenant_id: str, rows: list[tuple[str, str, str]]) -> list[EntityPayload]:
-    """(id, name, country) rows from `clients` as entity payloads."""
-    entities = []
-    for client_id, name, country in rows:
-        names = client_names(client_id, name)
-        entities.append(
-            EntityPayload(
-                tenant_id=tenant_id,
-                kind=EntityKind.CLIENT,
-                entity_id=client_id,
-                canonical_name=name,
-                names=names,
-                country=Country(country),
-                text="; ".join(names),
-            )
-        )
-    return entities
 
 
 def institution_entities(tenant_id: str, universities: UniversityList) -> list[EntityPayload]:
@@ -130,14 +88,38 @@ class EntityIndexer:
         self._sparse = sparse
         self._keep = retired_versions_kept
 
-    async def build_all(
-        self, tenant_id: str, universities: UniversityList | None = None
-    ) -> list[EntityBuild]:
+    async def _client_rows(self, tenant_id: str) -> list[tuple[str, str, str]]:
         async with self._db.transaction(tenant_id) as connection:
             result = await connection.execute(
                 text("SELECT id, name, country FROM clients ORDER BY id")
             )
-            rows = [(str(r[0]), str(r[1]), str(r[2])) for r in result.all()]
+            return [(str(r[0]), str(r[1]), str(r[2])) for r in result.all()]
+
+    async def sync_clients(self, tenant_id: str) -> EntityBuild | None:
+        """Rebuild `entities__clients` when the `clients` table no longer matches it.
+
+        A client added or renamed in admin must be findable by name without anyone running a
+        command, so the worker calls this on start and then on a timer. It compares the payloads
+        the table would produce with the points the live collection holds and rebuilds only when
+        they differ; a missing collection counts as different.
+        """
+        wanted = {
+            e.entity_id: e.model_dump(mode="json")
+            for e in client_entities(tenant_id, await self._client_rows(tenant_id))
+        }
+        held = await self._collections(CLIENTS_ENTITIES).payloads(tenant_id)
+        if held is not None and held == wanted:
+            return None
+        log.info(
+            "client entities out of date; rebuilding",
+            extra={"clients": len(wanted), "indexed": None if held is None else len(held)},
+        )
+        return await self.build(tenant_id, CLIENTS_ENTITIES, list(map(_payload, wanted.values())))
+
+    async def build_all(
+        self, tenant_id: str, universities: UniversityList | None = None
+    ) -> list[EntityBuild]:
+        rows = await self._client_rows(tenant_id)
         return [
             await self.build(tenant_id, CLIENTS_ENTITIES, client_entities(tenant_id, rows)),
             await self.build(
@@ -185,3 +167,7 @@ class EntityIndexer:
             log.warning("could not prune old entity collections", exc_info=True)
         log.info("entity collection built", extra={"alias": alias, "points": len(points)})
         return EntityBuild(alias, name, version, len(points), previous)
+
+
+def _payload(data: dict[str, object]) -> EntityPayload:
+    return EntityPayload.model_validate(data)

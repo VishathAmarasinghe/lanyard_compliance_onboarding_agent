@@ -58,6 +58,15 @@ class NoRuleFound:
     requirement_id: str | None
 
 
+MISTAKE_OUTCOMES = frozenset({"ToolError", "ToolNotEnabled"})
+"""Outcomes that mean the model called a tool wrongly, not that the tool is broken. Their
+subclasses `ToolTimeout` and `ToolUnavailable` report under their own names, so they stay
+outages."""
+
+MUST_LAND_TOOLS = frozenset({"request_human_review"})
+"""Signal tools whose intent must not be lost when every attempt was refused."""
+
+
 @dataclass
 class RunRecorder:
     tool_calls: list[ToolCall] = field(default_factory=list)
@@ -77,6 +86,10 @@ class RunRecorder:
     rejections: list[list[str]] = field(default_factory=list)
     """Problems the citation guard found in rejected proposals."""
     tool_errors: list[str] = field(default_factory=list)
+    """Outages: a timeout, a service down behind a tool, or a crash. Each forces review."""
+    tool_mistakes: list[str] = field(default_factory=list)
+    """Calls the tool refused as the model's own mistake (`ToolError`: a wrong document, an
+    unknown citation). The model reads the message and retries; these never force review."""
     degraded_reasons: list[str] = field(default_factory=list)
     index_versions: dict[str, str] = field(default_factory=dict)
     budget_hit: str | None = None
@@ -86,8 +99,28 @@ class RunRecorder:
 
     def tool_called(self, name: str, version: str, outcome: str, duration_ms: int) -> None:
         self.tool_calls.append(ToolCall(name, version, outcome, duration_ms))
-        if outcome != "ok":
+        if outcome == "ok":
+            return
+        if outcome in MISTAKE_OUTCOMES:
+            self.tool_mistakes.append(f"{name}: {outcome}")
+        else:
             self.tool_errors.append(f"{name}: {outcome}")
+
+    def outages(self) -> list[str]:
+        """What the gate treats as a system issue: every outage, plus a signal tool the model
+        tried and never got through (a review it asked for must not be lost to a typo in a
+        citation). A required check that never succeeds is caught by the gate on its own
+        (REQUIRED_CHECK_NOT_RUN), so other mistakes are not outages."""
+        landed = self.tools_called
+        lost = sorted(
+            {
+                entry.split(":", 1)[0]
+                for entry in self.tool_mistakes
+                if entry.split(":", 1)[0] in MUST_LAND_TOOLS
+            }
+            - landed
+        )
+        return [*self.tool_errors, *(f"{name}: never recorded" for name in lost)]
 
     # ----------------------------------------------------------------------------- facts
 

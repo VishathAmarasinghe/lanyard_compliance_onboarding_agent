@@ -23,6 +23,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from lanyard_model_server.batcher import MicroBatcher, Overloaded
+from lanyard_model_server.cache import ScoreCache
 from lanyard_model_server.scorer import Scorer
 from lanyard_model_server.settings import ModelServerSettings
 
@@ -56,6 +57,7 @@ def build_app(settings: ModelServerSettings, load_scorer: Callable[[], Scorer]) 
     """The app. `load_scorer` runs once at start-up (the model load), so tests pass a fake."""
 
     state: dict[str, object] = {}
+    cache = ScoreCache(settings.score_cache_size)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -108,13 +110,19 @@ def build_app(settings: ModelServerSettings, load_scorer: Callable[[], Scorer]) 
             return _problem(
                 422, "Document too long", f"at most {settings.max_document_chars} chars each"
             )
+        pairs = [(payload.query, d) for d in payload.documents]
+        cached = cache.get_many(pairs)
+        missing = [pair for pair, score in zip(pairs, cached, strict=True) if score is None]
         try:
-            scores = await batcher.score([(payload.query, d) for d in payload.documents])
+            fresh = await batcher.score(missing) if missing else []
         except Overloaded:
             return _problem(503, "Busy", "too many pairs waiting; retry shortly")
         except Exception:
             log.exception("rerank failed")
             return _problem(500, "Scoring failed")
+        cache.put_many(missing, fresh)
+        computed = iter(fresh)
+        scores = [score if score is not None else next(computed) for score in cached]
         response = RerankResponse(model=getattr(scorer, "model_name", ""), scores=scores)
         return JSONResponse(response.model_dump())
 

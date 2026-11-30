@@ -30,6 +30,7 @@ from lanyard_checks.dates import (
     check_birth_date,
     check_date_order,
     check_issue_age,
+    check_issue_date,
     check_not_expired,
     parse_date,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "check_id",
     "check_image_quality",
     "check_issue_age",
+    "check_issue_date",
     "check_mrz",
     "check_name_match",
     "check_names_consistent",

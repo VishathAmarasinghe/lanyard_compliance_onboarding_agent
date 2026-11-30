@@ -65,7 +65,7 @@ async def test_run_accounting_fills_every_version_and_the_cost() -> None:
         "policies__shared": "policies__shared__v2",
     }
     assert versions.policy_versions["Sri Lanka onboarding requirements summary"] == "1.0"
-    assert versions.tool_versions["propose_route"] == "1.0.0"
+    assert versions.tool_versions["propose_route"] == "1.1.0"
     assert versions.settings_version == 1 and versions.rule_set_version == 1
 
 

@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from lanyard_contracts.api import ToolRisk
 from lanyard_contracts.case import Reason
-from lanyard_contracts.common import CitationId, ReasonCode
+from lanyard_contracts.common import CitationId
+from lanyard_contracts.proposal import (
+    AgentReasonCode,
+    agent_reason_code_guide,
+    normalise_agent_reason_code,
+)
 from lanyard_contracts.settings import ApprovalMode
 from lanyard_tool_registry import ToolContext, ToolError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from lanyard_agent_tools.catalog import REGISTRY
 from lanyard_agent_tools.services import recorder_of, services_of
@@ -19,15 +24,19 @@ NO_RULE_FOUND = "NO_RULE_FOUND"
 
 
 class ReviewInput(BaseModel):
-    code: ReasonCode = Field(
-        description="Upper-snake reason code, for example NO_RULE_FOUND, NAME_MISMATCH, "
-        "SECURITY_SUSPECTED_INJECTION, MULTIPLE_IDENTITIES, LOW_CONFIDENCE, UNKNOWN_DOCUMENT.",
+    code: AgentReasonCode = Field(
+        description="The problem, from this list:\n" + agent_reason_code_guide(),
         examples=["NO_RULE_FOUND"],
     )
     text: str = Field(min_length=5, max_length=2000, description="Plain words for the reviewer.")
     citations: list[CitationId] = Field(
         min_length=1, description="chunk_id, check_id or document citation the reason rests on."
     )
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _known_code(cls, value: object) -> object:
+        return normalise_agent_reason_code(value)
 
 
 class ReviewOutput(BaseModel):
@@ -40,7 +49,7 @@ class ReviewOutput(BaseModel):
     risk=ToolRisk.SIGNAL,
     approval=ApprovalMode.AUTOMATIC,
     timeout_s=5,
-    version="1.0.0",
+    version="1.1.0",
 )
 async def request_human_review(args: ReviewInput, ctx: ToolContext) -> ReviewOutput:
     """Add a reason that sends the case to a person: no rule found, a weak or uncertain
@@ -57,7 +66,7 @@ async def request_human_review(args: ReviewInput, ctx: ToolContext) -> ReviewOut
             "cite only IDs this run returned (chunk_id, check_id, document or file citations); "
             f"unknown: {', '.join(unknown[:5])}"
         )
-    reason = Reason(code=args.code, text=args.text, citations=list(args.citations))
+    reason = Reason(code=args.code.value, text=args.text, citations=list(args.citations))
     if reason not in recorder.review_requests:
         recorder.review_requests.append(reason)
     return ReviewOutput(recorded=True, reasons_so_far=len(recorder.review_requests))

@@ -23,13 +23,19 @@ from uuid import UUID
 
 from lanyard_contracts.api import ToolRisk
 from lanyard_contracts.case import ItemState, ItemStatus, Reason, Route
-from lanyard_contracts.common import ActionType, EmailPurpose
+from lanyard_contracts.common import ActionType, CitationId, EmailPurpose
 from lanyard_contracts.documents import Evidence, ExtractedField, Extraction, FieldStatus
 from lanyard_contracts.events import Recipient
-from lanyard_contracts.proposal import ProposedAction, ProposedRoute
+from lanyard_contracts.proposal import (
+    AgentReasonCode,
+    ProposedAction,
+    ProposedRoute,
+    agent_reason_code_guide,
+    normalise_agent_reason_code,
+)
 from lanyard_contracts.settings import ApprovalMode
 from lanyard_tool_registry import ToolContext, ToolError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from lanyard_agent_tools.catalog import REGISTRY
 from lanyard_agent_tools.facts import CaseFacts
@@ -63,6 +69,27 @@ class ItemInput(BaseModel):
     )
 
 
+class ReasonInput(BaseModel):
+    """A reason as the agent gives it: a code from the closed list, plain words, citations."""
+
+    code: AgentReasonCode = Field(
+        description="The problem, from this list (a satisfied item is not a reason: give it "
+        "status satisfied in items instead):\n" + agent_reason_code_guide()
+    )
+    text: str = Field(min_length=5, max_length=2000, description="Plain words for the reviewer.")
+    citations: list[CitationId] = Field(
+        min_length=1, description="chunk_id, check_id or document citations from this run."
+    )
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _known_code(cls, value: object) -> object:
+        return normalise_agent_reason_code(value)
+
+    def to_reason(self) -> Reason:
+        return Reason(code=self.code.value, text=self.text, citations=list(self.citations))
+
+
 class ActionInput(BaseModel):
     type: ActionType
     email_purpose: EmailPurpose | None = None
@@ -75,10 +102,11 @@ class ProposalInput(BaseModel):
         "gate may make it safer, never riskier."
     )
     items: list[ItemInput] = Field(description="One entry per required item from get_client_rules.")
-    reasons: list[Reason] = Field(
+    reasons: list[ReasonInput] = Field(
         min_length=1,
-        description="Why, in plain words for the reviewer; each cites chunk_id, check_id or "
-        "document citations from this run. Quote rule text only as it appears in the chunk.",
+        description="The problems a person must act on, each citing chunk_id, check_id or "
+        "document citations from this run; for ready, one ALL_ITEMS_SATISFIED reason. Quote "
+        "rule text only as it appears in the chunk.",
     )
     actions: list[ActionInput] = Field(
         default_factory=list,
@@ -224,8 +252,20 @@ def to_proposed_route(
         else:
             actions.append(ProposedAction(type=action.type))
     return ProposedRoute(
-        route=proposal.route, items=items, reasons=list(proposal.reasons), actions=actions
+        route=proposal.route, items=items, reasons=proposal_reasons(proposal), actions=actions
     )
+
+
+def proposal_reasons(proposal: ProposalInput) -> list[Reason]:
+    """The reasons as stored. ALL_ITEMS_SATISFIED belongs to a Ready proposal only: on any other
+    route it is dropped when there are other reasons, because every reason becomes a decision a
+    reviewer must make, and "this is fine" is not one."""
+    reasons = [r.to_reason() for r in proposal.reasons]
+    if proposal.route is not Route.READY:
+        problems = [r for r in reasons if r.code != AgentReasonCode.ALL_ITEMS_SATISFIED.value]
+        if problems:
+            return problems
+    return reasons
 
 
 class ProposalRejected(ToolError):  # noqa: N818 - reads as a verdict
@@ -242,7 +282,7 @@ class ProposalRejected(ToolError):  # noqa: N818 - reads as a verdict
     risk=ToolRisk.TERMINAL,
     approval=ApprovalMode.AUTOMATIC,
     timeout_s=10,
-    version="1.0.0",
+    version="1.1.0",
     terminal=True,
 )
 async def propose_route(args: ProposalInput, ctx: ToolContext) -> ProposalOutput:
@@ -253,6 +293,8 @@ async def propose_route(args: ProposalInput, ctx: ToolContext) -> ProposalOutput
     evidence; waiting_on_candidate when something is missing or clearly fails a rule (draft the
     request first); needs_review when anything is uncertain, disagrees or has no rule;
     client_signoff when the client must approve. The policy gate decides the final route.
+    Reasons are the problems only, one per problem, each with a code from the list; what is
+    satisfied shows in items. A Ready proposal carries one ALL_ITEMS_SATISFIED reason.
     """
     services, recorder = services_of(ctx), recorder_of(ctx)
     problems = validate_proposal(args, recorder, services.facts)

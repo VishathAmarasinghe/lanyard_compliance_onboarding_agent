@@ -9,6 +9,7 @@ to known clients and recognised institutions, by exact name first and hybrid sea
 from lanyard_resolvers.names import normalise_name
 from lanyard_resolvers.reference import load_universities, match_university
 from lanyard_resolvers.resolve import (
+    ClientDirectory,
     EntityCandidate,
     EntityResolver,
     MatchMethod,
@@ -18,6 +19,7 @@ from lanyard_resolvers.resolve import (
 )
 
 __all__ = [
+    "ClientDirectory",
     "EntityCandidate",
     "EntityResolver",
     "MatchMethod",

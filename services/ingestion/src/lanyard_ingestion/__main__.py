@@ -1,7 +1,8 @@
 """The ingestion worker: `python -m lanyard_ingestion [serve|demo|entities]`.
 
-- `serve` (the default, the container's command) consumes `ingest.requested` and answers the
-  admin test search and activation on `rpc.knowledge` (SPEC-20 R20-3, R20-4).
+- `serve` (the default, the container's command) consumes `ingest.requested`, answers the
+  admin test search and activation on `rpc.knowledge` (SPEC-20 R20-3, R20-4), and keeps
+  `entities__clients` in step with the `clients` table.
 - `demo` indexes `data/policies/` and the entity lists (`make ingest-demo`).
 - `entities` rebuilds `entities__clients` and `entities__institutions`.
 
@@ -31,7 +32,7 @@ from py_common.telemetry import init_telemetry
 
 from lanyard_ingestion.demo import default_policies_dir, ingest_demo
 from lanyard_ingestion.healthcheck import HEARTBEAT_FILE
-from lanyard_ingestion.runtime import open_runtime
+from lanyard_ingestion.runtime import Runtime, open_runtime
 from lanyard_ingestion.search_rpc import QUEUE as KNOWLEDGE_QUEUE
 from lanyard_ingestion.search_rpc import open_knowledge_rpc
 from lanyard_ingestion.worker import IngestWorker
@@ -49,13 +50,34 @@ async def _heartbeat(stop: asyncio.Event) -> None:
             await asyncio.wait_for(stop.wait(), timeout=10)
 
 
-async def serve() -> None:
+async def _sync_entities(runtime: Runtime, tenant_id: str, stop: asyncio.Event) -> None:
+    """Keep `entities__clients` in step with the `clients` table: a client added or renamed in
+    admin becomes findable by `resolve_client`'s search without anyone running `entities`."""
+    interval = runtime.settings.entity_sync_interval_s
+    if interval <= 0:
+        return
+    while not stop.is_set():
+        try:
+            build = await runtime.entities.sync_clients(tenant_id)
+            if build is not None:
+                log.info(
+                    "client entities rebuilt",
+                    extra={"collection": build.collection, "points": build.points},
+                )
+        except Exception:
+            log.warning("client entity sync failed; will retry", exc_info=True)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=interval)
+
+
+async def serve(tenant_id: str) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     async with open_runtime() as runtime:
         beat = asyncio.create_task(_heartbeat(stop))
+        sync = asyncio.create_task(_sync_entities(runtime, tenant_id, stop))
         connection = None
         while connection is None and not stop.is_set():
             try:
@@ -65,6 +87,7 @@ async def serve() -> None:
                 await asyncio.sleep(5)
         if connection is None:
             beat.cancel()
+            sync.cancel()
             return
         try:
             channel = await connection.channel()
@@ -94,6 +117,7 @@ async def serve() -> None:
         finally:
             await connection.close()
             beat.cancel()
+            sync.cancel()
             log.info("ingestion worker stopped")
 
 
@@ -145,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "entities":
             asyncio.run(entities(tenant))
         else:
-            asyncio.run(serve())
+            asyncio.run(serve(tenant))
     except EmbeddingModelMismatch as error:
         log.critical("refusing to start: %s", error)
         print(f"lanyard-ingestion: refusing to start: {error}", file=sys.stderr)

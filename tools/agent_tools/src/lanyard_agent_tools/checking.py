@@ -19,6 +19,7 @@ from lanyard_checks import (
     check_birth_dates,
     check_date_order,
     check_issue_age,
+    check_issue_date,
     check_mrz,
     check_names_consistent,
     check_nic,
@@ -218,7 +219,7 @@ _ISSUE = {T.PASSPORT: "issue_date", T.NIC: "issue_date", T.POLICE_CLEARANCE: "is
     risk=ToolRisk.CODE_CHECK,
     approval=ApprovalMode.AUTOMATIC,
     timeout_s=5,
-    version="1.0.0",
+    version="1.1.0",
     always_on=False,
 )
 async def check_dates(args: DatesInput, ctx: ToolContext) -> ChecksOutput:
@@ -263,15 +264,15 @@ async def check_dates(args: DatesInput, ctx: ToolContext) -> ChecksOutput:
         )
     max_age = requirement.requirement.conditions.max_age_days if requirement else None
     if isinstance(issued, date):
+        subject = f"{document_id}/{issue_name}"
         if max_age:
             checks.append(
                 check_issue_age(
-                    issued,
-                    on=start or ctx.today,
-                    max_age_days=max_age,
-                    subject=f"{document_id}/{issue_name}",
+                    issued, on=start or ctx.today, max_age_days=max_age, subject=subject
                 )
             )
+        else:
+            checks.append(check_issue_date(issued, today=ctx.today, start=start, subject=subject))
         if isinstance(expiry, date):
             checks.append(
                 check_date_order(issued, expiry, subject=f"{document_id}/{issue_name}_order")
@@ -295,9 +296,25 @@ async def check_dates(args: DatesInput, ctx: ToolContext) -> ChecksOutput:
                 labels=("signed", "start"),
             )
         )
-    if not checks:
-        raise ToolError(f"there are no dates to check on a {kind.value}")
-    return ChecksOutput(checks=_record(ctx, checks))
+    if checks:
+        return ChecksOutput(checks=_record(ctx, checks))
+    date_fields = [
+        name
+        for name in (expiry_name, issue_name, "date_of_birth", "signed_date")
+        if name and field_of(extraction, name) is not None
+    ]
+    if date_fields:
+        # The document has date fields, but none was read: say so, as a result a reason can cite.
+        unread = inconclusive(
+            "dates_read",
+            f"{document_id}/dates",
+            f"No date could be read from this {kind.value} ({', '.join(date_fields)}).",
+        )
+        return ChecksOutput(checks=_record(ctx, [unread]))
+    return ChecksOutput(
+        checks=[],
+        note=f"A {kind.value} carries no dates this check covers; nothing to check here.",
+    )
 
 
 class FieldsInput(BaseModel):

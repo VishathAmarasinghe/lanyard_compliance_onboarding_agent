@@ -152,3 +152,28 @@ async def test_a_failed_batch_fails_every_job_in_it() -> None:
     finally:
         await batcher.stop()
     assert all(isinstance(o, RuntimeError) for o in outcomes)
+
+
+def test_a_repeated_pair_is_scored_once() -> None:
+    scorer = FakeScorer()
+    body = {"query": "police clearance age", "documents": ["clearance within 90 days", "bank"]}
+    with _client(scorer) as client:
+        first = client.post("/v1/rerank", json=body).json()["scores"]
+        assert sum(scorer.batches) == 2
+        second = client.post("/v1/rerank", json=body).json()["scores"]
+        assert sum(scorer.batches) == 2  # both pairs came from the cache
+        mixed = client.post(
+            "/v1/rerank", json={**body, "documents": ["new text", *body["documents"]]}
+        ).json()["scores"]
+    assert first == second
+    assert sum(scorer.batches) == 3  # only the new pair was scored
+    assert mixed[1:] == first  # cached and fresh scores come back in the order sent
+
+
+def test_the_score_cache_can_be_turned_off() -> None:
+    scorer = FakeScorer()
+    body = {"query": "q", "documents": ["q doc"]}
+    with _client(scorer, score_cache_size=0) as client:
+        client.post("/v1/rerank", json=body)
+        client.post("/v1/rerank", json=body)
+    assert sum(scorer.batches) == 2
