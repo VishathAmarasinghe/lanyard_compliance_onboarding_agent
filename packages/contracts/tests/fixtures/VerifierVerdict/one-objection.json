@@ -1,0 +1,10 @@
+{
+  "items_reviewed": ["lk.identity", "orbit.police_clearance"],
+  "objections": [
+    {
+      "requirement_id": "orbit.police_clearance",
+      "problem": "The police clearance is older than the policy allows.",
+      "citations": ["chunk:orbit-1-1"]
+    }
+  ]
+}

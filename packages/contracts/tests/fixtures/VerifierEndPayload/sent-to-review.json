@@ -1,0 +1,10 @@
+{
+  "outcome": "sent_to_review",
+  "objections": 1,
+  "dropped": 0,
+  "dropped_why": [],
+  "model": "gpt-6-luna",
+  "fallback": false,
+  "duration_ms": 4200,
+  "cost_usd": "0.0012"
+}

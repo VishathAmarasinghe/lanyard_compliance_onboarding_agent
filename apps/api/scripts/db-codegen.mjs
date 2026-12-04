@@ -44,6 +44,8 @@ const objects = [
   "knowledge_chats",
   "knowledge_chat_turns",
   "knowledge_chat_steps",
+  // SPEC-35: the case copilot's action cards.
+  "knowledge_chat_actions",
   "dataset_candidates",
   // SPEC-31: the agency's client defaults (read only).
   "tenants",

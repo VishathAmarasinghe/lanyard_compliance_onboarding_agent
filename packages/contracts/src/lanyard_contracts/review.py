@@ -47,6 +47,18 @@ class ReasonVerdict(StrEnum):
     REJECT = "reject"
 
 
+class CopilotSuggestionSeen(ContractModel):
+    """The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+
+    Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+    against the stored action card before forwarding, so `followed` is never the browser's word.
+    """
+
+    action_id: UUID = Field(description="The decision card (`decide_reason`) that suggested it.")
+    suggestion: ReasonVerdict
+    followed: bool = Field(description="The reviewer's decision matches the suggestion.")
+
+
 class ReasonDecision(ContractModel):
     """One reason's decision: approve clears it, edit clears it with a note, reject keeps it."""
 
@@ -59,9 +71,16 @@ class ReasonDecision(ContractModel):
         default=None, description="Why the item is not acceptable; required to reject."
     )
     note: Note | None = Field(default=None, description="Required to edit.")
+    copilot: CopilotSuggestionSeen | None = Field(
+        default=None, description="The copilot suggestion shown beside this reason, if any."
+    )
 
     @model_validator(mode="after")
     def _decision_has_what_it_needs(self) -> Self:
+        if self.copilot is not None and self.copilot.followed != (
+            self.copilot.suggestion is self.decision
+        ):
+            raise ValueError("copilot.followed must say whether the decision matches it")
         if self.decision is ReasonVerdict.REJECT and self.reject_reason_code is None:
             raise ValueError("a reject decision needs reject_reason_code")
         if self.decision is not ReasonVerdict.REJECT and self.reject_reason_code is not None:
@@ -133,6 +152,47 @@ class ReopenCase(ContractModel):
     """An admin reopens a Closed case: it returns to Checking (SPEC-20 R20-5)."""
 
     kind: Literal["reopen"] = "reopen"
+    reason: Note
+
+
+# ------------------------------------------------------------------------------- rescans
+
+
+class RescanMode(StrEnum):
+    """What a case rescan does (SPEC-35)."""
+
+    RECHECK = "recheck"
+    """Keep every reading; run the agent, the checks and the gate again."""
+    REREAD = "reread"
+    """Read every live document again, then run."""
+
+
+class RescanRequest(ContractModel):
+    """Body of `POST /cases/{id}/rescan`."""
+
+    mode: RescanMode
+    reason: Note
+
+
+class DocumentRescanRequest(ContractModel):
+    """Body of `POST /cases/{id}/documents/{document_id}/rescan`."""
+
+    reason: Note
+
+
+class RescanCase(ContractModel):
+    """Check the case again, as forwarded to the workflow (SPEC-35)."""
+
+    kind: Literal["rescan_case"] = "rescan_case"
+    mode: RescanMode
+    reason: Note
+
+
+class RescanDocument(ContractModel):
+    """Read one document again with its current type, then check the case (SPEC-35)."""
+
+    kind: Literal["rescan_document"] = "rescan_document"
+    document_id: UUID
     reason: Note
 
 
@@ -272,7 +332,9 @@ ReviewDecision = Annotated[
     | CorrectField
     | RecordRtwCheck
     | DecideApproval
-    | ReopenCase,
+    | ReopenCase
+    | RescanCase
+    | RescanDocument,
     Field(discriminator="kind"),
 ]
 """Every decision a person can send to a case, as carried by `case.review_decided`."""
@@ -308,9 +370,11 @@ __all__ = [
     "AssignPlacement",
     "BatchApprovalRequest",
     "CaseReviewDecision",
+    "CopilotSuggestionSeen",
     "CorrectField",
     "DecideApproval",
     "DecideReasons",
+    "DocumentRescanRequest",
     "EmailEdit",
     "FieldCorrection",
     "FieldPath",
@@ -319,6 +383,10 @@ __all__ = [
     "RecordRtwCheck",
     "RejectCase",
     "ReopenCase",
+    "RescanCase",
+    "RescanDocument",
+    "RescanMode",
+    "RescanRequest",
     "ReviewDecision",
     "RtwCheckRecord",
     "RtwCheckRequest",

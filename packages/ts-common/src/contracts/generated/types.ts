@@ -149,10 +149,13 @@ export interface AgentRunEvent {
   proposal?: ProposalPayload | null;
   gate?: GatePayload | null;
   end?: EndPayload | null;
+  verifier_start?: VerifierStartPayload | null;
+  verifier_item?: VerifierItemPayload | null;
+  verifier_end?: VerifierEndPayload | null;
 }
 
 /** What one line of the trail is. */
-export type AgentRunEventKind = "start" | "plan" | "thought" | "note" | "tool" | "checklist" | "rejected" | "repair" | "proposal" | "gate" | "end" | "truncated";
+export type AgentRunEventKind = "start" | "plan" | "thought" | "note" | "tool" | "checklist" | "rejected" | "repair" | "proposal" | "gate" | "end" | "truncated" | "verifier_start" | "verifier_thought" | "verifier_item" | "verifier_end";
 
 /** `GET /agent-runs/{id}/events`: a run and its events (after `after`, when given). */
 export interface AgentRunEvents {
@@ -459,6 +462,47 @@ export interface CandidateSummary {
   email?: string | null;
 }
 
+/** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
+export type CaseAction = RescanCase | RescanDocument | SetDocumentType | CorrectField | DecideReasonCard | AskForMore | Withdraw | RejectCase | AssignPlacement | DecideMessageCard | RtwCheckCard | ReopenCase;
+
+/**
+ * `POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.
+ *
+ * `action` is the card as the person edited it; only the fields a person owns may change
+ * (a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required
+ * for, and only allowed on, a right-to-work card.
+ */
+export interface CaseActionConfirm {
+  action?: CaseAction | null;
+  rtw_check?: RtwCheckRequest | null;
+}
+
+/** One action card, as the drawer shows it. */
+export interface CaseActionProposal {
+  action_id: string;
+  turn_id: string;
+  action: CaseAction;
+  /** One line, written by the copilot. */
+  summary: string;
+  /** What it will cause, worked out by code. */
+  effects?: Array<string>;
+  /** Numbers of the turn's citations that led to it. */
+  citations?: Array<number>;
+  status: CaseActionStatus;
+  /** The case version the card was proposed on. */
+  case_version: number;
+  expires_at: string;
+  created_at: string;
+  decided_at?: string | null;
+  /** The decision it became. */
+  review_id?: string | null;
+  /** What happened, in plain words. */
+  outcome?: string | null;
+}
+
+/** Where an action card is. */
+export type CaseActionStatus = "proposed" | "confirmed" | "applied" | "cancelled" | "stale" | "failed";
+
 /**
  * A case changed state or version. The workflow sends it with Postgres NOTIFY on
  * `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
@@ -475,6 +519,130 @@ export interface CaseChanged {
   version: number;
   changed_at: string;
 }
+
+/** `202`: the turn is queued; `case_chat.changed` frames follow on the stream. */
+export interface CaseChatAccepted {
+  conversation_id: string;
+  turn_id: string;
+}
+
+/** `case_chat.changed` on `/stream`, sent only to the user who asked. */
+export interface CaseChatChanged {
+  tenant_id: string;
+  user_id: string;
+  conversation_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  turn_id?: string | null;
+  action_id?: string | null;
+  status?: KnowledgeChatStatus | null;
+}
+
+/** `GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only). */
+export interface CaseChatConversation {
+  conversation_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  turns: Array<CaseChatTurn>;
+}
+
+/** `POST /cases/{id}/chat/turns/{turn_id}/feedback`. */
+export interface CaseChatFeedback {
+  value: KnowledgeChatFeedbackValue;
+  note?: string | null;
+}
+
+/** `GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first. */
+export interface CaseChatList {
+  items: Array<CaseChatConversation>;
+}
+
+/** `POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one. */
+export interface CaseChatRequest {
+  conversation_id?: string | null;
+  message: string;
+}
+
+/**
+ * Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+ * read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+ * feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+ * turn's trace.
+ */
+export interface CaseChatRequested {
+  conversation_id: string;
+  turn_id: string;
+  kind?: "answer" | "feedback" | "action";
+  /** Set for `kind: action`. */
+  action_id?: string | null;
+}
+
+/** Envelope for `case.chat.requested`. */
+export interface CaseChatRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "case.chat.requested";
+  payload: CaseChatRequested;
+}
+
+/** One line of the trail: what the copilot looked at, in words for people. */
+export interface CaseChatStep {
+  seq: number;
+  kind: CaseChatStepKind;
+  label: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+/** What a step of the copilot's "What I did" trail was. */
+export type CaseChatStepKind = "case" | "trail" | "values" | "rules" | "search" | "read" | "what_if" | "propose" | "model" | "check";
+
+/** One question, its answer and its cards. */
+export interface CaseChatTurn {
+  turn_id: string;
+  question: string;
+  status: KnowledgeChatStatus;
+  answer?: string | null;
+  citations?: Array<CaseCitation>;
+  steps?: Array<CaseChatStep>;
+  actions?: Array<CaseActionProposal>;
+  model_calls?: number;
+  cost_usd?: number | null;
+  feedback?: KnowledgeChatFeedbackValue | null;
+  feedback_note?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+/** One thing an answer rests on, numbered `[n]` in the answer in this order. */
+export interface CaseCitation {
+  kind: CaseCitationKind;
+  /** What it is, in words, for example 'Passport: expiry'. */
+  label: string;
+  /** The cited text or value (masked where personal). */
+  detail?: string | null;
+  /** A case document (values) or a policy version (passages). */
+  document_id?: string | null;
+  chunk_id?: string | null;
+  chunk_index?: number | null;
+  page?: number | null;
+  /** The agent run of a trail step. */
+  run_id?: string | null;
+  /** The trail step's number. */
+  seq?: number | null;
+}
+
+/** What an answer's citation points at. */
+export type CaseCitationKind = "reason" | "rule" | "policy" | "check" | "document" | "trail" | "what_if";
 
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
 export interface CaseDetail {
@@ -808,6 +976,20 @@ export interface ContractTypeField {
   confidence: number;
 }
 
+/**
+ * The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+ *
+ * Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+ * against the stored action card before forwarding, so `followed` is never the browser's word.
+ */
+export interface CopilotSuggestionSeen {
+  /** The decision card (`decide_reason`) that suggested it. */
+  action_id: string;
+  suggestion: ReasonVerdict;
+  /** The reviewer's decision matches the suggestion. */
+  followed: boolean;
+}
+
 /** A field correction, as forwarded to the workflow. */
 export interface CorrectField {
   kind: "correct_field";
@@ -860,6 +1042,28 @@ export interface DecideApproval {
   decision: ApprovalDecision;
 }
 
+/** Approve, edit or reject one pending outbound message of this case. */
+export interface DecideMessageCard {
+  kind: "decide_message";
+  approval_id: string;
+  decision: ApprovalDecision;
+}
+
+/**
+ * A suggested decision on one reason. Confirming fills that reason on the review form; it
+ * never submits a review.
+ */
+export interface DecideReasonCard {
+  kind: "decide_reason";
+  /** Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'. */
+  reason_code: string;
+  /** The reason's place in the packet (0-based). */
+  reason_index: number;
+  decision: ReasonVerdict;
+  reject_reason_code?: string | null;
+  note?: string | null;
+}
+
 /** One decision per reason in the review packet. */
 export interface DecideReasons {
   kind: "decide_reasons";
@@ -887,6 +1091,11 @@ export interface DegreeCertificateData {
 
 /** The typed data of one document, chosen by `document_type`. */
 export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | JoinerRosterData | UnknownDocumentData;
+
+/** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
+export interface DocumentRescanRequest {
+  reason: string;
+}
 
 /** A document on a case: a passed file, or one document split out of it. */
 export interface DocumentSummary {
@@ -984,7 +1193,7 @@ export interface EntityPayload {
 }
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope;
+export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope;
 
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export interface Evidence {
@@ -1995,6 +2204,8 @@ export interface ReasonDecision {
   reject_reason_code?: string | null;
   /** Required to edit. */
   note?: string | null;
+  /** The copilot suggestion shown beside this reason, if any. */
+  copilot?: CopilotSuggestionSeen | null;
 }
 
 /** A reviewer's decision on one reason in the review packet. */
@@ -2089,6 +2300,29 @@ export interface RequirementConditions {
   pending_allowed_until_day?: number | null;
 }
 
+/** Check the case again, as forwarded to the workflow (SPEC-35). */
+export interface RescanCase {
+  kind: "rescan_case";
+  mode: RescanMode;
+  reason: string;
+}
+
+/** Read one document again with its current type, then check the case (SPEC-35). */
+export interface RescanDocument {
+  kind: "rescan_document";
+  document_id: string;
+  reason: string;
+}
+
+/** What a case rescan does (SPEC-35). */
+export type RescanMode = "recheck" | "reread";
+
+/** Body of `POST /cases/{id}/rescan`. */
+export interface RescanRequest {
+  mode: RescanMode;
+  reason: string;
+}
+
 /** What a retention period counts from. */
 export type RetentionBasis = "days_after_close" | "days_after_start";
 
@@ -2158,7 +2392,7 @@ export interface ReviewDecidedEnvelope {
 }
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase;
+export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export interface RightToWorkEvidenceData {
@@ -2199,6 +2433,14 @@ export interface RowIssue {
   field: string;
   code: string;
   message: string;
+}
+
+/**
+ * Record the official UK right-to-work check. The card holds no values: the person who
+ * performed the check types the method, reference and result (Lanyard never performs it).
+ */
+export interface RtwCheckCard {
+  kind: "rtw_check";
 }
 
 /** A recorded right-to-work check, with the user who performed it. */
@@ -2734,6 +2976,54 @@ export interface UserUpdate {
   role: UserRole;
   active: boolean;
   client_ids?: Array<string>;
+}
+
+export interface VerifierEndPayload {
+  outcome: VerifierOutcome;
+  objections: number;
+  /** Objections the citation check removed. */
+  dropped?: number;
+  dropped_why?: Array<string>;
+  model?: string | null;
+  fallback?: boolean;
+  duration_ms: number;
+  /** A non-negative decimal amount as a string, so no precision is lost. */
+  cost_usd: string;
+}
+
+export interface VerifierItemPayload {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  objection: boolean;
+  problem?: string | null;
+  citations?: Array<string>;
+}
+
+/** One reason a satisfied item should not count, with what it rests on. */
+export interface VerifierObjection {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  /** Plain words for the reviewer. */
+  problem: string;
+  /** check_id, chunk_id or document citations taken from the evidence packet. */
+  citations: Array<string>;
+}
+
+/** How the second check (SPEC-34) ended. */
+export type VerifierOutcome = "kept_ready" | "sent_to_review" | "shadow_objected" | "unavailable" | "off";
+
+export interface VerifierStartPayload {
+  items?: Array<string>;
+  model: string;
+  fallback?: boolean;
+  mode: string;
+}
+
+/** The second check's answer (SPEC-34): no objections means it found no reason. */
+export interface VerifierVerdict {
+  /** Every satisfied item the check looked at. */
+  items_reviewed: Array<string>;
+  objections?: Array<VerifierObjection>;
 }
 
 /** Every version a run used, so any decision can be replayed (architecture section 14). */

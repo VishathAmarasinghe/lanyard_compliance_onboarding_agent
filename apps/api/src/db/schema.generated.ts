@@ -583,8 +583,46 @@ export interface InboundEmails {
   to_addresses: string[];
 }
 
+export interface KnowledgeChatActions {
+  /**
+   * CaseAction (contracts)
+   */
+  action: Json;
+  case_id: string;
+  /**
+   * The case version the card was proposed on; a newer case makes it stale
+   */
+  case_version: number;
+  citations: Generated<Json>;
+  conversation_id: string;
+  created_at: Generated<Timestamp>;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  effects: Generated<Json>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  /**
+   * What happened, in plain words
+   */
+  outcome: string | null;
+  /**
+   * The decision a confirmed card became
+   */
+  review_id: string | null;
+  status: Generated<string>;
+  summary: string;
+  tenant_id: string;
+  turn_id: string;
+  user_id: string;
+}
+
 export interface KnowledgeChats {
   as_of: string;
+  /**
+   * The case a copilot conversation is about; deleted with it
+   */
+  case_id: string | null;
   /**
    * Null: shared policies only
    */
@@ -594,6 +632,10 @@ export interface KnowledgeChats {
   created_at: Generated<Timestamp>;
   document_ids: string[];
   id: Generated<string>;
+  /**
+   * knowledge: the policy test drawer; case: the case copilot (SPEC-35)
+   */
+  kind: Generated<string>;
   tenant_id: string;
   updated_at: Generated<Timestamp>;
   user_id: string;
@@ -967,6 +1009,7 @@ export interface DB {
   dataset_candidates: DatasetCandidates;
   email_templates: EmailTemplates;
   inbound_emails: InboundEmails;
+  knowledge_chat_actions: KnowledgeChatActions;
   knowledge_chat_steps: KnowledgeChatSteps;
   knowledge_chat_turns: KnowledgeChatTurns;
   knowledge_chats: KnowledgeChats;

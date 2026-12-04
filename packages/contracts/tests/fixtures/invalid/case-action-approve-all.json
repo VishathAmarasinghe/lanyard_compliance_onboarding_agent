@@ -1,0 +1,19 @@
+{
+  "model": "CaseActionProposal",
+  "error": "action: Input tag 'approve_all' found using 'kind' does not match any of the expected tags: 'rescan_case', 'rescan_document', 'set_document_type', 'correct_field', 'decide_reason', 'ask_for_more', 'withdraw', 'reject', 'assign_placement', 'decide_message', 'rtw_check', 'reopen'",
+  "rejected_by_zod": true,
+  "data": {
+    "action_id": "0193a1b2-0000-7000-8000-0000000000a1",
+    "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+    "action": {
+      "kind": "approve_all"
+    },
+    "summary": "Approve every reason",
+    "effects": [],
+    "citations": [],
+    "status": "proposed",
+    "case_version": 7,
+    "expires_at": "2026-12-02T09:15:00Z",
+    "created_at": "2026-12-02T09:00:00Z"
+  }
+}

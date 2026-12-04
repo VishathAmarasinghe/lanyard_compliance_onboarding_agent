@@ -58,6 +58,7 @@ class EventType(StrEnum):
     ACTION_REQUESTED = "action.requested"
     INGEST_REQUESTED = "ingest.requested"
     KNOWLEDGE_CHAT_REQUESTED = "knowledge.chat.requested"
+    CASE_CHAT_REQUESTED = "case.chat.requested"
 
 
 # ------------------------------------------------------------------------------------ scanning
@@ -334,6 +335,18 @@ class KnowledgeChatRequested(ContractModel):
     kind: Literal["answer", "feedback"] = "answer"
 
 
+class CaseChatRequested(ContractModel):
+    """Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+    read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+    feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+    turn's trace."""
+
+    conversation_id: UUID
+    turn_id: UUID
+    kind: Literal["answer", "feedback", "action"] = "answer"
+    action_id: UUID | None = Field(default=None, description="Set for `kind: action`.")
+
+
 # ---------------------------------------------------------------------------------- envelopes
 
 
@@ -407,6 +420,13 @@ class KnowledgeChatRequestedEnvelope(EnvelopeBase):
     payload: KnowledgeChatRequested
 
 
+class CaseChatRequestedEnvelope(EnvelopeBase):
+    """Envelope for `case.chat.requested`."""
+
+    type: Literal[EventType.CASE_CHAT_REQUESTED] = EventType.CASE_CHAT_REQUESTED
+    payload: CaseChatRequested
+
+
 AnyEnvelope = Annotated[
     ScanRequestedEnvelope
     | ScanPassedEnvelope
@@ -417,7 +437,8 @@ AnyEnvelope = Annotated[
     | TimerFiredEnvelope
     | ActionRequestedEnvelope
     | IngestRequestedEnvelope
-    | KnowledgeChatRequestedEnvelope,
+    | KnowledgeChatRequestedEnvelope
+    | CaseChatRequestedEnvelope,
     Field(discriminator="type"),
 ]
 
@@ -439,6 +460,7 @@ EventPayload = (
     | ActionRequested
     | IngestRequested
     | KnowledgeChatRequested
+    | CaseChatRequested
 )
 
 _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
@@ -452,6 +474,7 @@ _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
     ActionRequested: ActionRequestedEnvelope,
     IngestRequested: IngestRequestedEnvelope,
     KnowledgeChatRequested: KnowledgeChatRequestedEnvelope,
+    CaseChatRequested: CaseChatRequestedEnvelope,
 }
 
 
@@ -494,6 +517,8 @@ __all__ = [
     "ActionRequestedEnvelope",
     "AnyEnvelope",
     "AppendSheetRowAction",
+    "CaseChatRequested",
+    "CaseChatRequestedEnvelope",
     "Envelope",
     "EventPayload",
     "EventType",

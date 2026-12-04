@@ -51,7 +51,7 @@ export const AgentRunChangedSchema = z.strictObject({
 }) satisfies z.ZodType<T.AgentRunChanged>;
 
 /** What one line of the trail is. */
-export const AgentRunEventKindSchema = z.enum(["start", "plan", "thought", "note", "tool", "checklist", "rejected", "repair", "proposal", "gate", "end", "truncated"]) satisfies z.ZodType<T.AgentRunEventKind>;
+export const AgentRunEventKindSchema = z.enum(["start", "plan", "thought", "note", "tool", "checklist", "rejected", "repair", "proposal", "gate", "end", "truncated", "verifier_start", "verifier_thought", "verifier_item", "verifier_end"]) satisfies z.ZodType<T.AgentRunEventKind>;
 
 export const AgentRunStatusSchema = z.enum(["running", "proposed", "invalid_output", "model_refused", "budget", "model_unavailable"]) satisfies z.ZodType<T.AgentRunStatus>;
 
@@ -141,6 +141,40 @@ export const CandidateSummarySchema = z.strictObject({
   email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
 }) satisfies z.ZodType<T.CandidateSummary>;
 
+/** Where an action card is. */
+export const CaseActionStatusSchema = z.enum(["proposed", "confirmed", "applied", "cancelled", "stale", "failed"]) satisfies z.ZodType<T.CaseActionStatus>;
+
+/** `202`: the turn is queued; `case_chat.changed` frames follow on the stream. */
+export const CaseChatAcceptedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+}) satisfies z.ZodType<T.CaseChatAccepted>;
+
+/** `POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one. */
+export const CaseChatRequestSchema = z.strictObject({
+  conversation_id: z.uuid().nullable().default(null),
+  message: z.string().min(2).max(2000),
+}) satisfies z.ZodType<T.CaseChatRequest>;
+
+/**
+ * Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+ * read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+ * feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+ * turn's trace.
+ */
+export const CaseChatRequestedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+  kind: z.enum(["answer", "feedback", "action"]).default("answer"),
+  action_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatRequested>;
+
+/** What a step of the copilot's "What I did" trail was. */
+export const CaseChatStepKindSchema = z.enum(["case", "trail", "values", "rules", "search", "read", "what_if", "propose", "model", "check"]) satisfies z.ZodType<T.CaseChatStepKind>;
+
+/** What an answer's citation points at. */
+export const CaseCitationKindSchema = z.enum(["reason", "rule", "policy", "check", "document", "trail", "what_if"]) satisfies z.ZodType<T.CaseCitationKind>;
+
 /** The seven case states (architecture section 8). Only the workflow changes state. */
 export const CaseStateSchema = z.enum(["received", "checking", "waiting_on_candidate", "needs_review", "client_signoff", "ready", "closed"]) satisfies z.ZodType<T.CaseState>;
 
@@ -181,6 +215,11 @@ export const DecisionAcceptedSchema = z.strictObject({
   review_id: z.uuid(),
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
 }) satisfies z.ZodType<T.DecisionAccepted>;
+
+/** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
+export const DocumentRescanRequestSchema = z.strictObject({
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.DocumentRescanRequest>;
 
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
 export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
@@ -463,6 +502,16 @@ export const ReopenRequestSchema = z.strictObject({
   reason: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.ReopenRequest>;
 
+/** Read one document again with its current type, then check the case (SPEC-35). */
+export const RescanDocumentSchema = z.strictObject({
+  kind: z.literal("rescan_document"),
+  document_id: z.uuid(),
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanDocument>;
+
+/** What a case rescan does (SPEC-35). */
+export const RescanModeSchema = z.enum(["recheck", "reread"]) satisfies z.ZodType<T.RescanMode>;
+
 /** What a retention period counts from. */
 export const RetentionBasisSchema = z.enum(["days_after_close", "days_after_start"]) satisfies z.ZodType<T.RetentionBasis>;
 
@@ -498,6 +547,14 @@ export const RowIssueSchema = z.strictObject({
   code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
   message: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.RowIssue>;
+
+/**
+ * Record the official UK right-to-work check. The card holds no values: the person who
+ * performed the check types the method, reference and result (Lanyard never performs it).
+ */
+export const RtwCheckCardSchema = z.strictObject({
+  kind: z.literal("rtw_check"),
+}) satisfies z.ZodType<T.RtwCheckCard>;
 
 /** What a candidate offered as UK right-to-work evidence. */
 export const RtwEvidenceKindSchema = z.enum(["passport", "share_code", "brp", "other"]) satisfies z.ZodType<T.RtwEvidenceKind>;
@@ -613,6 +670,30 @@ export const UploadPurposeSchema = z.enum(["case", "policy"]) satisfies z.ZodTyp
 
 /** Account roles (REVIEW C09). Client HR has no account; it uses signed links. */
 export const UserRoleSchema = z.enum(["coordinator", "compliance_lead", "admin"]) satisfies z.ZodType<T.UserRole>;
+
+export const VerifierItemPayloadSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  objection: z.boolean(),
+  problem: z.string().max(2000).nullable().default(null),
+  citations: z.array(z.string().min(1).max(200)).optional(),
+}) satisfies z.ZodType<T.VerifierItemPayload>;
+
+/** One reason a satisfied item should not count, with what it rests on. */
+export const VerifierObjectionSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  problem: z.string().min(1).max(2000),
+  citations: z.array(z.string().min(1).max(200)).min(1),
+}) satisfies z.ZodType<T.VerifierObjection>;
+
+/** How the second check (SPEC-34) ended. */
+export const VerifierOutcomeSchema = z.enum(["kept_ready", "sent_to_review", "shadow_objected", "unavailable", "off"]) satisfies z.ZodType<T.VerifierOutcome>;
+
+export const VerifierStartPayloadSchema = z.strictObject({
+  items: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
+  model: z.string().min(1).max(200),
+  fallback: z.boolean().default(false),
+  mode: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.VerifierStartPayload>;
 
 /** Every version a run used, so any decision can be replayed (architecture section 14). */
 export const VersionsUsedSchema = z.strictObject({
@@ -749,6 +830,59 @@ export const CaseChangedSchema = z.strictObject({
   changed_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.CaseChanged>;
 
+/** `case_chat.changed` on `/stream`, sent only to the user who asked. */
+export const CaseChatChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  user_id: z.uuid(),
+  conversation_id: z.uuid(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  turn_id: z.uuid().nullable().default(null),
+  action_id: z.uuid().nullable().default(null),
+  status: KnowledgeChatStatusSchema.nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatChanged>;
+
+/** `POST /cases/{id}/chat/turns/{turn_id}/feedback`. */
+export const CaseChatFeedbackSchema = z.strictObject({
+  value: KnowledgeChatFeedbackValueSchema,
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatFeedback>;
+
+/** Envelope for `case.chat.requested`. */
+export const CaseChatRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("case.chat.requested"),
+  payload: CaseChatRequestedSchema,
+}) satisfies z.ZodType<T.CaseChatRequestedEnvelope>;
+
+/** One line of the trail: what the copilot looked at, in words for people. */
+export const CaseChatStepSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: CaseChatStepKindSchema,
+  label: z.string().min(1).max(300),
+  detail: z.string().max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.CaseChatStep>;
+
+/** One thing an answer rests on, numbered `[n]` in the answer in this order. */
+export const CaseCitationSchema = z.strictObject({
+  kind: CaseCitationKindSchema,
+  label: z.string().min(1).max(200),
+  detail: z.string().min(1).max(2000).nullable().default(null),
+  document_id: z.uuid().nullable().default(null),
+  chunk_id: z.string().min(1).max(200).nullable().default(null),
+  chunk_index: z.number().int().gte(0).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  run_id: z.uuid().nullable().default(null),
+  seq: z.number().int().gte(0).nullable().default(null),
+}) satisfies z.ZodType<T.CaseCitation>;
+
 /** One entry of the case's append-only history. */
 export const CaseEventSchema = z.strictObject({
   seq: z.number().int().gte(1),
@@ -835,6 +969,18 @@ export const ClientInfoSchema = z.strictObject({
   updated_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.ClientInfo>;
 
+/**
+ * The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+ *
+ * Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+ * against the stored action card before forwarding, so `followed` is never the browser's word.
+ */
+export const CopilotSuggestionSeenSchema = z.strictObject({
+  action_id: z.uuid(),
+  suggestion: ReasonVerdictSchema,
+  followed: z.boolean(),
+}) satisfies z.ZodType<T.CopilotSuggestionSeen>;
+
 /** A field correction, as forwarded to the workflow. */
 export const CorrectFieldSchema = z.strictObject({
   kind: z.literal("correct_field"),
@@ -849,6 +995,19 @@ export const CurrentUserSchema = z.strictObject({
   role: UserRoleSchema,
   client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
 }) satisfies z.ZodType<T.CurrentUser>;
+
+/**
+ * A suggested decision on one reason. Confirming fills that reason on the review form; it
+ * never submits a review.
+ */
+export const DecideReasonCardSchema = z.strictObject({
+  kind: z.literal("decide_reason"),
+  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
+  reason_index: z.number().int().gte(0),
+  decision: ReasonVerdictSchema,
+  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DecideReasonCard>;
 
 /** A document on a case: a passed file, or one document split out of it. */
 export const DocumentSummarySchema = z.strictObject({
@@ -1263,15 +1422,6 @@ export const ReadinessResponseSchema = z.strictObject({
   checks: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/), ReadinessStatusSchema),
 }) satisfies z.ZodType<T.ReadinessResponse>;
 
-/** One reason's decision: approve clears it, edit clears it with a note, reject keeps it. */
-export const ReasonDecisionSchema = z.strictObject({
-  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
-  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
-  decision: ReasonVerdictSchema,
-  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
-  note: z.string().min(1).max(2000).nullable().default(null),
-}) satisfies z.ZodType<T.ReasonDecision>;
-
 /** A next action in the case record. */
 export const RecordActionSchema = z.strictObject({
   type: ActionTypeSchema,
@@ -1302,6 +1452,19 @@ export const RequirementConditionsSchema = z.strictObject({
   accepted_types: z.array(DocumentTypeSchema).optional(),
   pending_allowed_until_day: z.number().int().gte(1).nullable().default(null),
 }) satisfies z.ZodType<T.RequirementConditions>;
+
+/** Check the case again, as forwarded to the workflow (SPEC-35). */
+export const RescanCaseSchema = z.strictObject({
+  kind: z.literal("rescan_case"),
+  mode: RescanModeSchema,
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanCase>;
+
+/** Body of `POST /cases/{id}/rescan`. */
+export const RescanRequestSchema = z.strictObject({
+  mode: RescanModeSchema,
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanRequest>;
 
 /** When a client's candidate documents are deleted. The audit log is kept. */
 export const RetentionRuleSchema = z.strictObject({
@@ -1467,6 +1630,23 @@ export const UserUpdateSchema = z.strictObject({
   active: z.boolean(),
   client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
 }) satisfies z.ZodType<T.UserUpdate>;
+
+export const VerifierEndPayloadSchema = z.strictObject({
+  outcome: VerifierOutcomeSchema,
+  objections: z.number().int().gte(0),
+  dropped: z.number().int().gte(0).default(0),
+  dropped_why: z.array(z.string().min(1).max(500)).optional(),
+  model: z.string().min(1).max(200).nullable().default(null),
+  fallback: z.boolean().default(false),
+  duration_ms: z.number().int().gte(0),
+  cost_usd: z.string().regex(/^[0-9]+(\.[0-9]{1,6})?$/),
+}) satisfies z.ZodType<T.VerifierEndPayload>;
+
+/** The second check's answer (SPEC-34): no objections means it found no reason. */
+export const VerifierVerdictSchema = z.strictObject({
+  items_reviewed: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)),
+  objections: z.array(VerifierObjectionSchema).optional(),
+}) satisfies z.ZodType<T.VerifierVerdict>;
 
 /** The parameters of one outbound action, chosen by `type`. */
 export const ActionParamsSchema = z.discriminatedUnion("type", [SaveRecordActionSchema, SendEmailActionSchema, NotifySlackActionSchema, AppendSheetRowActionSchema, UpdateClientSystemActionSchema]) satisfies z.ZodType<T.ActionParams>;
@@ -1658,11 +1838,12 @@ export const DecideApprovalSchema = z.strictObject({
   decision: ApprovalDecisionSchema,
 }) satisfies z.ZodType<T.DecideApproval>;
 
-/** One decision per reason in the review packet. */
-export const DecideReasonsSchema = z.strictObject({
-  kind: z.literal("decide_reasons"),
-  decisions: z.array(ReasonDecisionSchema).min(1),
-}) satisfies z.ZodType<T.DecideReasons>;
+/** Approve, edit or reject one pending outbound message of this case. */
+export const DecideMessageCardSchema = z.strictObject({
+  kind: z.literal("decide_message"),
+  approval_id: z.uuid(),
+  decision: ApprovalDecisionSchema,
+}) satisfies z.ZodType<T.DecideMessageCard>;
 
 /** The scan result for one file: passed with a clean copy, or failed with a reason. */
 export const FileVerdictSchema = z.discriminatedUnion("status", [PassedVerdictSchema, FailedVerdictSchema]) satisfies z.ZodType<T.FileVerdict>;
@@ -1839,6 +2020,16 @@ export const ProposalPayloadSchema = z.strictObject({
   reasons: z.array(TrailReasonSchema).optional(),
   drafts: z.number().int().gte(0).default(0),
 }) satisfies z.ZodType<T.ProposalPayload>;
+
+/** One reason's decision: approve clears it, edit clears it with a note, reject keeps it. */
+export const ReasonDecisionSchema = z.strictObject({
+  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
+  decision: ReasonVerdictSchema,
+  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
+  note: z.string().min(1).max(2000).nullable().default(null),
+  copilot: CopilotSuggestionSeenSchema.nullable().default(null),
+}) satisfies z.ZodType<T.ReasonDecision>;
 
 /** A right-to-work check record, as forwarded to the workflow. */
 export const RecordRtwCheckSchema = z.strictObject({
@@ -2023,6 +2214,9 @@ export const AgentRunEventSchema = z.strictObject({
   proposal: ProposalPayloadSchema.nullable().default(null),
   gate: GatePayloadSchema.nullable().default(null),
   end: EndPayloadSchema.nullable().default(null),
+  verifier_start: VerifierStartPayloadSchema.nullable().default(null),
+  verifier_item: VerifierItemPayloadSchema.nullable().default(null),
+  verifier_end: VerifierEndPayloadSchema.nullable().default(null),
 }) satisfies z.ZodType<T.AgentRunEvent>;
 
 /** A background-check consent form. */
@@ -2067,8 +2261,8 @@ export const CandidateRecordSchema = z.strictObject({
   passport_number: RecordValueSchema.nullable().default(null),
 }) satisfies z.ZodType<T.CandidateRecord>;
 
-/** Body of `POST /cases/{id}/review`. */
-export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
+/** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
+export const CaseActionSchema = z.discriminatedUnion("kind", [RescanCaseSchema, RescanDocumentSchema, SetDocumentTypeSchema, CorrectFieldSchema, DecideReasonCardSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, DecideMessageCardSchema, RtwCheckCardSchema, ReopenCaseSchema]) satisfies z.ZodType<T.CaseAction>;
 
 /** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
 export const ClientRulesUpdateSchema = z.strictObject({
@@ -2083,6 +2277,12 @@ export const ClientSettingsResponseSchema = z.strictObject({
   effective_from: z.iso.datetime({ offset: true }),
   settings: ClientSettingsSchema,
 }) satisfies z.ZodType<T.ClientSettingsResponse>;
+
+/** One decision per reason in the review packet. */
+export const DecideReasonsSchema = z.strictObject({
+  kind: z.literal("decide_reasons"),
+  decisions: z.array(ReasonDecisionSchema).min(1),
+}) satisfies z.ZodType<T.DecideReasons>;
 
 /** A degree certificate. */
 export const DegreeCertificateDataSchema = z.strictObject({
@@ -2220,9 +2420,6 @@ export const ProposedRouteSchema = z.strictObject({
   actions: z.array(ProposedActionSchema).optional(),
 }) satisfies z.ZodType<T.ProposedRoute>;
 
-/** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema]) satisfies z.ZodType<T.ReviewDecision>;
-
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export const RightToWorkEvidenceDataSchema = z.strictObject({
   document_type: z.literal("right_to_work_evidence"),
@@ -2354,6 +2551,35 @@ export const AgentRunEventsSchema = z.strictObject({
 }) satisfies z.ZodType<T.AgentRunEvents>;
 
 /**
+ * `POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.
+ *
+ * `action` is the card as the person edited it; only the fields a person owns may change
+ * (a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required
+ * for, and only allowed on, a right-to-work card.
+ */
+export const CaseActionConfirmSchema = z.strictObject({
+  action: CaseActionSchema.nullable().default(null),
+  rtw_check: RtwCheckRequestSchema.nullable().default(null),
+}) satisfies z.ZodType<T.CaseActionConfirm>;
+
+/** One action card, as the drawer shows it. */
+export const CaseActionProposalSchema = z.strictObject({
+  action_id: z.uuid(),
+  turn_id: z.uuid(),
+  action: CaseActionSchema,
+  summary: z.string().min(1).max(200),
+  effects: z.array(z.string().min(1).max(200)).max(8).optional(),
+  citations: z.array(z.number().int()).optional(),
+  status: CaseActionStatusSchema,
+  case_version: z.number().int().gte(0),
+  expires_at: z.iso.datetime({ offset: true }),
+  created_at: z.iso.datetime({ offset: true }),
+  decided_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  review_id: z.uuid().nullable().default(null),
+  outcome: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.CaseActionProposal>;
+
+/**
  * The case as one JSON record: what was found, checked against which rule, and why the
  * case took its route (PRD "Data captured", REVIEW G04). Written to the placement on save.
  */
@@ -2375,6 +2601,9 @@ export const CaseRecordSchema = z.strictObject({
   cost: CostSummarySchema,
   generated_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.CaseRecord>;
+
+/** Body of `POST /cases/{id}/review`. */
+export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
 
 /** `GET /admin/clients/{id}/rules`: the client's rule sets, newest version first. */
 export const ClientRulesResponseSchema = z.strictObject({
@@ -2399,18 +2628,30 @@ export const FilesReadyEnvelopeSchema = z.strictObject({
   payload: FilesReadySchema,
 }) satisfies z.ZodType<T.FilesReadyEnvelope>;
 
-/** A person decided something on a case; the workflow resumes the paused thread with it. */
-export const ReviewDecidedSchema = z.strictObject({
-  review_id: z.uuid(),
-  reviewer_id: z.uuid(),
-  decided_at: z.iso.datetime({ offset: true }),
-  decision: ReviewDecisionSchema,
-}) satisfies z.ZodType<T.ReviewDecided>;
+/** Every decision a person can send to a case, as carried by `case.review_decided`. */
+export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema]) satisfies z.ZodType<T.ReviewDecision>;
 
 /** `GET /admin/rules/history`: every version of one layer, newest first. */
 export const RuleSetHistorySchema = z.strictObject({
   items: z.array(RuleSetSchema),
 }) satisfies z.ZodType<T.RuleSetHistory>;
+
+/** One question, its answer and its cards. */
+export const CaseChatTurnSchema = z.strictObject({
+  turn_id: z.uuid(),
+  question: z.string().min(2).max(2000),
+  status: KnowledgeChatStatusSchema,
+  answer: z.string().max(20000).nullable().default(null),
+  citations: z.array(CaseCitationSchema).optional(),
+  steps: z.array(CaseChatStepSchema).optional(),
+  actions: z.array(CaseActionProposalSchema).optional(),
+  model_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.number().gte(0).nullable().default(null),
+  feedback: KnowledgeChatFeedbackValueSchema.nullable().default(null),
+  feedback_note: z.string().min(1).max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatTurn>;
 
 /** One document read from a file: its pages, its typed data and any security flags. */
 export const ExtractionSchema = z.strictObject({
@@ -2423,19 +2664,20 @@ export const ExtractionSchema = z.strictObject({
   security_flags: z.array(SecurityFlagSchema).optional(),
 }) satisfies z.ZodType<T.Extraction>;
 
-/** Envelope for `case.review_decided`. */
-export const ReviewDecidedEnvelopeSchema = z.strictObject({
-  message_id: z.uuid(),
-  schema_version: z.literal(1).default(1),
-  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+/** A person decided something on a case; the workflow resumes the paused thread with it. */
+export const ReviewDecidedSchema = z.strictObject({
+  review_id: z.uuid(),
+  reviewer_id: z.uuid(),
+  decided_at: z.iso.datetime({ offset: true }),
+  decision: ReviewDecisionSchema,
+}) satisfies z.ZodType<T.ReviewDecided>;
+
+/** `GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only). */
+export const CaseChatConversationSchema = z.strictObject({
+  conversation_id: z.uuid(),
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
-  expected_case_version: z.number().int().gte(0),
-  occurred_at: z.iso.datetime({ offset: true }),
-  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
-  idempotency_key: z.string().min(1).max(255),
-  type: z.literal("case.review_decided"),
-  payload: ReviewDecidedSchema,
-}) satisfies z.ZodType<T.ReviewDecidedEnvelope>;
+  turns: z.array(CaseChatTurnSchema),
+}) satisfies z.ZodType<T.CaseChatConversation>;
 
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
 export const CaseDetailSchema = z.strictObject({
@@ -2478,5 +2720,24 @@ export const CaseDetailSchema = z.strictObject({
   sender_verified: z.boolean().nullable().default(null),
 }) satisfies z.ZodType<T.CaseDetail>;
 
+/** Envelope for `case.review_decided`. */
+export const ReviewDecidedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  expected_case_version: z.number().int().gte(0),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("case.review_decided"),
+  payload: ReviewDecidedSchema,
+}) satisfies z.ZodType<T.ReviewDecidedEnvelope>;
+
+/** `GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first. */
+export const CaseChatListSchema = z.strictObject({
+  items: z.array(CaseChatConversationSchema),
+}) satisfies z.ZodType<T.CaseChatList>;
+
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;
+export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;

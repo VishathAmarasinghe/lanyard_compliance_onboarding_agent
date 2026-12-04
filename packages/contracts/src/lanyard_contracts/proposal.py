@@ -13,7 +13,15 @@ from typing import Annotated, Self
 from pydantic import Field, StringConstraints, model_validator
 
 from lanyard_contracts.case import ItemState, ItemStatus, Reason, Route
-from lanyard_contracts.common import ActionType, ContractModel, EmailPurpose, ReasonCode
+from lanyard_contracts.common import (
+    ActionType,
+    CitationId,
+    ContractModel,
+    EmailPurpose,
+    Note,
+    ReasonCode,
+    RequirementId,
+)
 from lanyard_contracts.events import Recipient
 
 
@@ -154,6 +162,45 @@ def agent_reason_code_guide() -> str:
     return "\n".join(f"{code.value}: {text}" for code, text in AGENT_REASON_CODE_HELP.items())
 
 
+# ------------------------------------------------------------------------------ the second check
+
+VERIFIER_OBJECTION = "VERIFIER_OBJECTION"
+"""A reason the second check found that a Ready case should not be Ready (SPEC-34). Written by
+the verifier, never by the agent: it is not in `AgentReasonCode`."""
+
+VERIFIER_UNAVAILABLE = "VERIFIER_UNAVAILABLE"
+"""The second check could not run (error, timeout, refusal, invalid output): a system issue, so
+the case is not Ready (it fails safe)."""
+
+
+class VerifierMode(StrEnum):
+    """`VERIFIER_MODE`: off; shadow (record the verdict, change nothing); enforce."""
+
+    OFF = "off"
+    SHADOW = "shadow"
+    ENFORCE = "enforce"
+
+
+class VerifierObjection(ContractModel):
+    """One reason a satisfied item should not count, with what it rests on."""
+
+    requirement_id: RequirementId
+    problem: Note = Field(description="Plain words for the reviewer.")
+    citations: list[CitationId] = Field(
+        min_length=1,
+        description="check_id, chunk_id or document citations taken from the evidence packet.",
+    )
+
+
+class VerifierVerdict(ContractModel):
+    """The second check's answer (SPEC-34): no objections means it found no reason."""
+
+    items_reviewed: list[RequirementId] = Field(
+        description="Every satisfied item the check looked at."
+    )
+    objections: list[VerifierObjection] = Field(default_factory=list)
+
+
 class ProposedAction(ContractModel):
     """An action the agent proposes. Types only: the harness adds idempotency keys."""
 
@@ -194,6 +241,8 @@ class ProposedRoute(ContractModel):
 
 __all__ = [
     "AGENT_REASON_CODE_HELP",
+    "VERIFIER_OBJECTION",
+    "VERIFIER_UNAVAILABLE",
     "AgentReasonCode",
     "ItemState",
     "ItemStatus",
@@ -201,6 +250,9 @@ __all__ = [
     "ProposedRoute",
     "Reason",
     "Route",
+    "VerifierMode",
+    "VerifierObjection",
+    "VerifierVerdict",
     "agent_reason_code_guide",
     "normalise_agent_reason_code",
 ]

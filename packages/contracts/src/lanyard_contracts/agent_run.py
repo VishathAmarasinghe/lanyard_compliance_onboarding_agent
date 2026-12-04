@@ -56,6 +56,10 @@ class AgentRunEventKind(StrEnum):
     GATE = "gate"
     END = "end"
     TRUNCATED = "truncated"
+    VERIFIER_START = "verifier_start"
+    VERIFIER_THOUGHT = "verifier_thought"
+    VERIFIER_ITEM = "verifier_item"
+    VERIFIER_END = "verifier_end"
 
 
 class ToolOutcome(StrEnum):
@@ -135,6 +139,41 @@ class EndPayload(ContractModel):
     repairs: int = Field(default=0, ge=0)
 
 
+class VerifierOutcome(StrEnum):
+    """How the second check (SPEC-34) ended."""
+
+    KEPT_READY = "kept_ready"
+    SENT_TO_REVIEW = "sent_to_review"
+    SHADOW_OBJECTED = "shadow_objected"
+    UNAVAILABLE = "unavailable"
+    OFF = "off"
+
+
+class VerifierStartPayload(ContractModel):
+    items: list[RequirementId] = Field(default_factory=list)
+    model: ShortText
+    fallback: bool = False
+    mode: ShortText
+
+
+class VerifierItemPayload(ContractModel):
+    requirement_id: RequirementId
+    objection: bool
+    problem: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    citations: list[ProducedId] = Field(default_factory=list)
+
+
+class VerifierEndPayload(ContractModel):
+    outcome: VerifierOutcome
+    objections: int = Field(ge=0)
+    dropped: int = Field(default=0, ge=0, description="Objections the citation check removed.")
+    dropped_why: list[ProblemText] = Field(default_factory=list)
+    model: ShortText | None = None
+    fallback: bool = False
+    duration_ms: int = Field(ge=0)
+    cost_usd: Money
+
+
 class AgentRunEvent(ContractModel):
     """One line of a run's trail, in order."""
 
@@ -166,6 +205,9 @@ class AgentRunEvent(ContractModel):
     proposal: ProposalPayload | None = None
     gate: GatePayload | None = None
     end: EndPayload | None = None
+    verifier_start: VerifierStartPayload | None = None
+    verifier_item: VerifierItemPayload | None = None
+    verifier_end: VerifierEndPayload | None = None
 
 
 class AgentRunHeader(ContractModel):
@@ -227,4 +269,8 @@ __all__ = [
     "ToolOutcome",
     "TrailItem",
     "TrailReason",
+    "VerifierEndPayload",
+    "VerifierItemPayload",
+    "VerifierOutcome",
+    "VerifierStartPayload",
 ]

@@ -1,0 +1,6 @@
+{
+  "items": ["lk.identity", "agency.contract"],
+  "model": "gpt-6-luna",
+  "fallback": false,
+  "mode": "shadow"
+}

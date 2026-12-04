@@ -766,6 +766,39 @@
             }
           ],
           "default": null
+        },
+        "verifier_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStartPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verifier_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierItemPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verifier_end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierEndPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -791,7 +824,11 @@
         "proposal",
         "gate",
         "end",
-        "truncated"
+        "truncated",
+        "verifier_start",
+        "verifier_thought",
+        "verifier_item",
+        "verifier_end"
       ],
       "title": "AgentRunEventKind",
       "type": "string"
@@ -2261,6 +2298,215 @@
       "title": "CandidateSummary",
       "type": "object"
     },
+    "CaseAction": {
+      "description": "Every action the copilot may propose on its case, chosen by `kind` (SPEC-35).",
+      "discriminator": {
+        "mapping": {
+          "ask_for_more": "#/$defs/AskForMore",
+          "assign_placement": "#/$defs/AssignPlacement",
+          "correct_field": "#/$defs/CorrectField",
+          "decide_message": "#/$defs/DecideMessageCard",
+          "decide_reason": "#/$defs/DecideReasonCard",
+          "reject": "#/$defs/RejectCase",
+          "reopen": "#/$defs/ReopenCase",
+          "rescan_case": "#/$defs/RescanCase",
+          "rescan_document": "#/$defs/RescanDocument",
+          "rtw_check": "#/$defs/RtwCheckCard",
+          "set_document_type": "#/$defs/SetDocumentType",
+          "withdraw": "#/$defs/Withdraw"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RescanCase"
+        },
+        {
+          "$ref": "#/$defs/RescanDocument"
+        },
+        {
+          "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/CorrectField"
+        },
+        {
+          "$ref": "#/$defs/DecideReasonCard"
+        },
+        {
+          "$ref": "#/$defs/AskForMore"
+        },
+        {
+          "$ref": "#/$defs/Withdraw"
+        },
+        {
+          "$ref": "#/$defs/RejectCase"
+        },
+        {
+          "$ref": "#/$defs/AssignPlacement"
+        },
+        {
+          "$ref": "#/$defs/DecideMessageCard"
+        },
+        {
+          "$ref": "#/$defs/RtwCheckCard"
+        },
+        {
+          "$ref": "#/$defs/ReopenCase"
+        }
+      ],
+      "title": "CaseAction"
+    },
+    "CaseActionConfirm": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.\n\n`action` is the card as the person edited it; only the fields a person owns may change\n(a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required\nfor, and only allowed on, a right-to-work card.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rtw_check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RtwCheckRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "CaseActionConfirm",
+      "type": "object"
+    },
+    "CaseActionProposal": {
+      "additionalProperties": false,
+      "description": "One action card, as the drawer shows it.",
+      "properties": {
+        "action_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/CaseAction"
+        },
+        "summary": {
+          "description": "One line, written by the copilot.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "effects": {
+          "description": "What it will cause, worked out by code.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "citations": {
+          "description": "Numbers of the turn's citations that led to it.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/CaseActionStatus"
+        },
+        "case_version": {
+          "description": "The case version the card was proposed on.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "review_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The decision it became."
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What happened, in plain words."
+        }
+      },
+      "required": [
+        "action_id",
+        "turn_id",
+        "action",
+        "summary",
+        "status",
+        "case_version",
+        "expires_at",
+        "created_at"
+      ],
+      "title": "CaseActionProposal",
+      "type": "object"
+    },
+    "CaseActionStatus": {
+      "description": "Where an action card is.",
+      "enum": [
+        "proposed",
+        "confirmed",
+        "applied",
+        "cancelled",
+        "stale",
+        "failed"
+      ],
+      "title": "CaseActionStatus",
+      "type": "string"
+    },
     "CaseChanged": {
       "additionalProperties": false,
       "description": "A case changed state or version. The workflow sends it with Postgres NOTIFY on\n`lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).\nCarries no personal data: the client refetches what it shows.",
@@ -2310,6 +2556,619 @@
       ],
       "title": "CaseChanged",
       "type": "object"
+    },
+    "CaseChatAccepted": {
+      "additionalProperties": false,
+      "description": "`202`: the turn is queued; `case_chat.changed` frames follow on the stream.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "CaseChatAccepted",
+      "type": "object"
+    },
+    "CaseChatChanged": {
+      "additionalProperties": false,
+      "description": "`case_chat.changed` on `/stream`, sent only to the user who asked.",
+      "properties": {
+        "tenant_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "turn_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeChatStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "conversation_id",
+        "case_id"
+      ],
+      "title": "CaseChatChanged",
+      "type": "object"
+    },
+    "CaseChatConversation": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only).",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/CaseChatTurn"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "case_id",
+        "turns"
+      ],
+      "title": "CaseChatConversation",
+      "type": "object"
+    },
+    "CaseChatFeedback": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat/turns/{turn_id}/feedback`.",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "CaseChatFeedback",
+      "type": "object"
+    },
+    "CaseChatList": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CaseChatConversation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CaseChatList",
+      "type": "object"
+    },
+    "CaseChatRequest": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one.",
+      "properties": {
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "CaseChatRequest",
+      "type": "object"
+    },
+    "CaseChatRequested": {
+      "additionalProperties": false,
+      "description": "Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are\nread from the stored turn, never from the message. `kind: feedback` sends the turn's stored\nfeedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the\nturn's trace.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "default": "answer",
+          "enum": [
+            "answer",
+            "feedback",
+            "action"
+          ],
+          "type": "string"
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set for `kind: action`."
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "CaseChatRequested",
+      "type": "object"
+    },
+    "CaseChatRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.chat.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.chat.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CaseChatRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "CaseChatRequestedEnvelope",
+      "type": "object"
+    },
+    "CaseChatStep": {
+      "additionalProperties": false,
+      "description": "One line of the trail: what the copilot looked at, in words for people.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/CaseChatStepKind"
+        },
+        "label": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "label",
+        "created_at"
+      ],
+      "title": "CaseChatStep",
+      "type": "object"
+    },
+    "CaseChatStepKind": {
+      "description": "What a step of the copilot's \"What I did\" trail was.",
+      "enum": [
+        "case",
+        "trail",
+        "values",
+        "rules",
+        "search",
+        "read",
+        "what_if",
+        "propose",
+        "model",
+        "check"
+      ],
+      "title": "CaseChatStepKind",
+      "type": "string"
+    },
+    "CaseChatTurn": {
+      "additionalProperties": false,
+      "description": "One question, its answer and its cards.",
+      "properties": {
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 2000,
+          "minLength": 2,
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/KnowledgeChatStatus"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/CaseCitation"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/CaseChatStep"
+          },
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CaseActionProposal"
+          },
+          "type": "array"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback_note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "turn_id",
+        "question",
+        "status",
+        "created_at"
+      ],
+      "title": "CaseChatTurn",
+      "type": "object"
+    },
+    "CaseCitation": {
+      "additionalProperties": false,
+      "description": "One thing an answer rests on, numbered `[n]` in the answer in this order.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/CaseCitationKind"
+        },
+        "label": {
+          "description": "What it is, in words, for example 'Passport: expiry'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The cited text or value (masked where personal)."
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A case document (values) or a policy version (passages)."
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agent run of a trail step."
+        },
+        "seq": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The trail step's number."
+        }
+      },
+      "required": [
+        "kind",
+        "label"
+      ],
+      "title": "CaseCitation",
+      "type": "object"
+    },
+    "CaseCitationKind": {
+      "description": "What an answer's citation points at.",
+      "enum": [
+        "reason",
+        "rule",
+        "policy",
+        "check",
+        "document",
+        "trail",
+        "what_if"
+      ],
+      "title": "CaseCitationKind",
+      "type": "string"
     },
     "CaseDetail": {
       "additionalProperties": false,
@@ -3874,6 +4733,31 @@
       "title": "ContractTypeField",
       "type": "object"
     },
+    "CopilotSuggestionSeen": {
+      "additionalProperties": false,
+      "description": "The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).\n\nOnly a record: the reviewer's own `decision` is what counts. The API checks the suggestion\nagainst the stored action card before forwarding, so `followed` is never the browser's word.",
+      "properties": {
+        "action_id": {
+          "description": "The decision card (`decide_reason`) that suggested it.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "suggestion": {
+          "$ref": "#/$defs/ReasonVerdict"
+        },
+        "followed": {
+          "description": "The reviewer's decision matches the suggestion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action_id",
+        "suggestion",
+        "followed"
+      ],
+      "title": "CopilotSuggestionSeen",
+      "type": "object"
+    },
     "CorrectField": {
       "additionalProperties": false,
       "description": "A field correction, as forwarded to the workflow.",
@@ -4079,6 +4963,87 @@
       "title": "DecideApproval",
       "type": "object"
     },
+    "DecideMessageCard": {
+      "additionalProperties": false,
+      "description": "Approve, edit or reject one pending outbound message of this case.",
+      "properties": {
+        "kind": {
+          "const": "decide_message",
+          "type": "string"
+        },
+        "approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision"
+        }
+      },
+      "required": [
+        "kind",
+        "approval_id",
+        "decision"
+      ],
+      "title": "DecideMessageCard",
+      "type": "object"
+    },
+    "DecideReasonCard": {
+      "additionalProperties": false,
+      "description": "A suggested decision on one reason. Confirming fills that reason on the review form; it\nnever submits a review.",
+      "properties": {
+        "kind": {
+          "const": "decide_reason",
+          "type": "string"
+        },
+        "reason_code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "reason_index": {
+          "description": "The reason's place in the packet (0-based).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decision": {
+          "$ref": "#/$defs/ReasonVerdict"
+        },
+        "reject_reason_code": {
+          "anyOf": [
+            {
+              "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "reason_code",
+        "reason_index",
+        "decision"
+      ],
+      "title": "DecideReasonCard",
+      "type": "object"
+    },
     "DecideReasons": {
       "additionalProperties": false,
       "description": "One decision per reason in the review packet.",
@@ -4233,6 +5198,22 @@
         }
       ],
       "title": "DocumentData"
+    },
+    "DocumentRescanRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/documents/{document_id}/rescan`.",
+      "properties": {
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "DocumentRescanRequest",
+      "type": "object"
     },
     "DocumentSummary": {
       "additionalProperties": false,
@@ -4667,6 +5648,7 @@
       "discriminator": {
         "mapping": {
           "action.requested": "#/$defs/ActionRequestedEnvelope",
+          "case.chat.requested": "#/$defs/CaseChatRequestedEnvelope",
           "case.files_ready": "#/$defs/FilesReadyEnvelope",
           "case.review_decided": "#/$defs/ReviewDecidedEnvelope",
           "case.signoff_decided": "#/$defs/SignoffDecidedEnvelope",
@@ -4709,6 +5691,9 @@
         },
         {
           "$ref": "#/$defs/KnowledgeChatRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/CaseChatRequestedEnvelope"
         }
       ],
       "title": "Envelope"
@@ -9212,6 +10197,18 @@
           ],
           "default": null,
           "description": "Required to edit."
+        },
+        "copilot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CopilotSuggestionSeen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The copilot suggestion shown beside this reason, if any."
         }
       },
       "required": [
@@ -9605,6 +10602,86 @@
       "title": "RequirementConditions",
       "type": "object"
     },
+    "RescanCase": {
+      "additionalProperties": false,
+      "description": "Check the case again, as forwarded to the workflow (SPEC-35).",
+      "properties": {
+        "kind": {
+          "const": "rescan_case",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/RescanMode"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "mode",
+        "reason"
+      ],
+      "title": "RescanCase",
+      "type": "object"
+    },
+    "RescanDocument": {
+      "additionalProperties": false,
+      "description": "Read one document again with its current type, then check the case (SPEC-35).",
+      "properties": {
+        "kind": {
+          "const": "rescan_document",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "reason"
+      ],
+      "title": "RescanDocument",
+      "type": "object"
+    },
+    "RescanMode": {
+      "description": "What a case rescan does (SPEC-35).",
+      "enum": [
+        "recheck",
+        "reread"
+      ],
+      "title": "RescanMode",
+      "type": "string"
+    },
+    "RescanRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/rescan`.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RescanMode"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "reason"
+      ],
+      "title": "RescanRequest",
+      "type": "object"
+    },
     "RetentionBasis": {
       "description": "What a retention period counts from.",
       "enum": [
@@ -9916,6 +10993,8 @@
           "record_rtw_check": "#/$defs/RecordRtwCheck",
           "reject": "#/$defs/RejectCase",
           "reopen": "#/$defs/ReopenCase",
+          "rescan_case": "#/$defs/RescanCase",
+          "rescan_document": "#/$defs/RescanDocument",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
         },
@@ -9951,6 +11030,12 @@
         },
         {
           "$ref": "#/$defs/ReopenCase"
+        },
+        {
+          "$ref": "#/$defs/RescanCase"
+        },
+        {
+          "$ref": "#/$defs/RescanDocument"
         }
       ],
       "title": "ReviewDecision"
@@ -10143,6 +11228,21 @@
         "message"
       ],
       "title": "RowIssue",
+      "type": "object"
+    },
+    "RtwCheckCard": {
+      "additionalProperties": false,
+      "description": "Record the official UK right-to-work check. The card holds no values: the person who\nperformed the check types the method, reference and result (Lanyard never performs it).",
+      "properties": {
+        "kind": {
+          "const": "rtw_check",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "RtwCheckCard",
       "type": "object"
     },
     "RtwCheckRecord": {
@@ -12370,6 +13470,211 @@
         "active"
       ],
       "title": "UserUpdate",
+      "type": "object"
+    },
+    "VerifierEndPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/VerifierOutcome"
+        },
+        "objections": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dropped": {
+          "default": 0,
+          "description": "Objections the citation check removed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dropped_why": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "objections",
+        "duration_ms",
+        "cost_usd"
+      ],
+      "title": "VerifierEndPayload",
+      "type": "object"
+    },
+    "VerifierItemPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "objection": {
+          "type": "boolean"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "citations": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "objection"
+      ],
+      "title": "VerifierItemPayload",
+      "type": "object"
+    },
+    "VerifierObjection": {
+      "additionalProperties": false,
+      "description": "One reason a satisfied item should not count, with what it rests on.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "problem": {
+          "description": "Plain words for the reviewer.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "description": "check_id, chunk_id or document citations taken from the evidence packet.",
+          "items": {
+            "description": "A retrieved chunk ID or a code-check ID.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "problem",
+        "citations"
+      ],
+      "title": "VerifierObjection",
+      "type": "object"
+    },
+    "VerifierOutcome": {
+      "description": "How the second check (SPEC-34) ended.",
+      "enum": [
+        "kept_ready",
+        "sent_to_review",
+        "shadow_objected",
+        "unavailable",
+        "off"
+      ],
+      "title": "VerifierOutcome",
+      "type": "string"
+    },
+    "VerifierStartPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mode": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "mode"
+      ],
+      "title": "VerifierStartPayload",
+      "type": "object"
+    },
+    "VerifierVerdict": {
+      "additionalProperties": false,
+      "description": "The second check's answer (SPEC-34): no objections means it found no reason.",
+      "properties": {
+        "items_reviewed": {
+          "description": "Every satisfied item the check looked at.",
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objections": {
+          "items": {
+            "$ref": "#/$defs/VerifierObjection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items_reviewed"
+      ],
+      "title": "VerifierVerdict",
       "type": "object"
     },
     "VersionsUsed": {

@@ -1,0 +1,310 @@
+{
+  "items": [
+    {
+      "conversation_id": "0193a1b2-0000-7000-8000-0000000000c1",
+      "case_id": "TB-2026-0142",
+      "turns": [
+        {
+          "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+          "question": "Why is the police clearance uncertain?",
+          "status": "answered",
+          "answer": "The clearance was issued on 2 January 2026 [1]. The client needs one less than six months old [2].",
+          "citations": [
+            {
+              "kind": "document",
+              "label": "Police clearance: date of issue",
+              "detail": "2026-01-02",
+              "document_id": "0193a1b2-0000-7000-8000-0000000000d3",
+              "chunk_id": null,
+              "chunk_index": null,
+              "page": 1,
+              "run_id": null,
+              "seq": null
+            },
+            {
+              "kind": "policy",
+              "label": "Harbour onboarding policy v3, section 4.2",
+              "detail": "A police clearance must be less than six months old.",
+              "document_id": "0193a1b2-0000-7000-8000-000000000501",
+              "chunk_id": "harbour/onboarding:12",
+              "chunk_index": 12,
+              "page": 4,
+              "run_id": null,
+              "seq": null
+            },
+            {
+              "kind": "trail",
+              "label": "Agent step 6: check_issue_age",
+              "detail": "failed: 334 days old",
+              "document_id": null,
+              "chunk_id": null,
+              "chunk_index": null,
+              "page": null,
+              "run_id": "0193a1b2-0000-7000-8000-000000000601",
+              "seq": 6
+            }
+          ],
+          "steps": [
+            {
+              "seq": 0,
+              "kind": "case",
+              "label": "Looked at the case: Needs review, 3 reasons",
+              "detail": null,
+              "created_at": "2026-12-02T09:00:00Z"
+            },
+            {
+              "seq": 1,
+              "kind": "propose",
+              "label": "Proposed: read the passport again",
+              "detail": null,
+              "created_at": "2026-12-02T09:00:00Z"
+            }
+          ],
+          "actions": [
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a1",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "rescan_case",
+                "mode": "recheck",
+                "reason": "Check again with the new rule set."
+              },
+              "summary": "Check the case again",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a2",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "rescan_document",
+                "document_id": "0193a1b2-0000-7000-8000-0000000000d1",
+                "reason": "The wrong page was read."
+              },
+              "summary": "Read the passport again",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "confirmed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": "2026-12-02T09:01:00Z",
+              "review_id": "0193a1b2-0000-7000-8000-0000000000e9",
+              "outcome": "Sent: the passport is read again."
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a3",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "set_document_type",
+                "document_id": "0193a1b2-0000-7000-8000-0000000000d2",
+                "document_type": "bank_details"
+              },
+              "summary": "Name the file a bank letter",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a4",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "correct_field",
+                "correction": {
+                  "document_id": "0193a1b2-0000-7000-8000-0000000000d1",
+                  "field_path": "date_of_expiry",
+                  "new_value": "2031-04-30",
+                  "reason": "The reader dropped a digit."
+                }
+              },
+              "summary": "Correct the passport expiry",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a5",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "decide_reason",
+                "reason_code": "POLICE_CLEARANCE_TOO_OLD",
+                "reason_index": 1,
+                "decision": "reject",
+                "reject_reason_code": "DOC_EXPIRED",
+                "note": "Ask for a clearance issued after 1 June."
+              },
+              "summary": "Reject reason 2: the clearance is too old",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "applied",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a6",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "ask_for_more",
+                "requirement_ids": ["police_clearance"],
+                "note": "A clearance issued in the last six months."
+              },
+              "summary": "Ask for a newer police clearance",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a7",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "withdraw",
+                "note": "The candidate withdrew by phone."
+              },
+              "summary": "Close the case: withdrawn",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "cancelled",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a8",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "reject",
+                "reason_code": "WRONG_PERSON",
+                "note": null
+              },
+              "summary": "Reject the case",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "stale",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": "The case changed since this was suggested. Ask again."
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000a9",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "assign_placement",
+                "placement_id": "0193a1b2-0000-7000-8000-0000000000f1"
+              },
+              "summary": "Assign the Harbour placement",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000aa",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "decide_message",
+                "approval_id": "0193a1b2-0000-7000-8000-0000000000b1",
+                "decision": {
+                  "decision": "approve",
+                  "edited_email": null,
+                  "reject_reason_code": null,
+                  "note": null
+                }
+              },
+              "summary": "Approve the reminder email",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000ab",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "rtw_check"
+              },
+              "summary": "Record the right-to-work check",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "proposed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": null
+            },
+            {
+              "action_id": "0193a1b2-0000-7000-8000-0000000000ac",
+              "turn_id": "0193a1b2-0000-7000-8000-0000000000c2",
+              "action": {
+                "kind": "reopen",
+                "reason": "The client asked to check it again."
+              },
+              "summary": "Reopen the case",
+              "effects": ["The case goes back to Checking."],
+              "citations": [1],
+              "status": "failed",
+              "case_version": 7,
+              "expires_at": "2026-12-02T09:15:00Z",
+              "created_at": "2026-12-02T09:00:00Z",
+              "decided_at": null,
+              "review_id": null,
+              "outcome": "Only an admin can reopen a case."
+            }
+          ],
+          "model_calls": 3,
+          "cost_usd": 0.0042,
+          "feedback": "helpful",
+          "feedback_note": null,
+          "created_at": "2026-12-02T09:00:00Z",
+          "finished_at": "2026-12-02T09:00:20Z"
+        }
+      ]
+    }
+  ]
+}
