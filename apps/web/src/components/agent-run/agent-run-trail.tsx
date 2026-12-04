@@ -24,18 +24,21 @@ import { Reasoning } from "@/components/ai/reasoning";
 import { Task, TaskContent, TaskItem, TaskTrigger } from "@/components/ai/task";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { citationLabel } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
 import {
   type AgentRunEvent,
   type AgentRunHeader,
   type TrailEntry,
+  type VerifierEntry,
   ROUTE_LABEL,
   buildChecklist,
   buildTrail,
   checklistSummary,
   endingText,
   seconds,
+  verifierOutcomeText,
 } from "./trail-model";
 import { useAgentRunEvents, useAgentRuns } from "./use-agent-run";
 
@@ -47,7 +50,15 @@ function OutcomeIcon({ running, failed }: { running: boolean; failed: boolean })
   return <CheckCircle2 className="size-3.5 text-emerald-600" />;
 }
 
-function Entry({ entry, traceUrl }: { entry: TrailEntry; traceUrl?: string | null }) {
+function Entry({
+  entry,
+  traceUrl,
+  titles,
+}: {
+  entry: TrailEntry;
+  traceUrl?: string | null;
+  titles?: ReadonlyMap<string, string>;
+}) {
   switch (entry.kind) {
     case "plan":
     case "note":
@@ -187,7 +198,95 @@ function Entry({ entry, traceUrl }: { entry: TrailEntry; traceUrl?: string | nul
     }
     case "truncated":
       return <p className="text-xs text-muted-foreground">{entry.text}</p>;
+    case "verifier":
+      return <SecondCheck entry={entry} titles={titles} />;
   }
+}
+
+const MODEL_WORDS = "The model's own words. It may quote documents.";
+
+/** The second check before Ready (SPEC-34): read-only, like the rest of the trail. */
+function SecondCheck({
+  entry,
+  titles,
+}: {
+  entry: VerifierEntry;
+  titles?: ReadonlyMap<string, string>;
+}) {
+  const end = entry.end;
+  const objected = entry.verdicts.some((v) => v.objection);
+  const cost = end ? Number(end.cost_usd) : 0;
+  const meta = [
+    end?.model ?? entry.model,
+    end ? seconds(end.duration_ms) : null,
+    cost > 0 ? "$" + cost.toFixed(3) : null,
+  ].filter(Boolean);
+  return (
+    <div
+      id="second-check"
+      data-testid="second-check"
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border p-3 text-sm",
+        objected ? "border-amber-500/40 bg-amber-500/5" : "border-primary/30",
+      )}
+    >
+      <p className="flex items-center gap-2">
+        <ShieldCheck className="size-4 text-primary" />
+        <span className="font-medium">Second check</span>
+        <span className="text-muted-foreground">{verifierOutcomeText(entry)}</span>
+        {entry.running && <Loader2 className="ml-auto size-3.5 animate-spin text-primary" />}
+      </p>
+      {entry.thoughts.map((text, i) => (
+        <Reasoning
+          key={i}
+          text={text}
+          isStreaming={entry.running && i === entry.thoughts.length - 1}
+          title={MODEL_WORDS}
+        />
+      ))}
+      {!entry.running && end && end.outcome !== "off" && entry.thoughts.length === 0 && (
+        <p className="text-xs text-muted-foreground">This model does not report its reasoning.</p>
+      )}
+      {entry.verdicts.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {entry.verdicts.map((v) => (
+            <li key={v.requirementId} className="flex items-start gap-2">
+              {v.objection ? (
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+              )}
+              <span>
+                <span className="font-medium" title={v.requirementId}>
+                  {titles?.get(v.requirementId) ?? v.requirementId}
+                </span>
+                <span className="text-muted-foreground">
+                  {v.objection ? ": " + (v.problem ?? "objection") : ": no objection"}
+                </span>
+                {v.citations.length > 0 && (
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    ({v.citations.map((c) => citationLabel(c).label).join(", ")})
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {end && end.dropped > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {end.dropped} objection{end.dropped === 1 ? "" : "s"} set aside: they cited something the
+          evidence did not hold.
+        </p>
+      )}
+      {(meta.length > 0 || end?.fallback) && (
+        <p className="text-xs text-muted-foreground">
+          {meta.join(" · ")}
+          {end?.fallback ? " · Fallback model used" : ""}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function AgentRunTrail({
@@ -205,6 +304,11 @@ export function AgentRunTrail({
   const running = run.status === "running";
   const entries = useMemo(() => buildTrail(events, running), [events, running]);
   const checklist = useMemo(() => buildChecklist(events), [events]);
+  // Item titles for the second check, which names items by ID (the checklist knows their titles).
+  const titles = useMemo(
+    () => new Map(checklist.map((row) => [row.requirementId, row.label])),
+    [checklist],
+  );
   const shown = limit ? entries.slice(-limit) : entries;
   return (
     <div className="flex flex-col gap-3" data-testid="agent-run-trail">
@@ -225,7 +329,12 @@ export function AgentRunTrail({
         <p className="text-xs text-muted-foreground">{entries.length - limit} earlier steps…</p>
       )}
       {shown.map((entry) => (
-        <Entry key={`${entry.kind}-${entry.seq}`} entry={entry} traceUrl={run.trace_url} />
+        <Entry
+          key={`${entry.kind}-${entry.seq}`}
+          entry={entry}
+          traceUrl={run.trace_url}
+          titles={titles}
+        />
       ))}
       {running && entries.length === 0 && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">

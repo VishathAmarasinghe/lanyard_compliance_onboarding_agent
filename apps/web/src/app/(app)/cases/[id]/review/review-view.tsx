@@ -5,8 +5,11 @@
 // text, a reason code to reject, a plain list of what the agent could not verify, a degraded
 // banner, and no "approve all". Coordinator actions live here too: the UK right-to-work check,
 // correcting an extracted value with a reason, choosing the placement for a triage case, and
-// naming an unknown document.
+// naming an unknown document. SPEC-35: the Ask drawer, "Ask about this reason" on each reason,
+// and the copilot's suggestion as a chip. A suggestion never pre-selects a decision: only the
+// reviewer's click on its card fills that one reason, and the reviewer submits the form.
 import type {
+  CaseActionProposal,
   CaseDetail,
   DocumentType,
   Reason,
@@ -15,12 +18,15 @@ import type {
   UserRole,
 } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, Send, X } from "lucide-react";
+import { Check, MessageCircleQuestion, Pencil, Send, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
+import { AskDrawer } from "@/components/case-chat/ask-drawer";
+import { suggestionsOf, type Suggestion } from "@/components/case-chat/model";
 import { Banner, CaseBanners, Citations } from "@/components/case/parts";
 import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
@@ -48,6 +54,7 @@ import {
   reasonKey,
   REJECT_CODES,
   SYSTEM_CODES,
+  VERIFIER_CODES,
   toDecisions,
   type DraftDecision,
 } from "@/lib/review";
@@ -88,17 +95,23 @@ function useDecision(caseId: string, after?: () => void) {
 }
 
 function DecisionCard({
+  caseId,
   reason,
   index,
   draft,
   onChange,
   onDocument,
+  suggestion,
+  onAsk,
 }: {
+  caseId: string;
   reason: Reason;
   index: number;
   draft: DraftDecision;
   onChange: (next: DraftDecision) => void;
   onDocument: (id: string) => void;
+  suggestion?: Suggestion;
+  onAsk: (question: string) => void;
 }) {
   const problem = problemOf(draft);
   const choice = (decision: DraftDecision["decision"], label: string, icon: React.ReactNode) => (
@@ -125,6 +138,36 @@ function DecisionCard({
       <CardContent className="flex flex-col gap-3 text-sm">
         <p>{reason.text}</p>
         <Citations reason={reason} onDocument={onDocument} />
+        {suggestion && (
+          <p
+            className="flex items-start gap-1.5 rounded-md bg-brand-tint px-2.5 py-1.5 text-xs"
+            data-testid={`copilot-suggestion-${index}`}
+          >
+            <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <span>
+              Copilot suggests: <strong>{suggestion.decision}</strong>
+              {suggestion.rejectReasonCode ? ` (${suggestion.rejectReasonCode})` : ""}
+              {suggestion.note ? `, ${suggestion.note}` : ""}. A suggestion only; you decide.
+            </span>
+          </p>
+        )}
+        <button
+          type="button"
+          className="flex w-fit items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+          data-testid={`ask-reason-${index}`}
+          onClick={() => onAsk(`Explain reason ${index + 1}: ${reason.code}`)}
+        >
+          <MessageCircleQuestion className="size-3.5" /> Ask about this reason
+        </button>
+        {VERIFIER_CODES.has(reason.code) && (
+          <Link
+            href={`/cases/${encodeURIComponent(caseId)}?tab=agent#second-check`}
+            className="text-xs underline"
+            data-testid={`second-check-link-${index}`}
+          >
+            See the second check&apos;s reasoning
+          </Link>
+        )}
         <div className="flex flex-wrap gap-2">
           {choice("approve", "Approve", <Check />)}
           {choice("edit", "Edit", <Pencil />)}
@@ -565,6 +608,13 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
     queryFn: ({ signal }) => api.case(caseId, signal),
   });
   const [drafts, setDrafts] = useState<Record<string, DraftDecision>>({});
+  const [asking, setAsking] = useState(false);
+  const [prefill, setPrefill] = useState<{ text: string; nonce: number } | null>(null);
+  const chats = useQuery({
+    queryKey: ["case-chats", caseId],
+    queryFn: ({ signal }) => api.caseChats(caseId, signal),
+  });
+  const suggestions = useMemo(() => suggestionsOf(chats.data?.items ?? []), [chats.data]);
   const [selected, setSelected] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const detail = query.data;
@@ -575,7 +625,16 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
   );
   const submit = useMutation({
     mutationFn: () =>
-      api.review(caseId, { kind: "decide_reasons", decisions: toDecisions(reasons, drafts) }),
+      api.review(caseId, {
+        kind: "decide_reasons",
+        decisions: toDecisions(
+          reasons,
+          drafts,
+          new Map(
+            [...suggestions].map(([i, s]) => [i, { actionId: s.actionId, suggestion: s.decision }]),
+          ),
+        ),
+      }),
     ...useDecision(caseId, () => {
       toast.success("Your decisions were sent; the case moves on in a moment.");
       router.push(`/cases/${caseId}`);
@@ -590,6 +649,28 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
     if (found) setSelected(found.document_id);
   };
   const leadOnly = detail.security_flag && role === "coordinator";
+  const askAbout = (text: string) => {
+    setPrefill({ text, nonce: Date.now() });
+    setAsking(true);
+  };
+  // A decision card the reviewer confirmed fills that one reason; nothing is submitted.
+  const applyDecision = (card: CaseActionProposal) => {
+    const action = card.action;
+    if (action.kind !== "decide_reason") return;
+    const reason = reasons[action.reason_index];
+    if (!reason || reason.code !== action.reason_code) {
+      toast.error("That reason is no longer in the review packet.");
+      return;
+    }
+    setDrafts((current) => ({
+      ...current,
+      [reasonKey(reason, action.reason_index)]: {
+        decision: action.decision,
+        rejectReasonCode: action.reject_reason_code ?? "",
+        note: action.note ?? "",
+      },
+    }));
+  };
   const isUk = (detail.placement?.country ?? null) === "GB";
   const reviewable = detail.state === "needs_review" && !detail.triage;
 
@@ -601,6 +682,11 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
         title={`Review ${detail.case_id}`}
         badges={<StateBadge state={detail.state} />}
         description={`${detail.candidate_name ?? "Unknown candidate"} · ${detail.role ?? "role not known"} at ${detail.client_name ?? "no client yet"} · decide every reason on its own.`}
+        actions={
+          <Button data-testid="ask-case" onClick={() => setAsking(true)}>
+            <Sparkles /> Ask
+          </Button>
+        }
       />
       <CaseBanners detail={detail} />
       {leadOnly && (
@@ -675,11 +761,14 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
               {reasons.map((reason, index) => (
                 <DecisionCard
                   key={reasonKey(reason, index)}
+                  caseId={detail.case_id}
                   reason={reason}
                   index={index}
                   draft={drafts[reasonKey(reason, index)] ?? EMPTY}
                   onChange={(next) => setDrafts({ ...drafts, [reasonKey(reason, index)]: next })}
                   onDocument={openDocument}
+                  suggestion={suggestions.get(index)}
+                  onAsk={askAbout}
                 />
               ))}
               <div className="sticky bottom-0 flex items-center justify-between gap-3 rounded-lg border bg-background p-3">
@@ -705,6 +794,14 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
           )}
         </div>
       </div>
+      <AskDrawer
+        caseId={detail.case_id}
+        role={role}
+        open={asking}
+        onOpenChange={setAsking}
+        prefill={prefill}
+        onApplyDecision={applyDecision}
+      />
     </section>
   );
 }

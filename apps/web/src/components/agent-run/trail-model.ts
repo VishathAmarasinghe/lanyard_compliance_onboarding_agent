@@ -6,6 +6,7 @@ import type {
   GatePayloadSchema,
   ProposalPayloadSchema,
   EndPayloadSchema,
+  VerifierEndPayloadSchema,
 } from "@lanyard/ts-common/contracts";
 import type { z } from "zod";
 
@@ -72,7 +73,45 @@ export type TrailEntry =
   | { kind: "proposal"; seq: number; proposal: z.output<typeof ProposalPayloadSchema> }
   | { kind: "gate"; seq: number; gate: z.output<typeof GatePayloadSchema> }
   | { kind: "end"; seq: number; end: z.output<typeof EndPayloadSchema> }
-  | { kind: "truncated"; seq: number; text: string };
+  | { kind: "truncated"; seq: number; text: string }
+  | VerifierEntry;
+
+/** The second check before Ready (SPEC-34): its thinking, a verdict per item, the outcome. */
+export type VerifierEntry = {
+  kind: "verifier";
+  seq: number;
+  items: number;
+  model: string | null;
+  mode: string | null;
+  thoughts: (string | null)[];
+  verdicts: {
+    requirementId: string;
+    objection: boolean;
+    problem: string | null;
+    citations: string[];
+  }[];
+  end: z.output<typeof VerifierEndPayloadSchema> | null;
+  running: boolean;
+};
+
+const VERIFIER_OUTCOMES: Record<string, string> = {
+  kept_ready: "Kept Ready",
+  sent_to_review: "Sent to review",
+  shadow_objected: "Objected in shadow mode; the route was not changed",
+  unavailable: "Check unavailable",
+  off: "The second check is off",
+};
+
+/** "Sent to review: 2 objections", "Kept Ready". */
+export function verifierOutcomeText(entry: VerifierEntry): string {
+  if (!entry.end) return `Checking ${plural(entry.items, "item")}…`;
+  const base = VERIFIER_OUTCOMES[entry.end.outcome] ?? entry.end.outcome;
+  if (entry.end.outcome === "sent_to_review" || entry.end.outcome === "shadow_objected")
+    return `${base}: ${plural(entry.end.objections, "objection")}`;
+  if (entry.end.outcome === "unavailable" && entry.mode === "enforce")
+    return `${base}: sent to review`;
+  return base;
+}
 
 export type ChecklistRow = { requirementId: string; label: string; state: QueueState };
 
@@ -164,6 +203,10 @@ export function buildTrail(events: AgentRunEvent[], running: boolean): TrailEntr
     }
     if (event.kind === "checklist" || event.kind === "start") continue;
     flush();
+    if (event.kind.startsWith("verifier_")) {
+      addVerifier(entries, event);
+      continue;
+    }
     switch (event.kind) {
       case "plan":
       case "note":
@@ -214,6 +257,50 @@ export function buildTrail(events: AgentRunEvent[], running: boolean): TrailEntr
   }
   flush();
   return entries;
+}
+
+function addVerifier(entries: TrailEntry[], event: AgentRunEvent): void {
+  const last = entries.at(-1);
+  let entry: VerifierEntry;
+  if (last?.kind === "verifier" && !last.end) entry = last;
+  else {
+    entry = {
+      kind: "verifier",
+      seq: event.seq,
+      items: 0,
+      model: null,
+      mode: null,
+      thoughts: [],
+      verdicts: [],
+      end: null,
+      running: true,
+    };
+    entries.push(entry);
+  }
+  switch (event.kind) {
+    case "verifier_start":
+      entry.items = event.verifier_start?.items?.length ?? 0;
+      entry.model = event.verifier_start?.model ?? null;
+      entry.mode = event.verifier_start?.mode ?? null;
+      break;
+    case "verifier_thought":
+      entry.thoughts.push(event.text ?? null);
+      break;
+    case "verifier_item":
+      if (event.verifier_item)
+        entry.verdicts.push({
+          requirementId: event.verifier_item.requirement_id,
+          objection: event.verifier_item.objection,
+          problem: event.verifier_item.problem ?? null,
+          citations: event.verifier_item.citations ?? [],
+        });
+      break;
+    case "verifier_end":
+      entry.end = event.verifier_end ?? null;
+      entry.running = false;
+      if (entry.end?.model) entry.model = entry.end.model;
+      break;
+  }
 }
 
 const LIVE_STATE: Record<string, QueueState> = {

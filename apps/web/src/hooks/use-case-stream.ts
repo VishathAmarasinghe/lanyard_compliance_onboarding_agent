@@ -2,13 +2,15 @@
 
 // Live updates (SPEC-08 commit 3): one EventSource on /v1/stream. Each `case.changed` refreshes
 // the case queries, so the inbox moves without a reload; each `activity.changed` refreshes the
-// live activity board (SPEC-29); `knowledge_chat.changed` refreshes the Test knowledge drawer's
+// live activity board (SPEC-29); `case_chat.changed` refreshes the case copilot (SPEC-35);
+// `knowledge_chat.changed` refreshes the Test knowledge drawer's
 // conversation (SPEC-31); `resync` (the API's listener came back after a gap) refreshes
 // everything. EventSource reconnects on its own, honouring `retry:`.
 import {
   ActivityChangedSchema,
   AgentRunChangedSchema,
   CaseChangedSchema,
+  CaseChatChangedSchema,
   KnowledgeChatChangedSchema,
 } from "@lanyard/ts-common/contracts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -54,6 +56,17 @@ export function useCaseStream(): StreamStatus {
           queryKey: ["knowledge-chat", parsed.data.conversation_id],
         });
       }
+    });
+    // The case copilot (SPEC-35): steps, cards and answers, sent only to the user who asked.
+    source.addEventListener("case_chat.changed", (event) => {
+      const parsed = CaseChatChangedSchema.safeParse(
+        JSON.parse((event as MessageEvent<string>).data),
+      );
+      if (!parsed.success) return;
+      void queryClient.invalidateQueries({
+        queryKey: ["case-chat", parsed.data.case_id, parsed.data.conversation_id],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["case-chats", parsed.data.case_id] });
     });
     // The case agent's run trail (SPEC-33): the case's run list and that run's events.
     source.addEventListener("agent_run.changed", (event) => {

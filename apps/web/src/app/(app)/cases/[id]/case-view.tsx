@@ -4,9 +4,10 @@
 // time left; the documents with evidence boxes; extracted values with confidence badges; the
 // requirement checklist; reasons with their citations; the timeline; every version used; cost and
 // tokens per run and in total; failed files; banners; the case record download and a trace link.
+// SPEC-35: the Ask drawer (the case copilot), "Check again" and "Read again" on a document.
 import type { CaseDetail, UserRole } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, ExternalLink, Gavel, RotateCcw } from "lucide-react";
+import { Download, ExternalLink, Gavel, RotateCcw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -14,6 +15,8 @@ import { toast } from "sonner";
 
 import { AgentStepsTab } from "@/components/agent-run/agent-run-trail";
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
+import { AskDrawer } from "@/components/case-chat/ask-drawer";
+import { ReadAgainButton, RescanMenu } from "@/components/case-chat/rescan-controls";
 import { CaseBanners, Checklist, money, ReasonList } from "@/components/case/parts";
 import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
@@ -160,6 +163,7 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   // `?tab=agent` (the Live card's "Open agent steps") opens that tab (SPEC-33).
   const [tab, setTab] = useState(useSearchParams().get("tab") === "agent" ? "agent" : "fields");
+  const [asking, setAsking] = useState(false);
   const detail = query.data;
   const fields = useMemo(
     () => (detail?.extractions ?? []).flatMap(fieldsOf),
@@ -243,6 +247,10 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
                 </Link>
               </Button>
             )}
+            <Button data-testid="ask-case" onClick={() => setAsking(true)}>
+              <Sparkles /> Ask
+            </Button>
+            <RescanMenu detail={detail} role={role} />
             <Button variant="outline" onClick={() => void downloadRecord(detail.case_id)}>
               <Download /> Case record
             </Button>
@@ -261,8 +269,9 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle>Documents</CardTitle>
+            <ReadAgainButton detail={detail} role={role} document={current} />
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <DocumentViewer
@@ -368,6 +377,7 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
           </TabsContent>
         </Tabs>
       </div>
+      <AskDrawer caseId={detail.case_id} role={role} open={asking} onOpenChange={setAsking} />
     </section>
   );
 }

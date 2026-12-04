@@ -11,6 +11,9 @@ import {
   BatchApprovalResponseSchema,
   BatchDetailSchema,
   BatchListResponseSchema,
+  CaseChatAcceptedSchema,
+  CaseChatConversationSchema,
+  CaseChatListSchema,
   CaseDetailSchema,
   CaseListResponseSchema,
   CaseRecordSchema,
@@ -46,6 +49,9 @@ import {
   UploadResponseSchema,
   UserListResponseSchema,
   type ApprovalDecision,
+  type CaseActionConfirm,
+  type CaseChatFeedback,
+  type RescanRequest,
   type CaseListQuery,
   type CaseReviewDecision,
   type ClientContact,
@@ -178,6 +184,14 @@ export const api = {
     request(`/cases/${enc(caseId)}/corrections`, DecisionAcceptedSchema, {
       method: "POST",
       body,
+    }),
+  // Rescans (SPEC-35): check the case again, or read one document again
+  rescan: (caseId: string, body: RescanRequest) =>
+    request(`/cases/${enc(caseId)}/rescan`, DecisionAcceptedSchema, { method: "POST", body }),
+  rescanDocument: (caseId: string, documentId: string, reason: string) =>
+    request(`/cases/${enc(caseId)}/documents/${enc(documentId)}/rescan`, DecisionAcceptedSchema, {
+      method: "POST",
+      body: { reason },
     }),
   reopen: (caseId: string, reason: string) =>
     request(`/cases/${enc(caseId)}/reopen`, DecisionAcceptedSchema, {
@@ -365,6 +379,38 @@ export const api = {
         method: "POST",
         body,
       },
+    ),
+
+  // The case copilot (SPEC-35): ask, read, feedback, and the person's answer to each card
+  caseChats: (caseId: string, signal?: AbortSignal) =>
+    request(`/cases/${enc(caseId)}/chat`, CaseChatListSchema, { signal }),
+  caseChat: (caseId: string, chatId: string, signal?: AbortSignal) =>
+    request(`/cases/${enc(caseId)}/chat/${enc(chatId)}`, CaseChatConversationSchema, { signal }),
+  askCase: (caseId: string, body: { conversation_id: string | null; message: string }) =>
+    request(`/cases/${enc(caseId)}/chat`, CaseChatAcceptedSchema, { method: "POST", body }),
+  caseChatFeedback: (caseId: string, turnId: string, body: CaseChatFeedback) =>
+    request(
+      `/cases/${enc(caseId)}/chat/turns/${enc(turnId)}/feedback`,
+      CaseChatConversationSchema,
+      { method: "POST", body },
+    ),
+  confirmCard: (caseId: string, chatId: string, actionId: string, body: CaseActionConfirm) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/confirm`,
+      CaseChatConversationSchema,
+      { method: "POST", body },
+    ),
+  applyCard: (caseId: string, chatId: string, actionId: string) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/apply`,
+      CaseChatConversationSchema,
+      { method: "POST" },
+    ),
+  cancelCard: (caseId: string, chatId: string, actionId: string) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/cancel`,
+      CaseChatConversationSchema,
+      { method: "POST" },
     ),
 
   // Settings → Email (SPEC-28)
