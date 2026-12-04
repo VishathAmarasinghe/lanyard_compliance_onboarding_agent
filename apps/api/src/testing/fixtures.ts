@@ -44,6 +44,10 @@ export function adminPool(): pg.Pool {
 }
 
 const TENANT_TABLES = [
+  "knowledge_chat_actions",
+  "knowledge_chat_steps",
+  "knowledge_chat_turns",
+  "knowledge_chats",
   "activity_steps",
   "activity",
   "audit_samples",

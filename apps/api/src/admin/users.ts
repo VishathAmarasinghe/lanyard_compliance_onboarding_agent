@@ -23,7 +23,8 @@ import { audit } from "../audit/log.js";
 import { authOf, requireRole } from "../auth/plugin.js";
 import type { Database, Tx } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
-import { CASE_ID, requireState, submitDecision, visibleCase } from "../review/decisions.js";
+import { reopenCase } from "../review/actions.js";
+import { CASE_ID } from "../review/decisions.js";
 import { ADMIN, conflictAs, iso, scope, UuidParams } from "./common.js";
 
 const CaseParams = z.strictObject({ id: z.string().regex(CASE_ID) });
@@ -217,19 +218,10 @@ export const userAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (a
     },
     async (request, reply) => {
       const auth = authOf(request);
-      const result = await db.transaction(scope(auth), async (trx) => {
-        const row = await visibleCase(trx, request.params.id);
-        requireState(row, ["closed"], "Reopening");
-        if (row.closed_reason === "retention") {
-          throw new HttpProblem(
-            409,
-            "Retention already deleted this case's documents and extracted data, so it cannot be " +
-              "reopened. Start a new case for the placement instead.",
-            { title: "Deleted by retention" },
-          );
-        }
-        return submitDecision(trx, auth, row, { kind: "reopen", reason: request.body.reason });
-      });
+      // The shared handler (SPEC-35): the copilot's reopen card runs the same checks.
+      const result = await db.transaction(scope(auth), (trx) =>
+        reopenCase(trx, auth, request.params.id, request.body.reason),
+      );
       return reply
         .code(202)
         .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });

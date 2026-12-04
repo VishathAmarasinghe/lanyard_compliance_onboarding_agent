@@ -4,13 +4,16 @@
 //                                  assign a placement (triage), name an unknown document
 //   POST /cases/{id}/rtw-check     the coordinator's official UK right-to-work check
 //   POST /cases/{id}/corrections   change one extracted value, with a reason
+//   POST /cases/{id}/rescan        check the case again, keeping or re-reading (SPEC-35)
+//   POST /cases/{id}/documents/{document_id}/rescan   read one document again (SPEC-35)
 //   GET  /approvals                outbound actions waiting for a person
 //   POST /approvals/{id}           approve, edit or reject one action
 //   POST /approvals/batch          approve many drafted candidate requests at once
 //   GET  /audit-samples            automatic Ready cases sampled for review (R16-6)
 //   POST /audit-samples/{id}       record the reviewer's verdict on a sample
 //
-// Each decision becomes a `case.review_decided` message (see decisions.ts). The review screen
+// Each decision becomes a `case.review_decided` message (see decisions.ts). The case actions
+// live in actions.ts, shared with the copilot's confirm route (SPEC-35). The review screen
 // has no "approve all": a case review must decide every reason in the packet on its own (ASI09).
 // Batch approval exists only for templated candidate requests, never for a sign-off request or
 // a write to a client's system.
@@ -23,10 +26,11 @@ import {
   BatchApprovalResponseSchema,
   CaseReviewDecisionSchema,
   DecisionAcceptedSchema,
+  DocumentRescanRequestSchema,
   EmailPurposeSchema,
   FieldCorrectionSchema,
   ProblemSchema,
-  ReasonSchema,
+  RescanRequestSchema,
   RtwCheckRequestSchema,
   SendEmailActionSchema,
 } from "@lanyard/ts-common/contracts";
@@ -41,22 +45,22 @@ import type { Database, Tx } from "../db/database.js";
 import type { ApiApprovals } from "../db/schema.generated.js";
 import { HttpProblem } from "../http/problem.js";
 import { uuidv7 } from "../ids.js";
-import { CASE_ID, requireState, submitDecision, visibleCase, type CaseRow } from "./decisions.js";
+import {
+  correctField,
+  DECIDERS,
+  decideApproval,
+  decideCase,
+  recordRtwCheck,
+  rescanCase,
+  rescanDocument,
+} from "./actions.js";
+import { CASE_ID, submitDecision, visibleCase, type CaseRow } from "./decisions.js";
 
-const DECIDERS = ["coordinator", "compliance_lead", "admin"] as const;
-const LEADS = new Set(["compliance_lead", "admin"]);
-const OPEN = [
-  "received",
-  "checking",
-  "waiting_on_candidate",
-  "needs_review",
-  "client_signoff",
-  "ready",
-];
 const BATCHABLE_PURPOSES = new Set(["candidate_request", "reminder", "resend_request"]);
 
 const CaseParams = z.strictObject({ id: z.string().regex(CASE_ID) });
 const IdParams = z.strictObject({ id: z.uuid() });
+const DocumentParams = z.strictObject({ id: z.string().regex(CASE_ID), documentId: z.uuid() });
 
 const ApprovalQueryString = z.strictObject({
   status: z
@@ -152,43 +156,6 @@ async function caseVersion(trx: Tx, caseId: string): Promise<CaseRow> {
   return visibleCase(trx, caseId);
 }
 
-/** Every reason in the packet decided exactly once (codes may repeat; counts must match). */
-function checkCoverage(row: CaseRow, codes: string[]): void {
-  const packet = z
-    .array(ReasonSchema)
-    .catch([])
-    .parse(row.reasons ?? []);
-  const want = new Map<string, number>();
-  for (const reason of packet) want.set(reason.code, (want.get(reason.code) ?? 0) + 1);
-  const got = new Map<string, number>();
-  for (const code of codes) got.set(code, (got.get(code) ?? 0) + 1);
-  const missing = [...want].filter(([code, n]) => got.get(code) !== n).map(([code]) => code);
-  const extra = [...got.keys()].filter((code) => !want.has(code));
-  if (missing.length || extra.length) {
-    throw new HttpProblem(422, "Decide every reason in the review packet once, and only those.", {
-      errors: [
-        ...missing.map((code) => ({
-          path: "body.decisions",
-          message: `missing a decision for ${code}`,
-        })),
-        ...extra.map((code) => ({
-          path: "body.decisions",
-          message: `${code} is not in the packet`,
-        })),
-      ],
-    });
-  }
-}
-
-function requireLeadOnSecurity(row: CaseRow, auth: AuthContext): void {
-  if (row.security_flag && !LEADS.has(auth.role)) {
-    throw new HttpProblem(
-      403,
-      "A security issue froze this case; only the compliance lead decides it.",
-    );
-  }
-}
-
 export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, { db }) => {
   app.post(
     "/cases/:id/review",
@@ -212,72 +179,9 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
     },
     async (request, reply) => {
       const auth = authOf(request);
-      const decision = request.body;
-      const result = await db.transaction(scope(auth), async (trx) => {
-        const row = await visibleCase(trx, request.params.id);
-        switch (decision.kind) {
-          case "decide_reasons":
-            requireState(row, ["needs_review"], "Deciding the reasons");
-            if (row.triage)
-              throw new HttpProblem(409, "Choose the placement before deciding reasons.");
-            requireLeadOnSecurity(row, auth);
-            checkCoverage(
-              row,
-              decision.decisions.map((d) => d.reason_code),
-            );
-            break;
-          case "ask_for_more": {
-            requireState(row, ["needs_review"], "Asking for more");
-            requireLeadOnSecurity(row, auth);
-            const known = new Set(
-              z
-                .array(z.object({ requirement_id: z.string() }).loose())
-                .catch([])
-                .parse(row.items ?? [])
-                .map((i) => i.requirement_id),
-            );
-            const unknown = decision.requirement_ids.filter((r) => known.size > 0 && !known.has(r));
-            if (unknown.length) {
-              throw new HttpProblem(
-                422,
-                `Not a required item of this case: ${unknown.join(", ")}.`,
-              );
-            }
-            break;
-          }
-          case "withdraw":
-          case "reject":
-            requireState(row, OPEN, "Closing the case");
-            break;
-          case "assign_placement": {
-            if (!row.triage)
-              throw new HttpProblem(409, "Only a triage case needs a placement chosen.");
-            const placement = await trx
-              .selectFrom("api_placements")
-              .select(["placement_id", "status"])
-              .where("placement_id", "=", decision.placement_id)
-              .executeTakeFirst();
-            if (!placement)
-              throw new HttpProblem(422, "That placement does not exist or is not yours.");
-            break;
-          }
-          case "set_document_type": {
-            requireState(row, OPEN, "Naming a document");
-            const document = await trx
-              .selectFrom("api_case_documents")
-              .select(["document_id", "document_type"])
-              .where("case_id", "=", request.params.id)
-              .where("document_id", "=", decision.document_id)
-              .executeTakeFirst();
-            if (!document) throw new HttpProblem(422, "That document is not on this case.");
-            if (document.document_type !== "unknown") {
-              throw new HttpProblem(409, "Only an unknown document can be named.");
-            }
-            break;
-          }
-        }
-        return submitDecision(trx, auth, row, decision);
-      });
+      const result = await db.transaction(scope(auth), (trx) =>
+        decideCase(trx, auth, request.params.id, request.body),
+      );
       return reply
         .code(202)
         .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
@@ -304,17 +208,9 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
     },
     async (request, reply) => {
       const auth = authOf(request);
-      const result = await db.transaction(scope(auth), async (trx) => {
-        const row = await visibleCase(trx, request.params.id);
-        requireState(row, OPEN, "Recording a right-to-work check");
-        if (row.country !== "GB") {
-          throw new HttpProblem(409, "A right-to-work check is recorded only on UK placements.");
-        }
-        return submitDecision(trx, auth, row, {
-          kind: "record_rtw_check",
-          check: { ...request.body, checked_by: auth.userId },
-        });
-      });
+      const result = await db.transaction(scope(auth), (trx) =>
+        recordRtwCheck(trx, auth, request.params.id, request.body),
+      );
       return reply
         .code(202)
         .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
@@ -341,39 +237,74 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
     },
     async (request, reply) => {
       const auth = authOf(request);
-      const result = await db.transaction(scope(auth), async (trx) => {
-        const row = await visibleCase(trx, request.params.id);
-        requireState(row, OPEN, "Correcting a value");
-        const extraction = await trx
-          .selectFrom("api_case_extractions")
-          .select(["extraction_id", "data"])
-          .where("case_id", "=", request.params.id)
-          .where("document_id", "=", request.body.document_id)
-          .executeTakeFirst();
-        if (!extraction) throw new HttpProblem(422, "That document has no reading on this case.");
-        const field = request.body.field_path.split(/[.[]/)[0] ?? "";
-        const data = (extraction.data as { data?: Record<string, unknown> } | null)?.data ?? {};
-        if (!(field in data) || field === "document_type") {
-          throw new HttpProblem(422, `${field} is not a field of that document.`, {
-            errors: [{ path: "body.field_path", message: "no such field on the document" }],
-          });
-        }
-        return submitDecision(
+      const result = await db.transaction(scope(auth), (trx) =>
+        correctField(trx, auth, request.params.id, request.body),
+      );
+      return reply
+        .code(202)
+        .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
+    },
+  );
+
+  app.post(
+    "/cases/:id/rescan",
+    {
+      preValidation: requireRole(...DECIDERS),
+      schema: {
+        tags: ["review"],
+        summary: "Check the case again: keep the readings (recheck) or read every document again",
+        params: CaseParams,
+        body: RescanRequestSchema,
+        response: {
+          202: DecisionAcceptedSchema,
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+          409: ProblemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = authOf(request);
+      const result = await db.transaction(scope(auth), (trx) =>
+        rescanCase(trx, auth, request.params.id, request.body),
+      );
+      return reply
+        .code(202)
+        .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
+    },
+  );
+
+  app.post(
+    "/cases/:id/documents/:documentId/rescan",
+    {
+      preValidation: requireRole(...DECIDERS),
+      schema: {
+        tags: ["review"],
+        summary: "Read one document again with its current type, then check the case",
+        params: DocumentParams,
+        body: DocumentRescanRequestSchema,
+        response: {
+          202: DecisionAcceptedSchema,
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+          409: ProblemSchema,
+          422: ProblemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = authOf(request);
+      const result = await db.transaction(scope(auth), (trx) =>
+        rescanDocument(
           trx,
           auth,
-          row,
-          {
-            kind: "correct_field",
-            correction: request.body,
-          },
-          {
-            auditDetails: {
-              document_id: request.body.document_id,
-              field_path: request.body.field_path,
-            },
-          },
-        );
-      });
+          request.params.id,
+          request.params.documentId,
+          request.body.reason,
+        ),
+      );
       return reply
         .code(202)
         .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
@@ -528,35 +459,9 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
     },
     async (request, reply) => {
       const auth = authOf(request);
-      const body = request.body;
-      const result = await db.transaction(scope(auth), async (trx) => {
-        const row = await trx
-          .selectFrom("api_approvals")
-          .selectAll()
-          .where("approval_id", "=", request.params.id)
-          .executeTakeFirst();
-        if (!row) throw new HttpProblem(404, "No such approval.");
-        if (row.status === "superseded")
-          throw new HttpProblem(409, "A newer draft replaced this request; open the current one.");
-        if (row.status !== "pending")
-          throw new HttpProblem(409, `This action was already ${row.status}.`);
-        if (body.decision === "edit" && row.action_type !== "send_email") {
-          throw new HttpProblem(422, "Only an email can be edited before it is sent.");
-        }
-        const found = await caseVersion(trx, row.case_id ?? "");
-        return submitDecision(
-          trx,
-          auth,
-          found,
-          {
-            kind: "decide_approval",
-            approval_id: request.params.id,
-            batch_approval_id: null,
-            decision: body,
-          },
-          { auditDetails: { approval_id: request.params.id, decision: body.decision } },
-        );
-      });
+      const result = await db.transaction(scope(auth), (trx) =>
+        decideApproval(trx, auth, request.params.id, request.body),
+      );
       return reply
         .code(202)
         .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
