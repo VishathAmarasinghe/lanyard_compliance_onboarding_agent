@@ -247,6 +247,25 @@ def gate_span(
 
 
 @contextmanager
+def verifier_span(
+    *, case_id: str, client_id: str, tenant_id: str | None = None, mode: str, items: int
+) -> Iterator[Span]:
+    """`verify_ready`: the second check of a Ready proposal (SPEC-34), an evaluator in Langfuse,
+    a sibling of the agent run under the checking step."""
+    with start_span(
+        "verify_ready",
+        {
+            "lanyard.verifier.mode": mode,
+            "lanyard.verifier.items": items,
+            g.LF_OBSERVATION_TYPE: "evaluator",
+            **_case_attributes(case_id, client_id, tenant_id),
+        },
+        tracer_name="lanyard.verifier",
+    ) as span:
+        yield span
+
+
+@contextmanager
 def action_span(
     action_type: str,
     *,

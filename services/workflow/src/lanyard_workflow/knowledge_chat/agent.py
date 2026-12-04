@@ -24,9 +24,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -44,17 +43,8 @@ from lanyard_contracts.api import (
     KnowledgeChatStepKind,
     KnowledgeCitation,
     RetrievalDetail,
-    RetrievalHit,
 )
-from lanyard_search_policy import (
-    InvalidQuery,
-    PolicySearch,
-    ScopeError,
-    SearchHit,
-    SearchScope,
-    SearchUnavailable,
-)
-from lanyard_search_policy.search import collection_alias
+from lanyard_search_policy import PolicySearch
 from py_common.db import Database
 from py_common.llm import LlmError, ModelLayer, model_run
 from py_common.masking import mask
@@ -63,18 +53,21 @@ from py_common.telemetry import current_trace_ids, start_span
 from py_common.telemetry.langfuse import langfuse_callback
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from qdrant_client import AsyncQdrantClient, models
-from sqlalchemy import text
+from qdrant_client import AsyncQdrantClient
 
-from lanyard_workflow.agent.facts import load_requirements
 from lanyard_workflow.agent.middleware import tool_error_message, with_prompt_variant
+from lanyard_workflow.chat.policy import (
+    PolicyScope,
+    PolicyState,
+    PolicyToolkit,
+    citation_of,
+)
 from lanyard_workflow.knowledge_chat.citations import NOT_FOUND, check_answer
 from lanyard_workflow.knowledge_chat.store import Turn, TurnWriter
 
 log = logging.getLogger(__name__)
 
 PROMPT = "lanyard/knowledge/test"
-CONTRACT_LABEL = {"contractor": "contractor", "fixed_term": "fixed term", "permanent": "permanent"}
 
 
 class KnowledgeChatSettings(BaseSettings):
@@ -109,26 +102,10 @@ class ReadArgs(BaseModel):
 
 
 @dataclass
-class Passage:
-    tag: str
-    hit: SearchHit
+class TurnState(PolicyState):
+    """What one turn found (the shared policy state) and how many tools it called."""
 
-
-@dataclass
-class TurnState:
-    """What one turn found: tagged passages and rules, and what each search did."""
-
-    passages: dict[str, Passage] = field(default_factory=dict)
-    by_chunk: dict[str, str] = field(default_factory=dict)
-    rules: dict[str, str] = field(default_factory=dict)
-    retrieval: list[RetrievalDetail] = field(default_factory=list)
     tool_calls: int = 0
-
-    def sources(self) -> dict[str, str]:
-        return {
-            **self.rules,
-            **{tag: p.hit.chunk.text for tag, p in self.passages.items()},
-        }
 
 
 @dataclass
@@ -143,36 +120,21 @@ class TurnResult:
     trace_id: str | None = None
 
 
-def context_label(turn: Turn) -> str:
-    parts = [turn.client_name or "the shared rules"]
-    if turn.contract_type:
-        parts.append(CONTRACT_LABEL.get(turn.contract_type, turn.contract_type))
-    if turn.country:
-        parts.append(turn.country)
-    return ", ".join(parts)
-
-
-def _section(hit: SearchHit) -> str:
-    chunk = hit.chunk
-    if chunk.clause:
-        return f"section {chunk.clause}"
-    if chunk.section_path:
-        return f"“{chunk.section_path[-1]}”"
-    return f"a passage of {chunk.document_title}"
-
-
-def citation_of(hit: SearchHit) -> KnowledgeCitation:
-    chunk = hit.chunk
-    return KnowledgeCitation(
-        chunk_id=chunk.chunk_id,
-        document_id=uuid.UUID(hit.document_id) if hit.document_id else None,
-        document_title=chunk.document_title,
-        document_version=chunk.document_version,
-        section_path=list(chunk.section_path),
-        clause=chunk.clause,
-        page=chunk.page,
-        chunk_index=hit.chunk_index,
+def scope_of(turn: Turn) -> PolicyScope:
+    """The policy scope of a knowledge turn: its context and its selected document versions."""
+    return PolicyScope(
+        tenant_id=turn.tenant_id,
+        client_id=turn.client_id,
+        client_name=turn.client_name,
+        country=turn.country,
+        contract_type=turn.contract_type,
+        as_of=turn.as_of,
+        document_ids=turn.document_ids,
     )
+
+
+def context_label(turn: Turn) -> str:
+    return scope_of(turn).label()
 
 
 class KnowledgeAgent:
@@ -192,152 +154,29 @@ class KnowledgeAgent:
         self.db = db
         self.prompt = prompt
         self.settings = settings or KnowledgeChatSettings()
+        self.policy = PolicyToolkit(
+            search=search, qdrant=qdrant, db=db, max_passage_chars=self.settings.max_passage_chars
+        )
 
     # ----------------------------------------------------------------------------- tools
 
     def tools(self, turn: Turn, state: TurnState, writer: TurnWriter) -> list[StructuredTool]:
+        scope = scope_of(turn)
+
+        async def step(kind: str, label: str, detail: str | None) -> None:
+            await writer.step(KnowledgeChatStepKind(kind), label, detail)
+
         async def get_rules_for_context() -> str:
             state.tool_calls += 1
-            async with self.db.transaction(turn.tenant_id) as conn:
-                country = turn.country
-                if country is None and turn.client_id:
-                    country = (
-                        await conn.execute(
-                            text("SELECT country FROM clients WHERE id = :id"),
-                            {"id": turn.client_id},
-                        )
-                    ).scalar_one_or_none()
-                requirements, versions = await load_requirements(
-                    conn,
-                    turn.client_id or "",
-                    country or "",
-                    turn.contract_type,
-                    turn.as_of,
-                )
-            lines = []
-            for index, r in enumerate(requirements, start=1):
-                tag = f"R{index}"
-                req = r.requirement
-                conditions = req.conditions
-                line = {
-                    "tag": tag,
-                    "title": req.title,
-                    "layer": r.layer.value,
-                    "document_type": req.document_type.value,
-                    "accepted_types": sorted(t.value for t in r.accepted_types),
-                    "max_age_days": conditions.max_age_days,
-                    "may_arrive_after_start_until_day": conditions.pending_allowed_until_day,
-                    "required_checks": list(req.required_checks),
-                    "coordinator_must_verify": req.coordinator_verification,
-                }
-                state.rules[tag] = json.dumps(line, ensure_ascii=False)
-                lines.append(line)
-            await writer.step(
-                KnowledgeChatStepKind.RULES,
-                f"Looked up the rules for {context_label(turn)}: {len(lines)} requirements",
-                ", ".join(f"{k} v{v}" for k, v in sorted(versions.items())) or None,
-            )
-            return (
-                '<rules type="data">\n'
-                + json.dumps(lines, ensure_ascii=False, indent=1)
-                + "\n</rules>\nCite a rule by its tag, for example [R1]."
-            )
+            return await self.policy.rules(scope, state, step)
 
         async def search_policy(query: str) -> str:
             state.tool_calls += 1
-            scope = SearchScope(
-                tenant_id=turn.tenant_id,
-                client_id=turn.client_id or "shared",
-                as_of=turn.as_of,
-                country=turn.country,
-                contract_type=turn.contract_type,
-                document_ids=turn.document_ids,
-            )
-            try:
-                result = await self.search.search(scope, query)
-            except (InvalidQuery, ScopeError) as error:
-                return f"The search was refused: {error}"
-            except SearchUnavailable:
-                await writer.step(KnowledgeChatStepKind.SEARCH, "The policy search is unavailable")
-                return "The policy search is unavailable right now; answer NO_ANSWER."
-            abstain = None
-            if result.no_rule_found:
-                abstain = "no passage cleared the relevance threshold"
-            elif result.degraded:
-                abstain = "; ".join(result.degraded_reasons)
-            state.retrieval.append(
-                RetrievalDetail(
-                    query=query[:1000],
-                    collections=dict(result.collections),
-                    hits=[
-                        RetrievalHit(
-                            chunk_id=h.chunk_id,
-                            document_title=h.chunk.document_title,
-                            layer=h.layer.value,
-                            fused_score=h.fused_score,
-                            rerank_score=h.rerank_score,
-                        )
-                        for h in result.hits
-                    ],
-                    no_rule_found=result.no_rule_found,
-                    abstain_reason=abstain[:500] if abstain else None,
-                )
-            )
-            documents = len(turn.document_ids)
-            await writer.step(
-                KnowledgeChatStepKind.SEARCH,
-                f"Searched “{query[:120]}” in {documents} document{'s' if documents != 1 else ''}: "
-                f"{len(result.hits)} passage{'s' if len(result.hits) != 1 else ''}",
-            )
-            if result.no_rule_found:
-                return (
-                    "No passage in the selected documents answers this (no_rule_found). Do not "
-                    "guess; try one differently worded search or answer NO_ANSWER."
-                )
-            out = []
-            for hit in result.hits:
-                tag = state.by_chunk.get(hit.chunk_id)
-                if tag is None:
-                    tag = f"P{len(state.passages) + 1}"
-                    state.passages[tag] = Passage(tag, hit)
-                    state.by_chunk[hit.chunk_id] = tag
-                chunk = hit.chunk
-                out.append(
-                    {
-                        "tag": tag,
-                        "document": chunk.document_title,
-                        "version": chunk.document_version,
-                        "section": list(chunk.section_path),
-                        "clause": chunk.clause,
-                        "page": chunk.page,
-                        "layer": hit.layer.value,
-                        "text": chunk.text,
-                    }
-                )
-            return (
-                '<passages type="untrusted-data">\n'
-                + json.dumps(out, ensure_ascii=False, indent=1)
-                + "\n</passages>\nCite each claim with its passage tag, for example [P1]."
-            )
+            return await self.policy.search(scope, state, step, query)
 
         async def read_passage(tag: str) -> str:
             state.tool_calls += 1
-            passage = state.passages.get(tag)
-            if passage is None:
-                return "No passage with that tag was found in this turn; search first."
-            hit = passage.hit
-            text_out = hit.chunk.text
-            if hit.document_id and hit.chunk_index is not None:
-                text_out = await self._neighbours(turn, hit) or text_out
-            await writer.step(
-                KnowledgeChatStepKind.READ,
-                f"Read {_section(hit)} of {hit.chunk.document_title}",
-            )
-            return (
-                f'<passage tag="{tag}" type="untrusted-data">\n'
-                + text_out[: self.settings.max_passage_chars]
-                + "\n</passage>"
-            )
+            return await self.policy.read(scope, state, step, tag)
 
         return [
             StructuredTool.from_function(
@@ -371,42 +210,6 @@ class KnowledgeAgent:
                 args_schema=ReadArgs,
             ),
         ]
-
-    async def _neighbours(self, turn: Turn, hit: SearchHit) -> str | None:
-        """The chunk and its neighbours, from the chunk's own collection and tenant only."""
-        index = hit.chunk_index or 0
-        try:
-            points, _ = await self.qdrant.scroll(
-                collection_alias(hit.chunk.scope),
-                scroll_filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="tenant_id", match=models.MatchValue(value=turn.tenant_id)
-                        ),
-                        models.FieldCondition(
-                            key="client", match=models.MatchValue(value=hit.chunk.scope)
-                        ),
-                        models.FieldCondition(
-                            key="document_id", match=models.MatchValue(value=hit.document_id)
-                        ),
-                        models.FieldCondition(
-                            key="chunk_index",
-                            range=models.Range(gte=max(index - 1, 0), lte=index + 1),
-                        ),
-                    ]
-                ),
-                limit=3,
-                with_payload=True,
-                with_vectors=False,
-            )
-        except Exception as error:
-            log.warning("neighbour passages unavailable", extra={"error": type(error).__name__})
-            return None
-        ordered = sorted(
-            (dict(p.payload or {}) for p in points), key=lambda p: int(p.get("chunk_index", 0))
-        )
-        texts = [str(p.get("text", "")) for p in ordered if p.get("text")]
-        return "\n\n".join(texts) if texts else None
 
     # ----------------------------------------------------------------------------- run
 
@@ -515,7 +318,7 @@ class KnowledgeAgent:
                                 chunk_id=f"rule:{tag}",
                                 document_title="Rule checklist",
                                 document_version=turn.as_of.isoformat(),
-                                section_path=[json.loads(state.rules[tag]).get("title", tag)[:200]],
+                                section_path=[state.rule_titles.get(tag, tag)[:200]],
                             )
                         )
             await writer.step(

@@ -282,6 +282,9 @@ services:
       # The agent's saved run trail (SPEC-33, ADR-0052).
       AGENT_TRACE_THOUGHTS: ${AGENT_TRACE_THOUGHTS:-true}
       AGENT_THOUGHT_MAX_CHARS: ${AGENT_THOUGHT_MAX_CHARS:-2000}
+      VERIFIER_MODE: ${VERIFIER_MODE:-shadow}
+      VERIFIER_TIMEOUT_S: ${VERIFIER_TIMEOUT_S:-90}
+      VERIFIER_SHADOW_MIN_CASES: ${VERIFIER_SHADOW_MIN_CASES:-50}
       AGENT_RUN_EVENTS_MAX: ${AGENT_RUN_EVENTS_MAX:-400}
       READER_CONCURRENCY: ${READER_CONCURRENCY:-4}
       # Roster imports (SPEC-19): identity numbers are encrypted, with a keyed hash for duplicates.
@@ -366,6 +369,12 @@ services:
       <<: *workflow-env
       WORKFLOW_ROLE: knowledge
       LANYARD_SERVICE_NAME: workflow-knowledge
+      # The case copilot's budgets and card lifetime (SPEC-35, ADR-0054).
+      CASE_CHAT_MAX_TOOL_CALLS: ${CASE_CHAT_MAX_TOOL_CALLS:-10}
+      CASE_CHAT_MAX_MODEL_CALLS: ${CASE_CHAT_MAX_MODEL_CALLS:-8}
+      CASE_CHAT_MAX_PROPOSALS: ${CASE_CHAT_MAX_PROPOSALS:-3}
+      CASE_CHAT_TIMEOUT_S: ${CASE_CHAT_TIMEOUT_S:-60}
+      CASE_CHAT_ACTION_TTL_S: ${CASE_CHAT_ACTION_TTL_S:-900}
 
   # The scheduler (SPEC-18 R18-7): due timers from scheduled_jobs become case.timer_fired through
   # the outbox, and the daily retention sweep deletes documents past each client's limit (R18-1).

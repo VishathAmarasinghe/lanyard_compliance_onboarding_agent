@@ -21,10 +21,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from lanyard_agent_tools import CaseFacts, RunRecorder
+from lanyard_contracts.agent_run import VerifierOutcome
 from lanyard_contracts.api import RetrievedChunk
 from lanyard_contracts.case import Reason
 from lanyard_contracts.documents import ExtractedField, Extraction
-from lanyard_contracts.proposal import ProposedRoute
+from lanyard_contracts.proposal import ProposedRoute, VerifierMode, VerifierObjection
 from lanyard_workflow import cases
 from lanyard_workflow.agent.facts import placeholder_document_id
 from lanyard_workflow.agent.harness import AgentRun
@@ -43,6 +44,24 @@ SUMMARY_PAYLOAD_KEY = "pass_summary"
 class NoRuleRecord(BaseModel):
     query: str
     requirement_id: str | None = None
+
+
+class VerifierRecord(BaseModel):
+    """What the second check before Ready did in this pass (SPEC-34). Kept in the summary, so a
+    redelivered pass reuses it instead of calling the model again."""
+
+    mode: VerifierMode
+    outcome: VerifierOutcome
+    items: list[str] = Field(default_factory=list)
+    objections: list[VerifierObjection] = Field(default_factory=list)
+    dropped: list[str] = Field(
+        default_factory=list, description="Why objections were removed by the citation check."
+    )
+    model: str | None = None
+    fallback: bool = False
+    duration_ms: int = 0
+    cost_usd: str = "0"
+    error: str | None = None
 
 
 class PassSummary(BaseModel):
@@ -74,6 +93,7 @@ class PassSummary(BaseModel):
         default_factory=list, description="Policy text this pass retrieved, for citations."
     )
     error: str | None = None
+    verifier: VerifierRecord | None = None
 
     @property
     def degraded(self) -> bool:

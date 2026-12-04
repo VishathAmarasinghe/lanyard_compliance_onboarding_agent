@@ -18,17 +18,14 @@ from dataclasses import dataclass
 
 from lanyard_contracts.api import KnowledgeChatStatus
 from lanyard_contracts.events import KnowledgeChatRequestedEnvelope
-from lanyard_search_policy import open_policy_search
-from lanyard_search_policy.settings import SearchSettings
 from py_common.db import Database
-from py_common.llm import open_model_layer
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError
 from py_common.prompts import Prompt, PromptError, PromptLoader
 from py_common.telemetry.langfuse import send_score
-from py_common.vectors import qdrant_client
 
 from lanyard_workflow.agent.settings import AgentSettings
+from lanyard_workflow.chat.services import ChatServices, open_chat_services
 from lanyard_workflow.knowledge_chat.agent import PROMPT, KnowledgeAgent, KnowledgeChatSettings
 from lanyard_workflow.knowledge_chat.store import TurnWriter, load_turn
 
@@ -118,26 +115,26 @@ class KnowledgeChat:
         log.info("knowledge feedback scored", extra={"turn_id": str(turn_id), "sent": sent})
 
 
-@asynccontextmanager
-async def open_knowledge_chat(db: Database) -> AsyncIterator[KnowledgeChat]:
-    """The model layer, the case agent's retrieval and Qdrant's read key, opened once."""
+def build_knowledge_chat(db: Database, services: ChatServices) -> KnowledgeChat:
+    """The knowledge test agent over the process's shared model layer and retrieval."""
     # `for_dir` follows PROMPTS_SOURCE (git sources locally, Langfuse on the stack).
     prompts = Prompts(PromptLoader.for_dir(AgentSettings().prompts_dir))
     prompts()  # a missing or broken prompt fails at start-up
-    async with open_model_layer("WORKFLOW") as layer:
-        qdrant = qdrant_client("read")
-        try:
-            async with open_policy_search(layer.embeddings(), settings=SearchSettings()) as search:
-                yield KnowledgeChat(
-                    db,
-                    KnowledgeAgent(
-                        layer=layer,
-                        search=search,
-                        qdrant=qdrant,
-                        db=db,
-                        prompt=prompts,
-                        settings=KnowledgeChatSettings(),
-                    ),
-                )
-        finally:
-            await qdrant.close()
+    return KnowledgeChat(
+        db,
+        KnowledgeAgent(
+            layer=services.layer,
+            search=services.search,
+            qdrant=services.qdrant,
+            db=db,
+            prompt=prompts,
+            settings=KnowledgeChatSettings(),
+        ),
+    )
+
+
+@asynccontextmanager
+async def open_knowledge_chat(db: Database) -> AsyncIterator[KnowledgeChat]:
+    """The knowledge test agent with services of its own (tests and one-off scripts)."""
+    async with open_chat_services() as services:
+        yield build_knowledge_chat(db, services)

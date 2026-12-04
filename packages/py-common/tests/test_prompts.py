@@ -49,6 +49,8 @@ def test_every_prompt_in_architecture_section_14_has_a_source() -> None:
         "lanyard/rag/chunk-context",
         "lanyard/judge/reason-clarity",
         "lanyard/knowledge/test",  # the knowledge test agent (SPEC-31, ADR-0048)
+        "lanyard/verifier/system",  # the second check before Ready (SPEC-34, ADR-0053)
+        "lanyard/copilot/system",  # the case copilot (SPEC-35, ADR-0054)
     } | {f"lanyard/read/{t.value}" for t in DocumentType if t not in NOT_READ_BY_A_MODEL}
     assert names == expected
     assert {"lanyard/read/offer_contract", "lanyard/read/emergency_contact"} <= names

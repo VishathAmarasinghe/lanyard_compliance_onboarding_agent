@@ -44,6 +44,7 @@ WORK_QUEUES: tuple[str, ...] = (
     "action.requested",
     "ingest.requested",
     "knowledge.chat.requested",
+    "case.chat.requested",
 )
 
 # Request and reply queues (ADR-0040): the API asks a worker a question and waits a few seconds

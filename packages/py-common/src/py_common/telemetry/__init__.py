@@ -34,6 +34,7 @@ from py_common.telemetry.spans import (
     start_span,
     tool_span,
     tracer,
+    verifier_span,
     workflow_span,
 )
 
@@ -59,5 +60,6 @@ __all__ = [
     "tool_span",
     "trace_id_of",
     "tracer",
+    "verifier_span",
     "workflow_span",
 ]

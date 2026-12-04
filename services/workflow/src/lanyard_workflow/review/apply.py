@@ -15,6 +15,10 @@ graph's decide node calls this in one transaction. It returns where the graph go
 - `correct_field`: one value changed, the dependent checks re-run, then a gate pass (`regate`).
 - `record_rtw_check`: the coordinator's official check recorded, then a gate pass (`regate`).
 - `reopen`: a Closed case is checked again, unless retention deleted its files (`checking`).
+- `rescan_document`: one document's reading is superseded, so the next pass reads it again
+  (`checking`); the other readings stay (SPEC-35).
+- `rescan_case`: the case is checked again (`checking`). `recheck` keeps every reading;
+  `reread` supersedes them all, so every live document is read again (SPEC-35).
 
 `stay` means the case waits where it is. A `review_applied` event records the outcome, so a
 node that runs again returns the same answer and repeats nothing.
@@ -38,6 +42,9 @@ from lanyard_contracts.review import (
     RecordRtwCheck,
     RejectCase,
     ReopenCase,
+    RescanCase,
+    RescanDocument,
+    RescanMode,
     ReviewDecision,
     RtwResult,
     SetDocumentType,
@@ -276,6 +283,10 @@ async def apply_review(
         next_node = await _set_document_type(conn, case, decision, actor=actor)
         return await _record_applied(conn, case_id, review_id, kind, next_node)
 
+    if isinstance(decision, RescanDocument | RescanCase):
+        next_node = await _rescan(conn, case, decision, actor=actor)
+        return await _record_applied(conn, case_id, review_id, kind, next_node)
+
     if isinstance(decision, CorrectField):
         try:
             result = await apply_correction(
@@ -441,6 +452,26 @@ async def _decide_reasons(
             reason_codes=[reason.code],
             field_path=f"reason:{reason.code}:{packet.index(reason)}",
         )
+        if item.copilot is not None and not item.copilot.followed:
+            # The reviewer went against the copilot's suggestion: the most useful cases for the
+            # evaluation set (SPEC-35).
+            await add_candidate(
+                conn,
+                tenant_id=case.tenant_id,
+                case_id=case.id,
+                review_id=review.id,
+                kind="copilot_disagreement",
+                original={
+                    "code": reason.code,
+                    "citations": reason.citations,
+                    "suggestion": item.copilot.suggestion.value,
+                    "action_id": str(item.copilot.action_id),
+                },
+                corrected=json.loads(item.model_dump_json(exclude={"copilot"})),
+                reviewer_id=review.reviewer_id,
+                reason_codes=[reason.code],
+                field_path=f"copilot:{reason.code}:{packet.index(reason)}",
+            )
     final = await apply_route(
         conn,
         case.id,
@@ -628,5 +659,80 @@ async def _set_document_type(
             "file_id": str(row.file_id),
             "document_type": decision.document_type.value,
         },
+    )
+    return "checking"
+
+
+RESCAN_STATES = (CaseState.WAITING_ON_CANDIDATE, CaseState.NEEDS_REVIEW, CaseState.READY)
+
+
+async def _rescan(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    decision: RescanDocument | RescanCase,
+    *,
+    actor: str,
+) -> str:
+    """Check the case again (SPEC-35). The API refuses the states below; a decision that arrives
+    after the case moved on is refused here too, so a stale rescan never interrupts a run."""
+    if case.state not in RESCAN_STATES:
+        await cases.append_event(
+            conn,
+            case,
+            "rescan_refused",
+            f"Not checked again: the case is {case.state.value.replace('_', ' ')}",
+        )
+        return _stay(case.state)
+    if isinstance(decision, RescanDocument):
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT file_id, document_type FROM documents "
+                    "WHERE id = :id AND case_id = :case AND deleted_at IS NULL"
+                ),
+                {"id": decision.document_id, "case": case.id},
+            )
+        ).first()
+        if row is None:
+            await cases.append_event(
+                conn, case, "rescan_refused", "Not read again: that document is not on this case"
+            )
+            return _stay(case.state)
+        await conn.execute(
+            text(
+                "UPDATE extractions SET superseded_at = now() "
+                "WHERE document_id = :id AND superseded_at IS NULL"
+            ),
+            {"id": decision.document_id},
+        )
+        summary = (
+            f"A person asked to read the {str(row.document_type).replace('_', ' ')} again: "
+            f"{decision.reason}"
+        )
+        payload: dict[str, Any] = {
+            "document_id": str(decision.document_id),
+            "file_id": str(row.file_id),
+            "reason": decision.reason,
+        }
+    else:
+        payload = {"mode": decision.mode.value, "reason": decision.reason}
+        if decision.mode is RescanMode.REREAD:
+            superseded = await conn.execute(
+                text(
+                    """
+                    UPDATE extractions x SET superseded_at = now()
+                      FROM documents d
+                     WHERE d.id = x.document_id AND d.case_id = :case
+                       AND d.deleted_at IS NULL AND x.superseded_at IS NULL
+                    """
+                ),
+                {"case": case.id},
+            )
+            payload["readings_superseded"] = int(getattr(superseded, "rowcount", 0) or 0)
+            summary = f"A person asked to read every document again: {decision.reason}"
+        else:
+            summary = f"A person asked to check the case again: {decision.reason}"
+    await cases.append_event(
+        conn, case, "rescan_requested", summary[:500], actor=actor, payload=payload
     )
     return "checking"

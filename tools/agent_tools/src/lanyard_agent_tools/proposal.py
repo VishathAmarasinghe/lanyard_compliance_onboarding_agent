@@ -144,6 +144,19 @@ def _document_key(recorder: RunRecorder, facts: CaseFacts, raw: str) -> UUID | N
     return None
 
 
+def document_key(recorder: RunRecorder, facts: CaseFacts, raw: str) -> UUID | None:
+    """The reader document a cited ID stands for (a document ID, or a one-document file's ID);
+    None when this run did not read it."""
+    return _document_key(recorder, facts, raw)
+
+
+def unsupported_quotes(text: str, citations: list[str], recorder: RunRecorder) -> list[str]:
+    """Quoted words in `text` that are not in any of the texts `citations` stand for: the
+    citation guard's quote rule, shared with the second check (SPEC-34)."""
+    texts = [_normal(t) for c in citations for t in recorder.cited_texts(c)]
+    return [p for p in quoted_phrases(text) if not any(_normal(p) in t for t in texts)]
+
+
 def evidence_of(extraction: Extraction) -> list[Evidence]:
     found = []
     for name in type(extraction.data).model_fields:
