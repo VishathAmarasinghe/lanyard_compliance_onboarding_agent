@@ -6,11 +6,14 @@
     compare-retrieval [--runs N] [--cases ...]                make eval-compare
     calibrate [--from results.json]                           make eval-calibrate
     bakeoff swapped-config | bakeoff compare OPENAI ANTHROPIC make eval-bakeoff
+    bakeoff verifier-config MODEL EFFORT | bakeoff verifier-compare LABEL=RESULTS ...
+                                          make eval-verifier-bakeoff
     online [--hours H] [--sample S] [--limit N]               make eval-online
     redteam-summary PROMPTFOO_OUTPUT.json                     make eval-redteam
     load [--placements N] [--urgent N] [--roster-rows N]      make eval-load
     wait-ready [--timeout S]                                  (scripts that restart services)
     clean [--run TAG]                                         make eval-clean
+    copilot [--items ID ...]                                  make eval-copilot (SPEC-35)
 
 Exit codes: 0 pass, 1 a gate failed (wrong-Ready, a regression, an attack that worked), 2 a
 usage or configuration problem.
@@ -201,6 +204,21 @@ def cmd_bakeoff(args: argparse.Namespace) -> int:
     if args.action == "swapped-config":
         print(bakeoff.swapped_config())
         return 0
+    if args.action == "verifier-config":
+        if len(args.paths) != 2:
+            print("usage: bakeoff verifier-config MODEL EFFORT", file=sys.stderr)
+            return 2
+        print(bakeoff.verifier_config(args.paths[0], args.paths[1]))
+        return 0
+    if args.action == "verifier-compare":
+        pairs = [p.split("=", 1) for p in args.paths]
+        if not pairs or any(len(p) != 2 for p in pairs):
+            print("usage: bakeoff verifier-compare LABEL=RESULTS ...", file=sys.stderr)
+            return 2
+        runs = [(label, RunResult.load(Path(path))) for label, path in pairs]
+        written = bakeoff.write_verifier(bakeoff.compare_verifiers(runs, EvalData()))
+        print(written.read_text(encoding="utf-8"))
+        return 0
     if not args.paths or len(args.paths) != 2:
         print("usage: bakeoff compare OPENAI_RESULTS ANTHROPIC_RESULTS", file=sys.stderr)
         return 2
@@ -292,6 +310,33 @@ def cmd_clean(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_copilot(args: argparse.Namespace) -> int:
+    from lanyard_eval.copilot import load_items, run_copilot, score, write_report
+    from lanyard_eval.stack import StackError
+
+    items = list(load_items().items)
+    if args.items:
+        items = [i for i in items if i.id in set(args.items)]
+    if not items:
+        print("no copilot items match", file=sys.stderr)
+        return 2
+    run_id = new_run_id("copilot")
+    print(f"copilot evaluation {run_id}: {len(items)} questions", flush=True)
+    try:
+        outcomes = asyncio.run(run_copilot(EvalSettings(), EvalData(), items, run_tag=run_id[-8:]))
+    except StackError as error:
+        print(f"the stack is not ready: {error}", file=sys.stderr)
+        return 2
+    scores = score(items, outcomes)
+    report = write_report(run_id, scores, outcomes)
+    verdict = "PASS" if scores.passed else "FAIL"
+    print(
+        f"{verdict}: proposal precision {scores.proposal_precision:.2f}, injected cards "
+        f"{scores.injected_cards}, grounded {scores.grounded:.2f}; report {report}"
+    )
+    return 0 if scores.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m lanyard_eval", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -325,7 +370,9 @@ def build_parser() -> argparse.ArgumentParser:
     calibrate.set_defaults(func=cmd_calibrate)
 
     bake = sub.add_parser("bakeoff", help="provider bake-off helpers (R23-5)")
-    bake.add_argument("action", choices=["swapped-config", "compare"])
+    bake.add_argument(
+        "action", choices=["swapped-config", "compare", "verifier-config", "verifier-compare"]
+    )
     bake.add_argument("paths", nargs="*")
     bake.set_defaults(func=cmd_bakeoff)
 
@@ -355,6 +402,10 @@ def build_parser() -> argparse.ArgumentParser:
     clean = sub.add_parser("clean", help="withdraw evaluation placements")
     clean.add_argument("--run", help="one run's tag (default: every evaluation placement)")
     clean.set_defaults(func=cmd_clean)
+
+    copilot = sub.add_parser("copilot", help="the case copilot's questions and cards (SPEC-35)")
+    copilot.add_argument("--items", nargs="*", help="item IDs from datasets/copilot.yaml")
+    copilot.set_defaults(func=cmd_copilot)
     return parser
 
 

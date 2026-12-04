@@ -225,6 +225,8 @@ The model plans and calls typed tools inside the middleware's budgets; its propo
 - Enforces budgets, records the trace, checks every citation and validates the final proposal against its schema.
 - Virus scanning is not a tool; files reach the agent only after the scan.
 
+**Other agents on the same model layer.** The knowledge test agent (SPEC-31, ADR-0048) and the case copilot (SPEC-35, ADR-0054) are base LangChain agents in the `WORKFLOW_ROLE=knowledge` process, with the same middleware budgets and fallback. Neither has a tool that changes anything: the copilot's `propose_*` tools store cards that only a person's Confirm can run, through the API's own handlers (human-in-the-loop section). The case scope reaches the copilot's tools through LangChain's runtime context, never as a model argument.
+
 **Tool registry.** Every tool is declared once with: name, description (a prompt, versioned), input and output schemas (Pydantic), risk level, approval rule, timeout, retry policy, the clients it is enabled for, and a version.
 
 | Tool | Kind | What it does |
@@ -479,6 +481,7 @@ Prompts are generic, structured and released like code: written and reviewed in 
 | `lanyard/draft/candidate-request` | `draft_email` | Primary, fallback |
 | `lanyard/rag/chunk-context` | Ingestion worker | Primary |
 | `lanyard/judge/reason-clarity` | Online evaluator | One |
+| `lanyard/verifier/system` | Second check before Ready (SPEC-34) | Primary |
 
 **How versions work.** Each save in Langfuse is a new, immutable version; labels such as `staging` and `production` point at one version each. Each prompt's config holds its model and parameters, so a model change is a prompt version like any other. Workers fetch by label with a 60-second cache. A copy of the last approved version is bundled into each image and used only if Langfuse is unreachable and nothing is cached; that run is degraded.
 
@@ -539,6 +542,10 @@ Approval rules are client settings, so a client can later move templated reminde
 - The reviewer decides each reason on its own; there is no "approve all".
 - The screen states plainly what the agent could not verify, and whether the run was degraded.
 - Each decision is structured (approve, edit or reject plus a reason code). It becomes a Langfuse score and a candidate for the evaluation dataset.
+
+**Second check before Ready.** When the agent proposes Ready, a separate model (the `verifier` role: a different model from the agent's, with the other provider as its fallback) reads the same evidence, built in code from the run's readings, checks and retrieved clauses, and looks only for reasons the case should not be Ready. It never sees the agent's reasoning, reasons or route, and it is a step of the checking pass, not part of the agent. An objection survives only if it cites the evidence it was given; each one is a `VERIFIER_OBJECTION` reason, and a check that cannot run is `VERIFIER_UNAVAILABLE`, so the case is not Ready. `VERIFIER_MODE` starts in `shadow` (record, change nothing) and moves to `enforce` by owner decision (SPEC-34, ADR-0053).
+
+**The case copilot: it proposes, a person confirms.** On the case page and the review screen a person can ask the case in plain words (SPEC-35, ADR-0054). The copilot is a second, read-only agent with the case's record, its policies and the run trail as tools; it may also *propose* any action the person could take on that case (a rescan, reading one document again, a correction, asking for more, a message decision, a reason decision). A proposal is a card and changes nothing. The person's Confirm runs it through the same API handler as the page's button, with their own role and client access, on the case version the card was proposed on; a stale card is refused. A suggested reason decision only fills that one reason on the review form, and the reviewer still submits the form, so there is still no "approve all" and no decision the reviewer did not make. Each suggestion seen is recorded with the decision, and a decision against it becomes an evaluation candidate.
 
 **Thresholds.** For each field, the threshold is the one that gives the highest automatic-approval rate with zero wrong-Ready on the evaluation set. Northbank ignores thresholds, since it never approves automatically. A sample of automatic approvals (5% to start, for Lumio) still goes to a reviewer, which is how wrong-Ready is measured in production.
 

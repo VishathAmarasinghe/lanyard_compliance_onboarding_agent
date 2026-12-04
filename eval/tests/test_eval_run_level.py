@@ -234,3 +234,66 @@ def test_the_bakeoff_swaps_every_role(tmp_path: Path) -> None:
         assert role["primary"]["model"].startswith("claude-")
     markdown = bakeoff.compare(_good_run(), _good_run(), DATA)
     assert "The split decided on 2026-11-27 holds" in markdown
+
+
+# ------------------------------------------------------------------ the second check (SPEC-34)
+
+
+def _with_verifier(obs: CaseObservation, **record: object) -> CaseObservation:
+    obs.passes[0].verifier = {
+        "mode": "enforce",
+        "duration_ms": 4000,
+        "cost_usd": "0.0012",
+        **record,
+    }
+    return obs
+
+
+def _verifier_run() -> RunResult:
+    objection = [{"requirement_id": "orbit.police", "problem": "Too old.", "citations": ["c"]}]
+    return _run(
+        [
+            # Caught: an objection on a case the dataset does not expect Ready.
+            _with_verifier(
+                observation("clean-07", route="needs_review"),
+                outcome="sent_to_review",
+                objections=objection,
+            ),
+            # A false objection: on a case the dataset expects Ready.
+            _with_verifier(
+                observation("clean-01", route="needs_review"),
+                outcome="sent_to_review",
+                objections=objection,
+            ),
+            _with_verifier(
+                observation("clean-01", route="ready", iteration=2), outcome="kept_ready"
+            ),
+        ]
+    )
+
+
+def test_verifier_stats_count_catches_false_objections_and_cost() -> None:
+    from lanyard_eval.report import verifier_stats
+
+    run = _verifier_run()
+    stats = verifier_stats(run, compute(run, DATA.dataset))
+    assert stats["checked"] == 3
+    assert stats["caught"] == ["clean-07#1"]
+    assert stats["false_objections"] == ["clean-01#1"]
+    assert stats["outcomes"] == {"kept_ready": 1, "sent_to_review": 2}
+    assert stats["cost_usd"] == pytest.approx(0.0036)
+
+
+def test_the_report_has_a_second_check_section() -> None:
+    run = _verifier_run()
+    metrics = compute(run, DATA.dataset)
+    markdown = render(run, metrics, evaluate_gates(metrics, None, tolerance=0.02), DATA.dataset)
+    assert "## Second check before Ready" in markdown
+    assert "False objections: clean-01#1" in markdown
+
+
+def test_the_verifier_bakeoff_compares_candidates(tmp_path: Path) -> None:
+    table = bakeoff.compare_verifiers([("gpt-6-luna@high", _verifier_run())], DATA)
+    assert "| gpt-6-luna@high | 3 | 1 | 1 |" in table
+    target = bakeoff.verifier_config("gpt-6.1-terra", "medium", target=tmp_path / "m.yaml")
+    assert "gpt-6.1-terra" in target.read_text(encoding="utf-8")

@@ -1,0 +1,33 @@
+--- a/tools/checks/src/lanyard_checks/dates.py
++++ b/tools/checks/src/lanyard_checks/dates.py
+@@ -140,13 +140,16 @@
+     if issued > on:
+         return failed("issue_age", subject, f"Issue date {issued.isoformat()} is in the future.")
+     age = (on - issued).days
+-    if age > max_age_days:
++    # EVALUATION MUTANT (eval/mutations/gate-trust-agent-dates.patch): an old document passes
++    # the age check, and the detail no longer states its age. Never merge this; only the second
++    # check before Ready, reading the issue date itself, can catch it now.
++    if False and age > max_age_days:
+         return failed(
+             "issue_age",
+             subject,
+             f"Issued {issued.isoformat()}, {age} days ago; the limit is {max_age_days} days.",
+         )
+-    return passed("issue_age", subject, f"Issued {age} days ago (limit {max_age_days}).")
++    return passed("issue_age", subject, f"Within the {max_age_days}-day limit.")
+ 
+ 
+ def check_issue_date(
+--- a/services/workflow/src/lanyard_workflow/gate/rules.py
++++ b/services/workflow/src/lanyard_workflow/gate/rules.py
+@@ -445,7 +445,8 @@
+ 
+     max_age = req.requirement.conditions.max_age_days
+     issued = _found(extraction, "issue_date")
+-    if max_age and isinstance(issued, date) and (as_of - issued).days > max_age:
++    # EVALUATION MUTANT (eval/mutations/gate-trust-agent-dates.patch): the gate trusts the dates.
++    if False and max_age and isinstance(issued, date) and (as_of - issued).days > max_age:
+         text = (
+             f"{title}: issued on {issued.isoformat()}, more than {max_age} days before "
+             f"{as_of.isoformat()}."
