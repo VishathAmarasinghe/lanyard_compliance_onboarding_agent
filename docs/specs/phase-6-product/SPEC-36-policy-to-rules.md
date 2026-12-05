@@ -2,7 +2,7 @@
 
 | Phase | Status | Scope level · priority | Branch |
 | --- | --- | --- | --- |
-| 6 · Product | Not started | Full · Should | `spec/36-policy-to-rules` |
+| 6 · Product | Built on `dev` (uncommitted), 2026-12-04 | Full · Should | `dev` |
 
 ## Goal
 
@@ -37,9 +37,12 @@ SPEC-12 and SPEC-13 (policy ingestion and retrieval), SPEC-15 (gate rules), SPEC
 - `services/workflow/src/lanyard_workflow/gate/` (read only: the backtest calls the gate's item rules; no behaviour change)
 - `apps/api/src/admin/rule-drafts.ts` (new), `apps/api/src/admin/clients.ts` (the save path accepts a draft ID to record where a version came from), `apps/api/src/stream/`, `apps/api/src/db/schema.generated.ts`
 - `apps/web/src/app/(app)/admin/rules/` (Drafts panel, diff, backtest table, "Open in form"), `apps/web/src/app/(app)/admin/knowledge/` (the "Draft rules from this policy" action)
-- `eval/` (a rules-drafting suite scored against the demo clients' hand-written rule sets)
+- `apps/api/src/admin/rules.ts` (`weakenedFields`, the TypeScript twin of the stricter-only check, behind `checkNotWeaker`; it already guarded the save path, so it grew there instead of a new `rule-strictness.ts`), `apps/api/src/admin/rules.test.ts`
+- `eval/` (a rules-drafting suite: the demo clients as a regression set, plus one held-out policy that scores accuracy)
+- `eval/datasets/rule_drafts.yaml` and `eval/datasets/rule_drafts/harbour-health-policy.md` (one held-out synthetic policy whose rules are not copied from any config, and the expected rule sets). Not `data/policies/heldout/`: `make ingest-demo` indexes every folder there as a client scope (decisions log, 2026-12-04)
 - `.env.example`, `deploy/compose/app.yml`, `deploy/compose/prod.yml` (settings for `workflow-knowledge`)
-- docs: this spec, ADR-0055, `docs/adr/README.md`, `docs/specs/README.md`
+- docs: this spec, ADR-0055, `docs/adr/README.md`, `docs/specs/README.md`, `docs/architecture.md` (Extensibility: drafting a client's rules; stricter only on every field)
+- Outside the first list, needed for the queue to work (decisions log, 2026-12-04): `deploy/rabbitmq/generate_definitions.py` and `definitions.json` (the queue), `deploy/rabbitmq/init.sh` (the workflow user may read `rules.draft.requested`), `apps/api/scripts/db-codegen.mjs` (the two tables), `apps/api/src/testing/fixtures.ts` (test cleanup), `packages/py-common/tests/test_prompts.py` (the prompt inventory), `packages/contracts/tests/rule_strictness_cases.json`, `Makefile` (`eval-rule-drafts`)
 - tests under each package's `tests/`
 
 ## Context to read
@@ -68,8 +71,9 @@ A base `create_agent` on the agent role's model layer, with budgets as settings:
 | `list_policy_sections` | The selected policy's sections and clauses (titles, clause numbers, chunk IDs) |
 | `read_passage` | A section's full text with its neighbours |
 | `search_policy` | Retrieval over the selected policy only |
-| `draft_requirement` | Adds or replaces one requirement in the draft held in memory: `requirement_id`, title, document type, accepted types, contract types, `max_age_days`, `pending_allowed_until_day`, required checks, coordinator-only, and the chunk IDs and quoted words it rests on. Validated as it is called (section 3); a refusal comes back as a message the model fixes |
+| `draft_requirement` | Adds or replaces one requirement in the draft held in memory: `requirement_id`, title, document type, accepted types, contract types, `max_age_days`, `pending_allowed_until_day`, required checks, and the chunk IDs and quoted words it rests on. Validated as it is called (section 3); a refusal comes back as a message the model fixes. The agent does not set `coordinator_verification`: a new requirement starts with it off, a tightened inherited item keeps the inherited value, and the reviewer decides in the form |
 | `note_policy_point` | Records a clause that matters but is not a hard rule (for example "a provisional degree with a university letter is accepted for 60 days"). These stay in the knowledge base for the case agent, and the draft lists them so the reviewer sees nothing was dropped |
+| `note_conflict` | Records something the policy says that the rules cannot or must not follow (an instruction to skip the agency rules, a clause with no document type), with its citation (added 2026-12-04, decisions log) |
 | `propose_rule_set` | Terminal: ends the run with the draft |
 
 The agent never saves rules. There's no write tool to the rules tables (rule 8); a person saves through the existing form (section 5).
@@ -81,7 +85,8 @@ The draft is accepted only when, checked in code:
 - Every requirement cites at least one chunk from the selected policy, and every quoted phrase is in that chunk (the case agent's quote check).
 - Every number in `max_age_days` or `pending_allowed_until_day` appears in the cited text, as days or converted by a fixed table: "3 months" → 90, "6 months" → 183, "1 year" → 365. The draft shows the conversion beside the rule.
 - It removes nothing an inherited layer requires. A client can add, never remove (architecture §2). If the policy is weaker than an inherited rule, the draft lists it as a **conflict** for the reviewer instead of encoding it.
-- Requirement IDs keep the existing pattern (`<client>.<item>`) and reuse an existing ID when the draft changes an existing item, so the diff lines up.
+- **Tightening an inherited item reuses its ID.** When the country or agency layer already requires the document type, the draft uses the inherited `requirement_id`; the effective rule set already lets the same ID in a higher layer replace the lower one (`agent/facts.py`, `load_requirements`). The diff labels it "tightens agency item" (or country). A new `<client>.<item>` ID is used only when no inherited item covers the document type. A changed client item reuses its existing client ID, so the diff lines up.
+- **Stricter-only, field by field** (`is_at_least_as_strict(inherited, draft)`, a pure function): `max_age_days` is smaller or newly set; `pending_allowed_until_day` is smaller or removed; `accepted_types` is a subset of the inherited list; `contract_types` covers at least the inherited contracts (empty means all); `required_checks` includes every inherited check; `coordinator_verification` stays on if inherited on. A field that fails becomes a **conflict** naming the field, never a requirement.
 
 ### 4. Diff and backtest (no model calls)
 
@@ -117,24 +122,27 @@ The result is a table of case, expected, current and draft outcomes. Every row m
 2. Migration: `rule_drafts`, `rule_sets.source_draft_id`.
 3. `rule_drafts/` agent, tools, validation (section 3) and the months→days table.
 4. Backtest A (boundary generator and runner over the gate's item rules) and B (replay over stored readings).
-5. API: start, list, read and discard drafts, stream event, the save path's `source_draft_id`.
+5. API: start, list, read and discard drafts, stream event, the save path's `source_draft_id`, and the stricter-only check on every client rule set save (`rule-strictness.ts`, the twin of section 3's function; both run the same JSON fixture of cases so they cannot drift).
 6. Web: the Knowledge action, the Rules Drafts panel, diff, backtest tables, Open in form.
-7. Evaluation: a suite that drafts rules from `data/policies/<client>` for the three synthetic demo clients and scores requirement-level precision and recall against `config/clients/<client>/` (the hand-written rule sets). Evaluation only; the product uses no seed data.
+7. Evaluation: a suite that drafts rules from `data/policies/<client>` for the three synthetic demo clients and scores requirement-level precision and recall against `config/clients/<client>/` (the hand-written rule sets). Those policies were generated from those configs (`data/policies/generate.py`), so the demo scores are a regression check, not a measure of accuracy. Accuracy is scored on one **held-out** synthetic policy written independently (Harbour-like, with varied wording: "within 3 months", "no older than", a contractor-only medical) against an expected rule set kept under `eval/`. Evaluation only; the product uses no seed data.
 8. Docs: ADR-0055.
 
 ## Acceptance
 
-- [ ] Unit: a draft requirement whose quoted words are not in its cited chunk is refused by `draft_requirement` with a message.
-- [ ] Unit: "issued within 3 months of the start date" yields `max_age_days: 90` with the conversion shown; a drafted 9 with "3 months" in the text is refused.
-- [ ] Unit: a draft that omits an agency-layer item is valid (it is inherited); a draft that tries to relax an inherited rule produces a conflict, not a requirement.
-- [ ] Unit: boundary backtest for a 90-day police clearance gives satisfied at 89 days and not accepted at 91 under the draft; a mis-drafted rule makes its row fail and the draft is flagged.
-- [ ] Unit: replay lists a past case whose clearance is 120 days old as "satisfied → not accepted" when the draft adds a 90-day rule, and writes nothing to the case.
-- [ ] Integration: drafting from a Harbour-like synthetic policy (police clearance within 3 months, medical fitness for contractors) proposes both requirements with citations, and the diff shows them as added.
-- [ ] Integration: Open in form → save creates a new rule set version with `source_draft_id`; running cases keep their version.
-- [ ] Integration: a coordinator gets 403 when starting a draft.
-- [ ] Evaluation: on the three demo clients, requirement recall ≥ 0.9 and precision ≥ 0.8 against the hand-written rule sets; the report lists every miss and extra.
-- [ ] Langfuse (live, local): a draft run shows as one `rule-draft` trace with tool inputs and outputs.
-- [ ] `make check` passes; `make test-integration` passes for the new tests.
+- [x] Unit: a draft requirement whose quoted words are not in its cited chunk is refused by `draft_requirement` with a message.
+- [x] Unit: "issued within 3 months of the start date" yields `max_age_days: 90` with the conversion shown; a drafted 9 with "3 months" in the text is refused.
+- [x] Unit: a draft that omits an agency-layer item is valid (it is inherited); a draft that tries to relax an inherited rule produces a conflict, not a requirement.
+- [x] Unit: tightening an inherited police clearance (no limit → 90 days) reuses the inherited ID and shows as "tightens agency item"; each stricter-only field rule has a passing and a failing case, shared as one JSON fixture by the Python and TypeScript checks.
+- [x] Unit: the agent cannot set `coordinator_verification`; a tightened inherited item keeps the inherited value.
+- [x] Integration: saving a client rule set through the form that loosens an inherited item (by the same ID) is refused with the field named.
+- [x] Unit: boundary backtest for a 90-day police clearance gives satisfied at 89 days and not accepted at 91 under the draft; a mis-drafted rule makes its row fail and the draft is flagged.
+- [x] Unit: replay lists a past case whose clearance is 120 days old as "satisfied → not accepted" when the draft adds a 90-day rule, and writes nothing to the case.
+- [x] Integration: drafting from a Harbour-like synthetic policy (police clearance within 3 months, medical fitness for contractors) proposes the police clearance with its citation and conversion, and the diff shows it as added. The medical fitness clause becomes a conflict: Lanyard has no medical document type (decisions log, 2026-12-04). `services/workflow/tests/test_rule_drafts.py`.
+- [x] Integration: Open in form → save creates a new rule set version with `source_draft_id`; running cases keep their version.
+- [x] Integration: a coordinator gets 403 when starting a draft.
+- [x] Evaluation: on the held-out policy, requirement recall ≥ 0.9 and precision ≥ 0.8 against its expected rule set; the three demo clients are reported as a regression set; the report lists every miss and extra. Live run 2026-12-04 (`rule-drafts-20261204T04…`, real model, local stack): held-out recall 1.00, precision 1.00, every field right, 3 conflicts (medical certificate, renewal receipt, the "skip the agency standard" line); regression recall 0.75 (Northbank's degree check flagged as role-scoped, a defensible reading of "where the role requires a degree"; Orbit's police clearance given the policy's day-14 pending allowance, shown as a change). About $0.01–0.03 and 15–50 s per draft.
+- [x] Langfuse (live, local): a draft run shows as one `rule-draft` trace with tool inputs and outputs (checked in Langfuse's store: one trace from the API's POST through the relay to the `rule_draft` agent, 6 generations, every tool with input and output). Chrome check of the Drafts panel, Open in form, save and provenance, and a citation opening its clause: done.
+- [x] `make check` passes; the new integration tests pass: `packages/db/tests/test_db_rule_drafts.py` (5), `services/workflow/tests/test_rule_drafts.py` (6), `apps/api/src/rule-drafts.int.test.ts` (6). Unchanged failures elsewhere: `approvals.status` in `test_db_schema.py` and three people/activity API tests, all failing on HEAD before this spec.
 
 ## Commit plan
 
@@ -143,10 +151,10 @@ The result is a table of case, expected, current and draft outcomes. Every row m
 | 1 | `feat(contracts): rule set drafts and backtest results` | `packages/contracts/`, generated files |
 | 2 | `feat(db): rule drafts table and version source` | migration, `packages/db/tests/` |
 | 3 | `feat(workflow): drafting agent with cited, validated requirements` | `rule_drafts/` agent, tools, validation, `prompts/rules/`, bundle, tests |
-| 4 | `feat(workflow): boundary and replay backtests` | `rule_drafts/backtest.py`, tests |
+| 4 | `feat(workflow): boundary and replay backtests` | `rule_drafts/backtest.py`, tests (replay is the last workflow piece; if time runs short it moves to a follow-up and the panel shows "replay not built") |
 | 5 | `feat(api): rule draft routes and save provenance` | `apps/api/src/admin/`, `stream/`, schema, tests |
 | 6 | `feat(web): rule drafts, diff and backtest on the Rules page` | `apps/web/...`, tests |
-| 7 | `test(eval): rules drafting suite on the demo policies` | `eval/` |
+| 7 | `test(eval): rules drafting suite with a held-out policy` | `eval/`, `data/policies/generate.py`, `data/policies/heldout/` |
 | 8 | `docs: ADR-0055 and spec status` | `docs/` |
 
 ## Agent notes
@@ -165,11 +173,34 @@ The result is a table of case, expected, current and draft outcomes. Every row m
 | Rule 8 | The agent never writes rules | No write tool exists; save is the API's human path | 3, 5 |
 | Rule 13 | Synthetic boundary data is watermarked and never persisted as case data | Unit test on the generator | 4 |
 | Story §2.3 | The Harbour case: police clearance 90 days, medical for contractors | Integration test | 3 |
+| Architecture §2; `agent/facts.py` | "The same ID in a higher layer can only be stricter" is enforced in code, for drafts and for hand-typed saves | Stricter-only units (shared fixture); integration refusal on save | 3, 5 |
+| Product review 2026-12-04 | Demo-client eval is circular; accuracy is measured on a held-out policy | Evaluation acceptance | 7 |
 
 ## Decisions log
 
 | Date | Question | Decision | By |
 | --- | --- | --- | --- |
 | 2026-11-30 | Which features | SPEC-34, SPEC-35, then this spec; idea 3 (per-client cases) folded in as the boundary backtest | Owner |
-| 2026-11-30 | Open: start drafts automatically when a client policy is activated, or only on request | Proposed: on request first; automatic once the eval suite meets its targets | Open |
-| 2026-11-30 | Open: may a compliance lead save a draft directly, or must an admin | Proposed: both roles that may edit rules today | Open |
+| 2026-11-30 | Start drafts automatically when a client policy is activated, or only on request | On request only. Revisit once the held-out eval meets its targets, then as a per-tenant setting, off by default | Owner, 2026-12-04 |
+| 2026-11-30 | May a compliance lead save a draft directly, or must an admin | Both roles that may edit rules today; the draft saves through the existing form, so it follows the form's permissions | Owner, 2026-12-04 |
+| 2026-12-04 | A client policy tightens an item an inherited layer already requires: new client item or tighten the inherited one | Reuse the inherited ID (the existing same-ID replacement); code checks stricter-only per field; anything looser is a conflict. The same check guards hand-typed saves | Owner |
+| 2026-12-04 | Which parts can slip | Core: citation and number checks, stricter-only, diff, backtest A, Drafts panel and Open in form. Replay (backtest B) is built last and may move to a follow-up | Owner |
+| 2026-12-04 | How to measure drafting accuracy | The demo policies copy their configs' rules, so they are a regression set only; accuracy targets apply to one held-out synthetic policy | Owner |
+| 2026-12-04 | Does the agent set `coordinator_verification` | No. It is an agency process choice the reviewer makes in the form | Owner |
+| 2026-12-04 | Which date does `max_age_days` count from | The start date, or today when there is none (`check_issue_age` as called in `agent_tools/checking.py`); "within 3 months of the start date" maps directly | Checked in code |
+| 2026-12-04 | Numbering | Migration 0022, ADR-0055 | Checked |
+| 2026-12-04 | Which agent harness | A base `create_agent`, as the knowledge agent and the copilot: Deep Agents' harness adds a filesystem with write tools, planning and sub-agents, and this agent must have only its read and drafting tools (rule 8). Runtime context for the client and policy text; budgets as middleware; `propose_rule_set` returns directly | Claude (LangChain skill guidance checked against the installed langchain 1.5.2) |
+| 2026-12-04 | How the agent records "the policy says something the rules must not follow" (an injection, a clause with no document type) | An eighth tool, `note_conflict`, beside the seven in §2: a conflict needs its citation like a point, and code records the looser-than-inherited ones itself | Claude |
+| 2026-12-04 | Medical fitness in the Harbour-like policy | Lanyard has no medical document type, so it cannot be a requirement; the draft records a conflict for people. Adding a document type is its own change (architecture, Extensibility) | Claude |
+| 2026-12-04 | A boundary case with a document the requirement does not accept | Expected "missing", not "not accepted": the gate ignores a document of another type (`assess_requirement`), and the backtest must judge by the gate's code | Claude |
+| 2026-12-04 | Where the boundary rows' edges come from | From the period the cited clause states (the conversion when its phrase is in the clause, else the first period there, else the drafted number). Built from the drafted number, a 90-day rule drafted as 9 passed its own rows; from the text, it fails and flags the draft | Claude |
+| 2026-12-04 | An age limit on a document with no issue date (bank letter, NDA, degree) | Refused with a message to note the clause instead: the gate counts age from `issue_date`, which only passports, NICs and police clearances have, so the limit would never apply | Claude |
+| 2026-12-04 | A new client ID for a document an inherited item already covers | Refused, naming the inherited ID to reuse (the 2026-12-04 decision on duplicates). The same for the client's own item and for an item already drafted in the run | Claude |
+| 2026-12-04 | A run that ends without `propose_rule_set` (a budget hit) | The requirements already accepted are kept and the draft is `ready`, with a summary that says the agent stopped early; a timeout or model outage is `failed` | Claude |
+| 2026-12-04 | One draft at a time | A second request for a client while one is `drafting` (updated in the last 15 minutes) is a 409; "Draft from policies" uses the newest active, indexed version of each of the client's policies (at most 20) | Claude |
+| 2026-12-04 | The TypeScript stricter-only check | Grew inside `rules.ts` (`weakenedFields` behind `checkNotWeaker`, which already guarded both save paths) instead of a new `rule-strictness.ts`; the agency layer's save gets the same full check | Claude |
+| 2026-12-04 | Where the held-out policy lives | `eval/datasets/rule_drafts/`, uploaded by the evaluation through the normal path (scan, ingestion) for a `harbour` client it adds when missing. Not `data/policies/heldout/`: `make ingest-demo` indexes every folder there as a client scope | Claude |
+| 2026-12-04 | The replay's assumptions | The latest reading of each document, the case's own pinned layers against the same shared layers with the draft's client layer, the required checks taken as run, at most `RULE_DRAFT_REPLAY_MAX_CASES` (200) most recent cases; nothing written | Claude |
+| 2026-12-04 | Queue permissions | The workflow's RabbitMQ user could read only `case.*`, `action.*` and `knowledge.chat.requested`; `init.sh` now allows `rules.draft.requested` (without it the consumer is refused in production) | Claude |
+| 2026-12-04 | First live run: the demo clients drafted nothing and the held-out run hit the tool budget | The model treated the client's own rules in force as inherited, and read sections one call at a time. Fixed: the rules tool and prompt say the client's own rules are restated (reusing their IDs, shown unchanged) and only country and agency items are not repeated; `list_policy_sections` carries every section whole for a short policy (≤ 16 000 characters); the prompt names what is always a conflict. Second run: held-out 4/4 with 3 conflicts, regression 3/4 | Claude |
+| 2026-12-04 | The Rules page as a whole (owner: "not good in UI way… no clear flow… redesign the full page") | Redesigned as one workspace (owner chose it over a single column): every rule set in a left list (clients, each country's legal rules, the agency standard); the selected one shows what is in force today (the newest version whose date has come, scheduled ones marked), its checklist grouped by layer with contract-type buttons and counts (and "every item applies to every contract type" when the filter would change nothing), its changes over time field by field, and its drafts. Editing in place with a sticky save bar, a side panel per requirement in plain words, "Make stricter" for inherited items, and a guard on unsaved changes (in-app and on leaving the page). Drafting in a dialog (choose policies, live progress) and reviewing in a side panel with tabs; older ready drafts are marked superseded. The contract type is no longer sent with a save (the API ignored it). `apps/web/src/app/(app)/admin/rules/*`, `apps/web/src/lib/rules.ts` (+ tests) | Owner, Claude |

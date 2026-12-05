@@ -9,6 +9,7 @@ import { clientAdminRoutes } from "./clients.js";
 import { knowledgeChatRoutes } from "./knowledge-chat.js";
 import { knowledgeAdminRoutes } from "./knowledge.js";
 import { mcpAdminRoutes } from "./mcp.js";
+import { ruleDraftRoutes } from "./rule-drafts.js";
 import { ruleAdminRoutes } from "./rules.js";
 import { userAdminRoutes } from "./users.js";
 
@@ -20,6 +21,7 @@ export const adminRoutes: FastifyPluginAsyncZod<{
   await app.register(clientAdminRoutes, { db });
   await app.register(clientSetupRoutes, { db, rpc });
   await app.register(ruleAdminRoutes, { db });
+  await app.register(ruleDraftRoutes, { db });
   await app.register(knowledgeChatRoutes, { db });
   await app.register(userAdminRoutes, { db });
   await app.register(knowledgeAdminRoutes, { db, rpc, signer });

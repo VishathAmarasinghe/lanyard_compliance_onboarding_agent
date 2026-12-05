@@ -61,7 +61,7 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
       schema: {
         tags: ["cases"],
         summary:
-          "Server-Sent Events: `case.changed`, `activity.changed`, `agent_run.changed` and the user's own `knowledge_chat.changed` and `case_chat.changed`",
+          "Server-Sent Events: `case.changed`, `activity.changed`, `agent_run.changed` and the user's own `knowledge_chat.changed`, `case_chat.changed` and `rule_draft.changed`",
         produces: ["text/event-stream"],
       },
     },
@@ -93,6 +93,11 @@ export const streamRoutes: FastifyPluginAsync<StreamRouteOptions> = async (app, 
           // A copilot answer or card goes to the person who asked, and to nobody else.
           if (signal.event.tenant_id === auth.tenantId && signal.event.user_id === auth.userId) {
             raw.write(frame("case_chat.changed", signal.event));
+          }
+        } else if (signal.kind === "rule_draft_changed") {
+          // A rule draft's progress goes to the person who asked for it, and to nobody else.
+          if (signal.event.tenant_id === auth.tenantId && signal.event.user_id === auth.userId) {
+            raw.write(frame("rule_draft.changed", signal.event));
           }
         } else if (signal.kind === "agent_run_changed") {
           // The case rule: a run on a client the user may not see is never sent.

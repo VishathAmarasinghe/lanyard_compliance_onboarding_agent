@@ -38,6 +38,13 @@ export const ActivityStatusSchema = z.enum(["running", "done", "not_accepted", "
 
 export const ActivityStepStatusSchema = z.enum(["running", "done", "warning", "failed"]) satisfies z.ZodType<T.ActivityStepStatus>;
 
+/** How a period written in the policy became a number of days (a fixed table, in code). */
+export const AgeConversionSchema = z.strictObject({
+  field: z.enum(["max_age_days", "pending_allowed_until_day"]),
+  phrase: z.string().min(1).max(200),
+  days: z.number().int().gte(1),
+}) satisfies z.ZodType<T.AgeConversion>;
+
 /**
  * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
  * same transaction as the write; IDs only.
@@ -117,6 +124,12 @@ export const AutomationSwitchSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.AutomationSwitch>;
 
+/**
+ * The gate's status for one item, or `not_required` when no rule asks for it, or
+ * `pending` when it is missing but may still arrive after the start.
+ */
+export const BacktestOutcomeSchema = z.enum(["satisfied", "not_accepted", "missing", "pending", "uncertain", "not_required"]) satisfies z.ZodType<T.BacktestOutcome>;
+
 /** Body of `POST /approvals/batch`: approve many drafted candidate requests at once. */
 export const BatchApprovalRequestSchema = z.strictObject({
   approval_ids: z.array(z.uuid()).min(1).max(200),
@@ -133,6 +146,9 @@ export const BatchRowStatusSchema = z.enum(["case_created", "merged_duplicate", 
 
 /** Where a roster import is. */
 export const BatchStatusSchema = z.enum(["processing", "completed", "failed"]) satisfies z.ZodType<T.BatchStatus>;
+
+/** Which edge of a requirement a synthetic boundary case tests. */
+export const BoundaryKindSchema = z.enum(["accepted", "inside_age", "outside_age", "wrong_type", "missing", "pending", "contract_in", "contract_out", "coordinator_verified", "coordinator_unverified"]) satisfies z.ZodType<T.BoundaryKind>;
 
 /** The candidate, as shown to staff. */
 export const CandidateSummarySchema = z.strictObject({
@@ -224,6 +240,23 @@ export const DocumentRescanRequestSchema = z.strictObject({
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
 export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
 
+/**
+ * A clause a drafted requirement or a policy point rests on, with the words it quotes.
+ * Every quote appears in the chunk's text (checked in code before the draft is accepted).
+ */
+export const DraftCitationSchema = z.strictObject({
+  chunk_id: z.string().min(1).max(200),
+  document_id: z.uuid().nullable().default(null),
+  document_title: z.string().min(1).max(200),
+  document_version: z.string().min(1).max(200),
+  section_path: z.array(z.string().min(1).max(200)).optional(),
+  clause: z.string().min(1).max(100).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  chunk_index: z.number().int().gte(0).nullable().default(null),
+  quotes: z.array(z.string().min(3).max(300)).min(1).max(5),
+  text: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DraftCitation>;
+
 /** A reviewer's edit of a drafted email. Recipients cannot be edited (scope P7). */
 export const EmailEditSchema = z.strictObject({
   subject: z.string().min(1).max(998),
@@ -252,6 +285,13 @@ export const EvidenceSourceSchema = z.enum(["file", "email_body"]) satisfies z.Z
 
 /** Why a file was refused. Closed list: anything else is a scanner error and retries. */
 export const FailureReasonSchema = z.enum(["infected", "encrypted", "unsupported", "too_large", "corrupt", "macro", "active_content", "archive_limit", "rejected_at_intake"]) satisfies z.ZodType<T.FailureReason>;
+
+/** One field that differs, as text for people. */
+export const FieldChangeSchema = z.strictObject({
+  field: z.string().min(1).max(100),
+  before: z.string().max(500).nullable().default(null),
+  after: z.string().max(500).nullable().default(null),
+}) satisfies z.ZodType<T.FieldChange>;
 
 /** Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason. */
 export const FieldCorrectionSchema = z.strictObject({
@@ -300,6 +340,13 @@ export const InboxSortSchema = z.enum(["urgency", "newest"]) satisfies z.ZodType
 
 /** Where a policy document is in the scan and ingestion path. */
 export const IngestionStatusSchema = z.enum(["scanning", "ingesting", "ready", "failed"]) satisfies z.ZodType<T.IngestionStatus>;
+
+/** The country or agency item a drafted requirement tightens (it reuses that item's ID). */
+export const InheritedItemSchema = z.strictObject({
+  layer: z.enum(["country", "agency"]),
+  version: z.number().int().gte(1),
+  title: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.InheritedItem>;
 
 /** What happened to a file when it arrived. */
 export const IntakeFileStatusSchema = z.enum(["queued_for_scan", "rejected_at_intake"]) satisfies z.ZodType<T.IntakeFileStatus>;
@@ -502,6 +549,9 @@ export const ReopenRequestSchema = z.strictObject({
   reason: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.ReopenRequest>;
 
+/** How a requirement of the draft compares with the rules in force. */
+export const RequirementChangeSchema = z.enum(["added", "tightens", "changed", "unchanged", "kept", "repeats"]) satisfies z.ZodType<T.RequirementChange>;
+
 /** Read one document again with its current type, then check the case (SPEC-35). */
 export const RescanDocumentSchema = z.strictObject({
   kind: z.literal("rescan_document"),
@@ -573,6 +623,42 @@ export const RuleCitationSchema = z.strictObject({
   chunk_id: z.string().min(1).max(200).nullable().default(null),
   version: z.string().min(1).max(200).nullable().default(null),
 }) satisfies z.ZodType<T.RuleCitation>;
+
+/** `202`: the draft is queued; `rule_draft.changed` frames follow on the stream. */
+export const RuleDraftAcceptedSchema = z.strictObject({
+  draft_id: z.uuid(),
+}) satisfies z.ZodType<T.RuleDraftAccepted>;
+
+/** A policy version a draft was made from. */
+export const RuleDraftDocumentSchema = z.strictObject({
+  document_id: z.uuid(),
+  title: z.string().min(1).max(200),
+  version: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.RuleDraftDocument>;
+
+/**
+ * `POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the
+ * client, or from every active one when `document_ids` is left out.
+ */
+export const RuleDraftRequestSchema = z.strictObject({
+  document_ids: z.array(z.uuid()).min(1).max(20).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftRequest>;
+
+/**
+ * Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+ * versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+ * of drafted requirements a person saved unchanged to Langfuse, on the draft's trace.
+ */
+export const RuleDraftRequestedSchema = z.strictObject({
+  draft_id: z.uuid(),
+  kind: z.enum(["draft", "score"]).default("draft"),
+}) satisfies z.ZodType<T.RuleDraftRequested>;
+
+/** Where a draft is. Only `ready` drafts can be opened in the form. */
+export const RuleDraftStatusSchema = z.enum(["drafting", "ready", "failed", "discarded", "saved"]) satisfies z.ZodType<T.RuleDraftStatus>;
+
+/** What a step of the drafting trail was. */
+export const RuleDraftStepKindSchema = z.enum(["rules", "sections", "search", "read", "draft", "note", "refused", "propose", "check", "backtest", "model"]) satisfies z.ZodType<T.RuleDraftStepKind>;
 
 /** The three layers of rules. A higher layer can add requirements, never remove them. */
 export const RuleLayerSchema = z.enum(["country", "agency", "client"]) satisfies z.ZodType<T.RuleLayer>;
@@ -706,6 +792,15 @@ export const VersionsUsedSchema = z.strictObject({
   tool_versions: z.record(z.string().min(1).max(200), z.string().min(1).max(200)).optional(),
 }) satisfies z.ZodType<T.VersionsUsed>;
 
+/**
+ * One way a higher layer's requirement would be looser than the lower layer's item with
+ * the same ID (architecture section 2: a higher layer may add, never remove or weaken).
+ */
+export const WeakeningSchema = z.strictObject({
+  field: z.string().min(1).max(100),
+  message: z.string().min(1).max(500),
+}) satisfies z.ZodType<T.Weakening>;
+
 /** The candidate withdrew; the case closes. */
 export const WithdrawSchema = z.strictObject({
   kind: z.literal("withdraw"),
@@ -815,6 +910,21 @@ export const BatchSummarySchema = z.strictObject({
   created_at: z.iso.datetime({ offset: true }),
   completed_at: z.iso.datetime({ offset: true }).nullable().default(null),
 }) satisfies z.ZodType<T.BatchSummary>;
+
+/**
+ * One synthetic reading at a requirement's edge, judged by the gate's own item rules under
+ * the rules in force and under the draft. `passed` when the draft gives what is expected.
+ */
+export const BoundaryRowSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  kind: BoundaryKindSchema,
+  case: z.string().min(1).max(200),
+  expected: BacktestOutcomeSchema,
+  current: BacktestOutcomeSchema,
+  draft: BacktestOutcomeSchema,
+  passed: z.boolean(),
+  detail: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.BoundaryRow>;
 
 /**
  * A case changed state or version. The workflow sends it with Postgres NOTIFY on
@@ -1009,6 +1119,16 @@ export const DecideReasonCardSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.DecideReasonCard>;
 
+/** One line of the diff against the rules in force. */
+export const DiffEntrySchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  title: z.string().min(1).max(200),
+  change: RequirementChangeSchema,
+  layer: RuleLayerSchema.nullable().default(null),
+  fields: z.array(FieldChangeSchema).optional(),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DiffEntry>;
+
 /** A document on a case: a passed file, or one document split out of it. */
 export const DocumentSummarySchema = z.strictObject({
   document_id: z.uuid(),
@@ -1019,6 +1139,18 @@ export const DocumentSummarySchema = z.strictObject({
   quality_notes: z.array(z.string().min(1).max(200)).optional(),
   name_mismatch: z.boolean().default(false),
 }) satisfies z.ZodType<T.DocumentSummary>;
+
+/**
+ * Where the policy is weaker than an inherited rule, or says something the draft cannot
+ * encode. The inherited rule stays; the reviewer decides what to do.
+ */
+export const DraftConflictSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
+  layer: RuleLayerSchema.nullable().default(null),
+  field: z.string().min(1).max(100).nullable().default(null),
+  text: z.string().min(1).max(2000),
+  citations: z.array(DraftCitationSchema).max(5).optional(),
+}) satisfies z.ZodType<T.DraftConflict>;
 
 /** One purpose: custom wording, or `custom: false` to go back to the default. */
 export const EmailTemplateUpdateSchema = z.strictObject({
@@ -1397,6 +1529,15 @@ export const PolicyChunkPayloadSchema = z.strictObject({
   text: z.string().min(1).max(20000),
 }) satisfies z.ZodType<T.PolicyChunkPayload>;
 
+/**
+ * A clause that matters but is not a hard rule (an accepted alternative, a process step).
+ * It stays in the knowledge base for the case agent; the draft lists it so nothing is lost.
+ */
+export const PolicyPointSchema = z.strictObject({
+  text: z.string().min(1).max(2000),
+  citations: z.array(DraftCitationSchema).min(1).max(5),
+}) satisfies z.ZodType<T.PolicyPoint>;
+
 /** An error response (`application/problem+json`, RFC 9457). */
 export const ProblemSchema = z.strictObject({
   type: z.string().min(1).max(500).default("about:blank"),
@@ -1445,6 +1586,16 @@ export const RecordDocumentSchema = z.strictObject({
   type: DocumentTypeSchema,
   quality: z.string().min(1).max(200).nullable().default(null),
 }) satisfies z.ZodType<T.RecordDocument>;
+
+/** A past case whose item outcome would change under the draft. */
+export const ReplayChangeSchema = z.strictObject({
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  title: z.string().min(1).max(200),
+  before: BacktestOutcomeSchema,
+  after: BacktestOutcomeSchema,
+  detail: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.ReplayChange>;
 
 /** Extra conditions on a required item. */
 export const RequirementConditionsSchema = z.strictObject({
@@ -1513,6 +1664,64 @@ export const RtwCheckRequestSchema = z.strictObject({
   reference: z.string().min(1).max(100),
   follow_up_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.RtwCheckRequest>;
+
+/** `rule_draft.changed` on `/stream`, sent only to the person who asked for the draft. */
+export const RuleDraftChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  user_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  draft_id: z.uuid(),
+  status: RuleDraftStatusSchema,
+}) satisfies z.ZodType<T.RuleDraftChanged>;
+
+/** Envelope for `rules.draft.requested`. */
+export const RuleDraftRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("rules.draft.requested"),
+  payload: RuleDraftRequestedSchema,
+}) satisfies z.ZodType<T.RuleDraftRequestedEnvelope>;
+
+/** One line of the drafting trail. */
+export const RuleDraftStepSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: RuleDraftStepKindSchema,
+  label: z.string().min(1).max(300),
+  detail: z.string().max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.RuleDraftStep>;
+
+/** One draft in the list. */
+export const RuleDraftSummarySchema = z.strictObject({
+  draft_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  status: RuleDraftStatusSchema,
+  documents: z.array(RuleDraftDocumentSchema).optional(),
+  requested_by: z.uuid().nullable().default(null),
+  requested_by_name: z.string().min(1).max(200).nullable().default(null),
+  requirements: z.number().int().gte(0).default(0),
+  conflicts: z.number().int().gte(0).default(0),
+  boundary_passed: z.boolean().nullable().default(null),
+  saved_version: z.number().int().gte(1).nullable().default(null),
+  saved_by_name: z.string().min(1).max(200).nullable().default(null),
+  error: z.string().min(1).max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftSummary>;
+
+/** Where a saved client rule set version came from: a draft, its policies and who saved it. */
+export const RuleSetProvenanceSchema = z.strictObject({
+  version: z.number().int().gte(1),
+  draft_id: z.uuid(),
+  documents: z.array(RuleDraftDocumentSchema).optional(),
+  saved_by_name: z.string().min(1).max(200).nullable().default(null),
+}) satisfies z.ZodType<T.RuleSetProvenance>;
 
 /** Send an approved email, threaded onto the case's conversation. */
 export const SendEmailActionSchema = z.strictObject({
@@ -2045,6 +2254,15 @@ export const RecordValueSchema = z.strictObject({
   status: FieldStatusSchema,
 }) satisfies z.ZodType<T.RecordValue>;
 
+/** The client's past cases re-judged on their stored readings (no model, nothing written). */
+export const ReplayResultSchema = z.strictObject({
+  cases_checked: z.number().int().gte(0),
+  readings: z.number().int().gte(0),
+  changes: z.array(ReplayChangeSchema).max(500).optional(),
+  limited: z.boolean().default(false),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.ReplayResult>;
+
 /** One required item, for example a photo ID or a signed contract. */
 export const RequirementSchema = z.strictObject({
   requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
@@ -2065,6 +2283,11 @@ export const RtwEvidenceKindFieldSchema = z.strictObject({
   checks: z.array(CheckResultSchema).optional(),
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.RtwEvidenceKindField>;
+
+/** `GET /admin/clients/{id}/rule-drafts`, newest first. */
+export const RuleDraftListSchema = z.strictObject({
+  items: z.array(RuleDraftSummarySchema),
+}) satisfies z.ZodType<T.RuleDraftList>;
 
 /** One file was refused. */
 export const ScanFailedSchema = z.strictObject({
@@ -2228,6 +2451,17 @@ export const BackgroundCheckConsentDataSchema = z.strictObject({
   signed_date: DateFieldSchema,
 }) satisfies z.ZodType<T.BackgroundCheckConsentData>;
 
+/**
+ * Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not
+ * behave as written'.
+ */
+export const BacktestResultSchema = z.strictObject({
+  boundary: z.array(BoundaryRowSchema).max(600).optional(),
+  boundary_passed: z.boolean(),
+  failing_requirements: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
+  replay: ReplayResultSchema.nullable().default(null),
+}) satisfies z.ZodType<T.BacktestResult>;
+
 /** A bank letter or bank details form. */
 export const BankDetailsDataSchema = z.strictObject({
   document_type: z.literal("bank_details"),
@@ -2269,6 +2503,7 @@ export const ClientRulesUpdateSchema = z.strictObject({
   effective_date: z.iso.date(),
   requirements: z.array(RequirementSchema).min(1),
   contract_type: ContractTypeSchema.nullable().default(null),
+  source_draft_id: z.uuid().nullable().default(null),
 }) satisfies z.ZodType<T.ClientRulesUpdate>;
 
 /** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
@@ -2294,6 +2529,15 @@ export const DegreeCertificateDataSchema = z.strictObject({
   award_date: DateFieldSchema,
   certificate_number: StrFieldSchema,
 }) satisfies z.ZodType<T.DegreeCertificateData>;
+
+/** One drafted requirement with the clauses it rests on. */
+export const DraftRequirementSchema = z.strictObject({
+  requirement: RequirementSchema,
+  citations: z.array(DraftCitationSchema).min(1).max(5),
+  conversions: z.array(AgeConversionSchema).optional(),
+  tightens: InheritedItemSchema.nullable().default(null),
+  rationale: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DraftRequirement>;
 
 /** An emergency contact, from a form or from the email body (REVIEW C14). */
 export const EmergencyContactDataSchema = z.strictObject({
@@ -2609,6 +2853,7 @@ export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReas
 export const ClientRulesResponseSchema = z.strictObject({
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   rule_sets: z.array(RuleSetSchema),
+  provenance: z.array(RuleSetProvenanceSchema).optional(),
 }) satisfies z.ZodType<T.ClientRulesResponse>;
 
 /** The typed data of one document, chosen by `document_type`. */
@@ -2630,6 +2875,23 @@ export const FilesReadyEnvelopeSchema = z.strictObject({
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
 export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema]) satisfies z.ZodType<T.ReviewDecision>;
+
+/**
+ * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
+ *
+ * `requirements` may be empty: a policy that adds nothing to the inherited layers drafts no
+ * requirement. A new requirement's ID starts with the client's ID; a requirement that tightens
+ * an inherited item keeps that item's ID (ADR-0055).
+ */
+export const RuleSetDraftSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  country: CountrySchema.nullable().default(null),
+  base_version: z.number().int().gte(1).nullable().default(null),
+  requirements: z.array(DraftRequirementSchema).max(60).optional(),
+  policy_points: z.array(PolicyPointSchema).max(60).optional(),
+  conflicts: z.array(DraftConflictSchema).max(60).optional(),
+  summary: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.RuleSetDraft>;
 
 /** `GET /admin/rules/history`: every version of one layer, newest first. */
 export const RuleSetHistorySchema = z.strictObject({
@@ -2671,6 +2933,17 @@ export const ReviewDecidedSchema = z.strictObject({
   decided_at: z.iso.datetime({ offset: true }),
   decision: ReviewDecisionSchema,
 }) satisfies z.ZodType<T.ReviewDecided>;
+
+/** `GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail. */
+export const RuleDraftViewSchema = z.strictObject({
+  summary: RuleDraftSummarySchema,
+  draft: RuleSetDraftSchema.nullable().default(null),
+  diff: z.array(DiffEntrySchema).optional(),
+  backtest: BacktestResultSchema.nullable().default(null),
+  steps: z.array(RuleDraftStepSchema).optional(),
+  model_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.number().gte(0).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftView>;
 
 /** `GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only). */
 export const CaseChatConversationSchema = z.strictObject({
@@ -2740,4 +3013,4 @@ export const CaseChatListSchema = z.strictObject({
 }) satisfies z.ZodType<T.CaseChatList>;
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;
+export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema, RuleDraftRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;

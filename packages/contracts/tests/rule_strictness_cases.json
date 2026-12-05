@@ -1,0 +1,271 @@
+{
+  "about": "Stricter-only cases for a higher layer's requirement with the same ID as a lower layer's (architecture section 2, SPEC-36). Run by lanyard_contracts.settings.weakened_fields (tests/test_contracts_strictness.py) and by the API's checkNotWeaker (apps/api/src/admin/rules.test.ts): both must give exactly `weakened` (the field paths, in any order).",
+  "cases": [
+    {
+      "name": "identical is not weaker",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance"
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance"
+      },
+      "weakened": []
+    },
+    {
+      "name": "adding an age limit tightens",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance"
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 90 }
+      },
+      "weakened": []
+    },
+    {
+      "name": "a shorter age limit tightens",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 183 }
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 90 }
+      },
+      "weakened": []
+    },
+    {
+      "name": "a longer age limit loosens",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 90 }
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 183 }
+      },
+      "weakened": ["conditions.max_age_days"]
+    },
+    {
+      "name": "dropping the age limit loosens",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 90 }
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance"
+      },
+      "weakened": ["conditions.max_age_days"]
+    },
+    {
+      "name": "a pending window where none was allowed loosens",
+      "lower": {
+        "requirement_id": "agency.bank_details",
+        "title": "Bank details",
+        "document_type": "bank_details"
+      },
+      "higher": {
+        "requirement_id": "agency.bank_details",
+        "title": "Bank details",
+        "document_type": "bank_details",
+        "conditions": { "pending_allowed_until_day": 30 }
+      },
+      "weakened": ["conditions.pending_allowed_until_day"]
+    },
+    {
+      "name": "a later pending deadline loosens",
+      "lower": {
+        "requirement_id": "orbit.nda",
+        "title": "NDA",
+        "document_type": "signed_nda",
+        "conditions": { "pending_allowed_until_day": 14 }
+      },
+      "higher": {
+        "requirement_id": "orbit.nda",
+        "title": "NDA",
+        "document_type": "signed_nda",
+        "conditions": { "pending_allowed_until_day": 30 }
+      },
+      "weakened": ["conditions.pending_allowed_until_day"]
+    },
+    {
+      "name": "an earlier pending deadline or none at all tightens",
+      "lower": {
+        "requirement_id": "orbit.nda",
+        "title": "NDA",
+        "document_type": "signed_nda",
+        "conditions": { "pending_allowed_until_day": 14 }
+      },
+      "higher": { "requirement_id": "orbit.nda", "title": "NDA", "document_type": "signed_nda" },
+      "weakened": []
+    },
+    {
+      "name": "fewer accepted types tightens",
+      "lower": {
+        "requirement_id": "agency.photo_id",
+        "title": "Photo ID",
+        "document_type": "passport",
+        "conditions": { "accepted_types": ["passport", "nic"] }
+      },
+      "higher": {
+        "requirement_id": "agency.photo_id",
+        "title": "Passport",
+        "document_type": "passport",
+        "conditions": { "accepted_types": ["passport"] }
+      },
+      "weakened": []
+    },
+    {
+      "name": "another accepted type loosens",
+      "lower": {
+        "requirement_id": "agency.photo_id",
+        "title": "Photo ID",
+        "document_type": "passport"
+      },
+      "higher": {
+        "requirement_id": "agency.photo_id",
+        "title": "Photo ID",
+        "document_type": "passport",
+        "conditions": { "accepted_types": ["passport", "nic"] }
+      },
+      "weakened": ["conditions.accepted_types"]
+    },
+    {
+      "name": "a different document type loosens",
+      "lower": {
+        "requirement_id": "agency.photo_id",
+        "title": "Photo ID",
+        "document_type": "passport"
+      },
+      "higher": {
+        "requirement_id": "agency.photo_id",
+        "title": "Photo ID",
+        "document_type": "nic"
+      },
+      "weakened": ["conditions.accepted_types"]
+    },
+    {
+      "name": "limiting an every-contract item to contractors loosens",
+      "lower": {
+        "requirement_id": "agency.contract",
+        "title": "Signed contract",
+        "document_type": "offer_contract"
+      },
+      "higher": {
+        "requirement_id": "agency.contract",
+        "title": "Signed contract",
+        "document_type": "offer_contract",
+        "contract_types": ["contractor"]
+      },
+      "weakened": ["contract_types"]
+    },
+    {
+      "name": "widening contract types tightens",
+      "lower": {
+        "requirement_id": "orbit.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "contract_types": ["contractor"]
+      },
+      "higher": {
+        "requirement_id": "orbit.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance"
+      },
+      "weakened": []
+    },
+    {
+      "name": "dropping one of several contract types loosens",
+      "lower": {
+        "requirement_id": "orbit.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "contract_types": ["contractor", "fixed_term"]
+      },
+      "higher": {
+        "requirement_id": "orbit.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "contract_types": ["contractor"]
+      },
+      "weakened": ["contract_types"]
+    },
+    {
+      "name": "dropping a required check loosens",
+      "lower": {
+        "requirement_id": "lk.identity",
+        "title": "Identity",
+        "document_type": "nic",
+        "required_checks": ["validate_nic"]
+      },
+      "higher": { "requirement_id": "lk.identity", "title": "Identity", "document_type": "nic" },
+      "weakened": ["required_checks"]
+    },
+    {
+      "name": "adding a required check tightens",
+      "lower": { "requirement_id": "lk.identity", "title": "Identity", "document_type": "nic" },
+      "higher": {
+        "requirement_id": "lk.identity",
+        "title": "Identity",
+        "document_type": "nic",
+        "required_checks": ["validate_nic"]
+      },
+      "weakened": []
+    },
+    {
+      "name": "dropping the coordinator's verification loosens",
+      "lower": {
+        "requirement_id": "gb.right_to_work",
+        "title": "Right to work",
+        "document_type": "share_code_result",
+        "coordinator_verification": true
+      },
+      "higher": {
+        "requirement_id": "gb.right_to_work",
+        "title": "Right to work",
+        "document_type": "share_code_result"
+      },
+      "weakened": ["coordinator_verification"]
+    },
+    {
+      "name": "several fields at once",
+      "lower": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": { "max_age_days": 90 },
+        "required_checks": ["check_dates"]
+      },
+      "higher": {
+        "requirement_id": "agency.police",
+        "title": "Police clearance",
+        "document_type": "police_clearance",
+        "conditions": {
+          "max_age_days": 365,
+          "accepted_types": ["police_clearance", "background_check_consent"]
+        }
+      },
+      "weakened": ["conditions.max_age_days", "conditions.accepted_types", "required_checks"]
+    }
+  ]
+}

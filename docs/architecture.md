@@ -696,12 +696,12 @@ A new client, a new rule and a new MCP connection need no code at all. A new too
 **Add a client.**
 
 1. An admin creates the client: country, automatic approval, approval rules, timers, thresholds and hand-off actions.
-2. The compliance lead defines its rule set per contract type; country and agency layers are inherited.
+2. The compliance lead defines its rule set per contract type; country and agency layers are inherited. Once the client's policy is indexed (step 3), they may ask for a draft instead of typing it (SPEC-36, ADR-0055): a read-only agent drafts each requirement with the clause it cites, code checks every quote, every number (a fixed months-to-days table) and that nothing is looser than an inherited item, and a code-built diff and backtest (synthetic boundary readings through the gate's own item rules, and the client's past readings replayed) show what the draft would change. The lead edits and saves it through the same rules form; saving is the approval.
 3. Policy documents are uploaded, scanned and ingested into a new `policies__<client>` collection created from the shared template.
 4. Tools are enabled for the client, and an MCP server connected if it has one.
 5. Evaluation cases are added for the client. Automation stays off until they pass.
 
-**Change a rule.** A new rule set version gets an effective date. Each case records the rule set version it started under, so a running case is never judged by rules that did not exist when it began.
+**Change a rule.** A higher layer's item with the same ID as a lower one replaces it and may only be stricter, field by field (age limit, pending day, accepted types, contract types, required checks, the coordinator's verification); the API refuses a looser save and names the field. A new rule set version gets an effective date. Each case records the rule set version it started under, so a running case is never judged by rules that did not exist when it began.
 
 **Add a tool: `check_public_holiday`** (the live extension in the demo).
 

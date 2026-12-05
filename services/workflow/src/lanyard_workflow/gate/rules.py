@@ -397,6 +397,13 @@ def assess_requirement(
     return chosen
 
 
+def item_status(req: EffectiveRequirement, inputs: GateInputs) -> ItemAssessment:
+    """One required item's status on its own: exactly `assess_requirement`, with the conditions
+    and requests it finds discarded. The rule draft backtest (SPEC-36) judges synthetic and
+    stored readings with it, so a drafted rule is tested by the gate's own code."""
+    return assess_requirement(req, inputs, _Found())
+
+
 def _rank(status: ItemState) -> int:
     return {
         ItemState.SATISFIED: 0,

@@ -37,9 +37,9 @@ user lanyard_relay "$RABBITMQ_RELAY_PASSWORD" '^lanyard$' '^$'
 user lanyard_scan "$RABBITMQ_SCAN_PASSWORD" "$PUBLISH" '^scan\\.requested(\\.retry\\.[0-9]+)?$'
 # The workflow worker, action runner and scheduler consume case and action queues; the action
 # runner also answers MCP tool discovery and hand-off tests, the intake role people writes, and the
-# knowledge role the Test knowledge questions (ADR-0040, SPEC-31).
+# knowledge role the Test knowledge questions (ADR-0040, SPEC-31) and rule drafts (SPEC-36).
 user lanyard_workflow "$RABBITMQ_WORKFLOW_PASSWORD" "$PUBLISH" \
-  '^((case|action)\\.[a-z_.0-9]+|rpc\\.(mcp\\.discover|people|actions\\.test)|knowledge\\.chat\\.requested(\\.retry\\.[0-9]+)?)$'
+  '^((case|action)\\.[a-z_.0-9]+|rpc\\.(mcp\\.discover|people|actions\\.test)|(knowledge\\.chat|rules\\.draft)\\.requested(\\.retry\\.[0-9]+)?)$'
 # The ingestion worker consumes ingestion requests (SPEC-12) and answers admin knowledge requests.
 user lanyard_ingestion "$RABBITMQ_INGESTION_PASSWORD" "$PUBLISH" '^(ingest\\.requested(\\.retry\\.[0-9]+)?|rpc\\.knowledge)$'
 # The API publishes request messages to the rpc.* queues and reads the answers on direct

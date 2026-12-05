@@ -363,6 +363,7 @@ services:
 
   # The knowledge test agent (SPEC-31, ADR-0048): answers questions from the Knowledge page's
   # Test knowledge drawer, read-only, on its own process so chat load never slows case work.
+  # The case copilot (SPEC-35) and rule drafts from policy (SPEC-36) run here too.
   workflow-knowledge:
     <<: *workflow
     environment:
@@ -375,6 +376,12 @@ services:
       CASE_CHAT_MAX_PROPOSALS: ${CASE_CHAT_MAX_PROPOSALS:-3}
       CASE_CHAT_TIMEOUT_S: ${CASE_CHAT_TIMEOUT_S:-60}
       CASE_CHAT_ACTION_TTL_S: ${CASE_CHAT_ACTION_TTL_S:-900}
+      # Drafting a client's rules from its policy (SPEC-36, ADR-0055).
+      RULE_DRAFT_MAX_MODEL_CALLS: ${RULE_DRAFT_MAX_MODEL_CALLS:-12}
+      RULE_DRAFT_MAX_TOOL_CALLS: ${RULE_DRAFT_MAX_TOOL_CALLS:-20}
+      RULE_DRAFT_TIMEOUT_S: ${RULE_DRAFT_TIMEOUT_S:-180}
+      RULE_DRAFT_MAX_REQUIREMENTS: ${RULE_DRAFT_MAX_REQUIREMENTS:-40}
+      RULE_DRAFT_REPLAY_MAX_CASES: ${RULE_DRAFT_REPLAY_MAX_CASES:-200}
 
   # The scheduler (SPEC-18 R18-7): due timers from scheduled_jobs become case.timer_fired through
   # the outbox, and the daily retention sweep deletes documents past each client's limit (R18-1).

@@ -377,6 +377,101 @@ class RuleSet(ContractModel):
         return self
 
 
+# ----------------------------------------------------------------------- stricter only (§2)
+
+
+class Weakening(ContractModel):
+    """One way a higher layer's requirement would be looser than the lower layer's item with
+    the same ID (architecture section 2: a higher layer may add, never remove or weaken)."""
+
+    field: Annotated[str, StringConstraints(min_length=1, max_length=100)] = Field(
+        description="The field, for example 'conditions.max_age_days'."
+    )
+    message: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
+def _accepted(requirement: Requirement) -> set[DocumentType]:
+    return {requirement.document_type, *requirement.conditions.accepted_types}
+
+
+def weakened_fields(lower: Requirement, higher: Requirement) -> list[Weakening]:
+    """How `higher` (same requirement ID, a higher layer) would be looser than `lower`; empty
+    when it is at least as strict on every field. The API's `checkNotWeaker` is the TypeScript
+    twin; both run `packages/contracts/tests/rule_strictness_cases.json` so they cannot drift.
+
+    - `conditions.max_age_days`: no limit, or a longer one, where the lower item had a limit;
+    - `conditions.pending_allowed_until_day`: a later deadline, or a deadline where the lower
+      item had to arrive before the start;
+    - `conditions.accepted_types` (with `document_type`): a document type the lower item did
+      not accept;
+    - `contract_types`: fewer contract types (empty means every contract type);
+    - `required_checks`: a check the lower item required is missing;
+    - `coordinator_verification`: dropped where the lower item had it.
+    """
+    out: list[Weakening] = []
+    base, own = lower.conditions, higher.conditions
+    if base.max_age_days is not None and (
+        own.max_age_days is None or own.max_age_days > base.max_age_days
+    ):
+        out.append(
+            Weakening(
+                field="conditions.max_age_days",
+                message=f"allows at most {base.max_age_days} days",
+            )
+        )
+    if own.pending_allowed_until_day is not None and (
+        base.pending_allowed_until_day is None
+        or own.pending_allowed_until_day > base.pending_allowed_until_day
+    ):
+        out.append(
+            Weakening(
+                field="conditions.pending_allowed_until_day",
+                message=(
+                    "needs the item before the start"
+                    if base.pending_allowed_until_day is None
+                    else f"allows the item until day {base.pending_allowed_until_day} at most"
+                ),
+            )
+        )
+    extra = sorted(t.value for t in _accepted(higher) - _accepted(lower))
+    if extra:
+        out.append(
+            Weakening(
+                field="conditions.accepted_types",
+                message=f"does not accept {', '.join(extra)}",
+            )
+        )
+    if lower.contract_types and higher.contract_types:
+        dropped = sorted(c.value for c in set(lower.contract_types) - set(higher.contract_types))
+    elif not lower.contract_types and higher.contract_types:
+        dropped = sorted(c.value for c in set(ContractType) - set(higher.contract_types))
+    else:
+        dropped = []
+    if dropped:
+        out.append(
+            Weakening(
+                field="contract_types",
+                message=f"also applies to {', '.join(dropped)} contracts",
+            )
+        )
+    missing = [c for c in lower.required_checks if c not in higher.required_checks]
+    if missing:
+        out.append(
+            Weakening(
+                field="required_checks",
+                message=f"requires {', '.join(missing)}; it cannot be dropped",
+            )
+        )
+    if lower.coordinator_verification and not higher.coordinator_verification:
+        out.append(
+            Weakening(
+                field="coordinator_verification",
+                message="needs a coordinator to verify this",
+            )
+        )
+    return out
+
+
 # ---------------------------------------------------------------------------------- loading
 
 
@@ -452,8 +547,10 @@ __all__ = [
     "ThresholdKey",
     "Tone",
     "ToolName",
+    "Weakening",
     "describe_errors",
     "load_client_defaults",
     "load_client_settings",
     "load_rule_sets",
+    "weakened_fields",
 ]

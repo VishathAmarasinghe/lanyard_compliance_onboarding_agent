@@ -6,7 +6,7 @@
 //
 // A case's requirements are the country layer, then the agency layer, then the client's, each
 // adding requirements; the same requirement ID in a higher layer replaces the lower one and may
-// only be stricter (`checkNotWeaker`). Each save is a new version with its effective date; a
+// only be stricter, field by field (`checkNotWeaker`, SPEC-36). Each save is a new version with its effective date; a
 // running case keeps the versions it started under (the workflow pins the client layer by version
 // and the shared layers by the time the case opened, `agent/facts.py`).
 import { createHash } from "node:crypto";
@@ -74,10 +74,76 @@ export async function layerHistory(
   }));
 }
 
+const CONTRACT_TYPES = ["contractor", "fixed_term", "permanent"] as const;
+
 /**
- * A higher layer may replace a lower layer's requirement (same ID) only with a stricter one: it
- * keeps every required check, the coordinator's verification, and an age limit no longer than
- * the lower one's. A client can add requirements but never remove or weaken a legal one.
+ * How `higher` (the same requirement ID in a higher layer) would be looser than `lower`; empty
+ * when it is at least as strict on every field (architecture section 2: a higher layer may add,
+ * never remove or weaken). The TypeScript twin of `lanyard_contracts.settings.weakened_fields`:
+ * both run `packages/contracts/tests/rule_strictness_cases.json`, so they cannot drift.
+ */
+export function weakenedFields(
+  lower: Requirement,
+  higher: Requirement,
+): { field: string; message: string }[] {
+  const out: { field: string; message: string }[] = [];
+  const baseAge = lower.conditions?.max_age_days ?? null;
+  const age = higher.conditions?.max_age_days ?? null;
+  if (baseAge !== null && (age === null || age > baseAge)) {
+    out.push({ field: "conditions.max_age_days", message: `allows at most ${baseAge} days` });
+  }
+  const basePending = lower.conditions?.pending_allowed_until_day ?? null;
+  const pending = higher.conditions?.pending_allowed_until_day ?? null;
+  if (pending !== null && (basePending === null || pending > basePending)) {
+    out.push({
+      field: "conditions.pending_allowed_until_day",
+      message:
+        basePending === null
+          ? "needs the item before the start"
+          : `allows the item until day ${basePending} at most`,
+    });
+  }
+  const accepted = (r: Requirement) =>
+    new Set<string>([r.document_type, ...(r.conditions?.accepted_types ?? [])]);
+  const lowerTypes = accepted(lower);
+  const extra = [...accepted(higher)].filter((t) => !lowerTypes.has(t)).sort();
+  if (extra.length) {
+    out.push({
+      field: "conditions.accepted_types",
+      message: `does not accept ${extra.join(", ")}`,
+    });
+  }
+  const lowerContracts = lower.contract_types ?? [];
+  const higherContracts = higher.contract_types ?? [];
+  const dropped = !higherContracts.length
+    ? []
+    : (lowerContracts.length ? lowerContracts : [...CONTRACT_TYPES])
+        .filter((c) => !higherContracts.includes(c))
+        .sort();
+  if (dropped.length) {
+    out.push({
+      field: "contract_types",
+      message: `also applies to ${dropped.join(", ")} contracts`,
+    });
+  }
+  const own = higher.required_checks ?? [];
+  const missing = (lower.required_checks ?? []).filter((c) => !own.includes(c));
+  if (missing.length) {
+    out.push({
+      field: "required_checks",
+      message: `requires ${missing.join(", ")}; it cannot be dropped`,
+    });
+  }
+  if (lower.coordinator_verification && !higher.coordinator_verification) {
+    out.push({ field: "coordinator_verification", message: "needs a coordinator to verify this" });
+  }
+  return out;
+}
+
+/**
+ * A higher layer may replace a lower layer's requirement (same ID) only with one at least as
+ * strict on every field (`weakenedFields`). A client can add requirements but never remove or
+ * weaken a country or agency one.
  */
 export function checkNotWeaker(
   requirements: Requirement[],
@@ -88,27 +154,10 @@ export function checkNotWeaker(
     for (const layer of lower) {
       const base = layer.requirements.find((r) => r.requirement_id === req.requirement_id);
       if (!base) continue;
-      const path = `body.requirements.${index}`;
-      const own = req.required_checks ?? [];
-      const missing = (base.required_checks ?? []).filter((c) => !own.includes(c));
-      if (missing.length) {
+      for (const weak of weakenedFields(base, req)) {
         errors.push({
-          path: `${path}.required_checks`,
-          message: `the ${layer.label} layer requires ${missing.join(", ")}; it cannot be dropped`,
-        });
-      }
-      if (base.coordinator_verification && !req.coordinator_verification) {
-        errors.push({
-          path: `${path}.coordinator_verification`,
-          message: `the ${layer.label} layer needs a coordinator to verify this`,
-        });
-      }
-      const baseAge = base.conditions?.max_age_days ?? null;
-      const age = req.conditions?.max_age_days ?? null;
-      if (baseAge !== null && (age === null || age > baseAge)) {
-        errors.push({
-          path: `${path}.conditions.max_age_days`,
-          message: `the ${layer.label} layer allows at most ${baseAge} days`,
+          path: `body.requirements.${index}.${weak.field}`,
+          message: `the ${layer.label} layer ${weak.message}`,
         });
       }
     }

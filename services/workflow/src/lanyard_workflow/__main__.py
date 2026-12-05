@@ -7,7 +7,8 @@ container, so the urgent lane always has reserved consumers. `WORKFLOW_ROLE=deci
 people's decisions, client sign-offs and fired timers, and resumes each paused case (SPEC-16,
 SPEC-18). `WORKFLOW_ROLE=knowledge` answers the knowledge test agent's questions
 (`knowledge.chat.requested`, SPEC-31) and the case copilot's (`case.chat.requested`, SPEC-35),
-on separate queues over one shared model layer. The intake role also answers `rpc.people`.
+and drafts client rules from policy (`rules.draft.requested`, SPEC-36), on separate queues over
+one shared model layer. The intake role also answers `rpc.people`.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from lanyard_workflow.knowledge_chat import QUEUE as KNOWLEDGE_CHAT_QUEUE
 from lanyard_workflow.lanes import LaneConsumer, ValkeySemaphore
 from lanyard_workflow.people.rpc import QUEUE as PEOPLE_QUEUE
 from lanyard_workflow.people.rpc import PeopleRpc
+from lanyard_workflow.rule_drafts import QUEUE as RULE_DRAFT_QUEUE
 from lanyard_workflow.runner import CaseRunner, handle_case_message
 from lanyard_workflow.settings import ValkeySettings, WorkflowSettings
 from lanyard_workflow.vectors import check_embedding_stamps
@@ -113,6 +115,7 @@ async def serve() -> None:
             from lanyard_workflow.case_chat.consumer import build_case_chat
             from lanyard_workflow.chat.services import open_chat_services
             from lanyard_workflow.knowledge_chat.consumer import build_knowledge_chat
+            from lanyard_workflow.rule_drafts.consumer import build_rule_drafts
 
             services = await stack.enter_async_context(open_chat_services())
             chat = build_knowledge_chat(db, services)
@@ -133,6 +136,18 @@ async def serve() -> None:
                     name="workflow.case_chat",
                     queue=CASE_CHAT_QUEUE,
                     handler=copilot.handle,
+                    db=db,
+                    channel=await connection.channel(),
+                )
+            )
+            # Rule drafts from a client's policy (SPEC-36): their own queue and channel, so a
+            # long draft never holds up a question.
+            drafts = build_rule_drafts(db, services)
+            consumers.append(
+                Consumer(
+                    name="workflow.rule_drafts",
+                    queue=RULE_DRAFT_QUEUE,
+                    handler=drafts.handle,
                     db=db,
                     channel=await connection.channel(),
                 )

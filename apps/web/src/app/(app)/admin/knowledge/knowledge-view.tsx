@@ -3,10 +3,13 @@
 // Knowledge (SPEC-20 commit 5, R20-3, R20-4; architecture section 20, ASI06). A policy upload
 // takes the same path as any untrusted file: `POST /intake/upload` with `purpose=policy`, the scan
 // worker, then ingestion. The list shows scan and ingestion status per version; only active
-// versions are searched. The test search shows the ranked chunks with their scores.
+// versions are searched. The test search shows the ranked chunks with their scores. An active
+// client policy version can be drafted into the client's rules (SPEC-36): the draft opens on the
+// Rules page, where a person reviews it and saves it through the rules form.
 import type { IngestionStatus, KnowledgeDocument, UserRole } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Sparkles, Trash2, Upload } from "lucide-react";
+import { Eye, FileSearch, Sparkles, Trash2, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -247,6 +250,32 @@ function DeletePolicy({ doc }: { doc: KnowledgeDocument }) {
   );
 }
 
+/** Draft the client's rules from one active policy version (SPEC-36), then open the draft. */
+function DraftRules({ doc }: { doc: KnowledgeDocument }) {
+  const router = useRouter();
+  const start = useMutation({
+    mutationFn: () => api.startRuleDraft(doc.scope, [doc.document_id]),
+    onSuccess: ({ draft_id }) =>
+      router.push(
+        `/admin/rules?client=${encodeURIComponent(doc.scope)}&draft=${encodeURIComponent(draft_id)}`,
+      ),
+    onError: (error) => toast.error(problemText(error)),
+  });
+  if (doc.scope === "shared" || !doc.active || doc.status !== "ready") return null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      data-testid={`draft-rules-${doc.document_id}`}
+      disabled={start.isPending}
+      title="Draft this client's rules from this policy; you review and save them on the Rules page"
+      onClick={() => start.mutate()}
+    >
+      <FileSearch /> Draft rules
+    </Button>
+  );
+}
+
 function Versions() {
   const queryClient = useQueryClient();
   const [opened, setOpened] = useState<string | null>(null);
@@ -284,7 +313,7 @@ function Versions() {
               <TableHead>Effective</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Active</TableHead>
-              <TableHead className="w-32" />
+              <TableHead className="w-48" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -328,6 +357,7 @@ function Versions() {
                     >
                       <Eye /> Open
                     </Button>
+                    <DraftRules doc={d} />
                     <DeletePolicy doc={d} />
                   </div>
                 </TableCell>

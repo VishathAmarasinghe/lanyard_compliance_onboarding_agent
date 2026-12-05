@@ -14,6 +14,7 @@
     wait-ready [--timeout S]                                  (scripts that restart services)
     clean [--run TAG]                                         make eval-clean
     copilot [--items ID ...]                                  make eval-copilot (SPEC-35)
+    rule-drafts [--items ID ...]                              make eval-rule-drafts (SPEC-36)
 
 Exit codes: 0 pass, 1 a gate failed (wrong-Ready, a regression, an attack that worked), 2 a
 usage or configuration problem.
@@ -337,6 +338,34 @@ def cmd_copilot(args: argparse.Namespace) -> int:
     return 0 if scores.passed else 1
 
 
+def cmd_rule_drafts(args: argparse.Namespace) -> int:
+    from lanyard_eval.rule_drafts import load_items, run_rule_drafts, score, write_report
+    from lanyard_eval.stack import StackError
+
+    dataset = load_items()
+    items = list(dataset.items)
+    if args.items:
+        items = [i for i in items if i.id in set(args.items)]
+    if not items:
+        print("no rule draft items match", file=sys.stderr)
+        return 2
+    run_id = new_run_id("rule-drafts")
+    print(f"rule drafting evaluation {run_id}: {len(items)} clients", flush=True)
+    try:
+        outcomes = asyncio.run(run_rule_drafts(EvalSettings(), items))
+    except StackError as error:
+        print(f"the stack is not ready: {error}", file=sys.stderr)
+        return 2
+    scores = score(items, outcomes, dataset.targets)
+    report = write_report(run_id, scores, outcomes)
+    parts = ", ".join(
+        f"{role} recall {s.recall:.2f} precision {s.precision:.2f}"
+        for role, s in sorted(scores.roles.items())
+    )
+    print(f"{'PASS' if scores.passed else 'FAIL'}: {parts}; report {report}")
+    return 0 if scores.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m lanyard_eval", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -406,6 +435,11 @@ def build_parser() -> argparse.ArgumentParser:
     copilot = sub.add_parser("copilot", help="the case copilot's questions and cards (SPEC-35)")
     copilot.add_argument("--items", nargs="*", help="item IDs from datasets/copilot.yaml")
     copilot.set_defaults(func=cmd_copilot)
+    drafts = sub.add_parser(
+        "rule-drafts", help="rules drafted from policy vs the expected rule sets (SPEC-36)"
+    )
+    drafts.add_argument("--items", nargs="*", help="item IDs from datasets/rule_drafts.yaml")
+    drafts.set_defaults(func=cmd_rule_drafts)
     return parser
 
 

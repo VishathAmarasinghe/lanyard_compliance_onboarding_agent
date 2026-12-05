@@ -59,6 +59,7 @@ class EventType(StrEnum):
     INGEST_REQUESTED = "ingest.requested"
     KNOWLEDGE_CHAT_REQUESTED = "knowledge.chat.requested"
     CASE_CHAT_REQUESTED = "case.chat.requested"
+    RULES_DRAFT_REQUESTED = "rules.draft.requested"
 
 
 # ------------------------------------------------------------------------------------ scanning
@@ -347,6 +348,15 @@ class CaseChatRequested(ContractModel):
     action_id: UUID | None = Field(default=None, description="Set for `kind: action`.")
 
 
+class RuleDraftRequested(ContractModel):
+    """Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+    versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+    of drafted requirements a person saved unchanged to Langfuse, on the draft's trace."""
+
+    draft_id: UUID
+    kind: Literal["draft", "score"] = "draft"
+
+
 # ---------------------------------------------------------------------------------- envelopes
 
 
@@ -427,6 +437,13 @@ class CaseChatRequestedEnvelope(EnvelopeBase):
     payload: CaseChatRequested
 
 
+class RuleDraftRequestedEnvelope(EnvelopeBase):
+    """Envelope for `rules.draft.requested`."""
+
+    type: Literal[EventType.RULES_DRAFT_REQUESTED] = EventType.RULES_DRAFT_REQUESTED
+    payload: RuleDraftRequested
+
+
 AnyEnvelope = Annotated[
     ScanRequestedEnvelope
     | ScanPassedEnvelope
@@ -438,7 +455,8 @@ AnyEnvelope = Annotated[
     | ActionRequestedEnvelope
     | IngestRequestedEnvelope
     | KnowledgeChatRequestedEnvelope
-    | CaseChatRequestedEnvelope,
+    | CaseChatRequestedEnvelope
+    | RuleDraftRequestedEnvelope,
     Field(discriminator="type"),
 ]
 
@@ -461,6 +479,7 @@ EventPayload = (
     | IngestRequested
     | KnowledgeChatRequested
     | CaseChatRequested
+    | RuleDraftRequested
 )
 
 _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
@@ -475,6 +494,7 @@ _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
     IngestRequested: IngestRequestedEnvelope,
     KnowledgeChatRequested: KnowledgeChatRequestedEnvelope,
     CaseChatRequested: CaseChatRequestedEnvelope,
+    RuleDraftRequested: RuleDraftRequestedEnvelope,
 }
 
 
@@ -537,6 +557,8 @@ __all__ = [
     "Recipient",
     "ReviewDecided",
     "ReviewDecidedEnvelope",
+    "RuleDraftRequested",
+    "RuleDraftRequestedEnvelope",
     "SaveRecordAction",
     "ScanFailed",
     "ScanFailedEnvelope",

@@ -6,6 +6,8 @@
 //   GET, PUT /admin/clients/{id}/settings    settings, saved as a new version
 //   PUT /admin/clients/{id}/automation       the client's kill switch (architecture section 21)
 //   GET, PUT /admin/clients/{id}/rules       rule sets per client, each save a new version
+//                                            (`source_draft_id`: saved from a rule draft,
+//                                            SPEC-36, which marks the draft saved)
 //
 // Settings and rules are validated against the contracts; a failure is a problem response that
 // names the field and the rule. Each save is a new version with its effective date. A running
@@ -35,6 +37,8 @@ import type { AuthContext } from "../auth/service.js";
 import { PG, pgErrorCode, type Database, type Tx } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
 import { ADMIN, canonical, ClientParams, conflictAs, iso, LEAD_OR_ADMIN, scope } from "./common.js";
+import { buildEnvelope, writeOutbox } from "../outbox/writer.js";
+import { RULE_DRAFT_QUEUE } from "./rule-drafts.js";
 import { checkNotWeaker, sharedRequirements } from "./rules.js";
 
 type Requirement = z.output<typeof RequirementSchema>;
@@ -219,6 +223,53 @@ async function ruleSets(trx: Tx, clientId: string) {
         coordinator_verification: r.coordinator_verification,
       })),
   }));
+}
+
+/** Client rule set versions saved from a rule draft (SPEC-36): the draft, its policies and who
+ * saved it, so the history reads "drafted from policy v2, approved by Anjali". */
+async function provenance(trx: Tx, clientId: string) {
+  const rows = await trx
+    .selectFrom("rule_sets")
+    .innerJoin("rule_drafts", "rule_drafts.id", "rule_sets.source_draft_id")
+    .leftJoin("users", "users.id", "rule_drafts.saved_by")
+    .select([
+      "rule_sets.version as version",
+      "rule_drafts.id as draft_id",
+      "rule_drafts.documents as documents",
+      "users.display_name as saved_by_name",
+    ])
+    .where("rule_sets.scope", "=", clientId)
+    .where("rule_sets.layer", "=", "client")
+    .orderBy("rule_sets.version", "desc")
+    .execute();
+  return rows.map((r) => ({
+    version: r.version,
+    draft_id: r.draft_id,
+    documents: Array.isArray(r.documents) ? r.documents : [],
+    saved_by_name: r.saved_by_name,
+  }));
+}
+
+/** The rule draft a save comes from: this client's, ready, never saved before (SPEC-36). */
+async function draftToSave(trx: Tx, clientId: string, draftId: string) {
+  const draft = await trx
+    .selectFrom("rule_drafts")
+    .select(["id", "client_id", "status", "saved_version"])
+    .where("id", "=", draftId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!draft || draft.client_id !== clientId) {
+    throw new HttpProblem(422, "The rule draft is not one of this client's.", {
+      errors: [{ path: "body.source_draft_id", message: "not this client's draft" }],
+    });
+  }
+  if (draft.status === "saved") {
+    throw new HttpProblem(409, `This draft was already saved as version ${draft.saved_version}.`);
+  }
+  if (draft.status !== "ready") {
+    throw new HttpProblem(409, `This draft is ${draft.status}; only a ready draft can be saved.`);
+  }
+  return draft;
 }
 
 function checkRequirements(requirements: Requirement[]): void {
@@ -583,6 +634,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
         return ClientRulesResponseSchema.parse({
           client_id: request.params.id,
           rule_sets: await ruleSets(trx, request.params.id),
+          provenance: await provenance(trx, request.params.id),
         });
       });
     },
@@ -627,6 +679,8 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
             errors: weaker,
           });
         }
+        const sourceDraftId = body.source_draft_id ?? null;
+        if (sourceDraftId) await draftToSave(trx, request.params.id, sourceDraftId);
         const latest = await trx
           .selectFrom("rule_sets")
           .select(["version"])
@@ -652,6 +706,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
                 version,
                 effective_date: body.effective_date,
                 content_sha256: sha,
+                source_draft_id: sourceDraftId,
               })
               .returning(["id"])
               .executeTakeFirstOrThrow(),
@@ -683,11 +738,36 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
             effective_date: body.effective_date,
             requirements: body.requirements.map((r) => r.requirement_id),
             content_sha256: sha,
+            source_draft_id: sourceDraftId,
           },
         });
+        if (sourceDraftId) {
+          // Saving is the person's approval of the draft (ADR-0055); the workflow scores how
+          // much of it they kept unchanged on the draft's Langfuse trace.
+          await trx
+            .updateTable("rule_drafts")
+            .set({
+              status: "saved",
+              saved_version: version,
+              saved_by: auth.userId,
+              saved_at: sql`now()`,
+              updated_at: sql`now()`,
+            })
+            .where("id", "=", sourceDraftId)
+            .execute();
+          await writeOutbox(
+            trx,
+            buildEnvelope(
+              RULE_DRAFT_QUEUE,
+              { draft_id: sourceDraftId, kind: "score" },
+              { tenantId: auth.tenantId, idempotencyKey: `rules.draft.score:${sourceDraftId}` },
+            ),
+          );
+        }
         return ClientRulesResponseSchema.parse({
           client_id: request.params.id,
           rule_sets: await ruleSets(trx, request.params.id),
+          provenance: await provenance(trx, request.params.id),
         });
       });
     },

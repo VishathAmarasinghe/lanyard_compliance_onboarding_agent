@@ -47,6 +47,9 @@ const objects = [
   // SPEC-35: the case copilot's action cards.
   "knowledge_chat_actions",
   "dataset_candidates",
+  // SPEC-36: rule drafts from a client's policy, and their trail.
+  "rule_drafts",
+  "rule_draft_steps",
   // SPEC-31: the agency's client defaults (read only).
   "tenants",
 ];

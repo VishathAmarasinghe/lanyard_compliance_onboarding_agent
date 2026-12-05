@@ -543,6 +543,36 @@
       "title": "ActivityStepStatus",
       "type": "string"
     },
+    "AgeConversion": {
+      "additionalProperties": false,
+      "description": "How a period written in the policy became a number of days (a fixed table, in code).",
+      "properties": {
+        "field": {
+          "enum": [
+            "max_age_days",
+            "pending_allowed_until_day"
+          ],
+          "type": "string"
+        },
+        "phrase": {
+          "description": "As written, for example '3 months'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "days": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field",
+        "phrase",
+        "days"
+      ],
+      "title": "AgeConversion",
+      "type": "object"
+    },
     "AgentRunChanged": {
       "additionalProperties": false,
       "description": "A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the\nsame transaction as the write; IDs only.",
@@ -1640,6 +1670,59 @@
       "title": "BackgroundCheckConsentData",
       "type": "object"
     },
+    "BacktestOutcome": {
+      "description": "The gate's status for one item, or `not_required` when no rule asks for it, or\n`pending` when it is missing but may still arrive after the start.",
+      "enum": [
+        "satisfied",
+        "not_accepted",
+        "missing",
+        "pending",
+        "uncertain",
+        "not_required"
+      ],
+      "title": "BacktestOutcome",
+      "type": "string"
+    },
+    "BacktestResult": {
+      "additionalProperties": false,
+      "description": "Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not\nbehave as written'.",
+      "properties": {
+        "boundary": {
+          "items": {
+            "$ref": "#/$defs/BoundaryRow"
+          },
+          "maxItems": 600,
+          "type": "array"
+        },
+        "boundary_passed": {
+          "type": "boolean"
+        },
+        "failing_requirements": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "replay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplayResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "boundary_passed"
+      ],
+      "title": "BacktestResult",
+      "type": "object"
+    },
     "BankDetailsData": {
       "additionalProperties": false,
       "description": "A bank letter or bank details form.",
@@ -2125,6 +2208,79 @@
         "confidence"
       ],
       "title": "BoolField",
+      "type": "object"
+    },
+    "BoundaryKind": {
+      "description": "Which edge of a requirement a synthetic boundary case tests.",
+      "enum": [
+        "accepted",
+        "inside_age",
+        "outside_age",
+        "wrong_type",
+        "missing",
+        "pending",
+        "contract_in",
+        "contract_out",
+        "coordinator_verified",
+        "coordinator_unverified"
+      ],
+      "title": "BoundaryKind",
+      "type": "string"
+    },
+    "BoundaryRow": {
+      "additionalProperties": false,
+      "description": "One synthetic reading at a requirement's edge, judged by the gate's own item rules under\nthe rules in force and under the draft. `passed` when the draft gives what is expected.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BoundaryKind"
+        },
+        "case": {
+          "description": "The synthetic case in words, for example 'Issued 89 days before the start'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "current": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "draft": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement_id",
+        "kind",
+        "case",
+        "expected",
+        "current",
+        "draft",
+        "passed"
+      ],
+      "title": "BoundaryRow",
       "type": "object"
     },
     "BrpData": {
@@ -4366,6 +4522,13 @@
             "$ref": "#/$defs/RuleSet"
           },
           "type": "array"
+        },
+        "provenance": {
+          "description": "Versions saved from a rule draft: the draft, its policies and who saved it.",
+          "items": {
+            "$ref": "#/$defs/RuleSetProvenance"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -4402,6 +4565,19 @@
           ],
           "default": null,
           "description": "Shown for context; requirements carry their contract types."
+        },
+        "source_draft_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rule draft this version was opened from (SPEC-36); saving it is the person's approval of that draft."
         }
       },
       "required": [
@@ -5132,6 +5308,63 @@
       "title": "DegreeCertificateData",
       "type": "object"
     },
+    "DiffEntry": {
+      "additionalProperties": false,
+      "description": "One line of the diff against the rules in force.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/$defs/RequirementChange"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The inherited layer, for `tightens` and `repeats`."
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldChange"
+          },
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement_id",
+        "title",
+        "change"
+      ],
+      "title": "DiffEntry",
+      "type": "object"
+    },
     "DocumentData": {
       "description": "The typed data of one document, chosen by `document_type`.",
       "discriminator": {
@@ -5288,6 +5521,231 @@
       ],
       "title": "DocumentType",
       "type": "string"
+    },
+    "DraftCitation": {
+      "additionalProperties": false,
+      "description": "A clause a drafted requirement or a policy point rests on, with the words it quotes.\nEvery quote appears in the chunk's text (checked in code before the draft is accepted).",
+      "properties": {
+        "chunk_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quotes": {
+          "items": {
+            "maxLength": 300,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The clause's text (up to 2000 characters), for the reviewer."
+        }
+      },
+      "required": [
+        "chunk_id",
+        "document_title",
+        "document_version",
+        "quotes"
+      ],
+      "title": "DraftCitation",
+      "type": "object"
+    },
+    "DraftConflict": {
+      "additionalProperties": false,
+      "description": "Where the policy is weaker than an inherited rule, or says something the draft cannot\nencode. The inherited rule stays; the reviewer decides what to do.",
+      "properties": {
+        "requirement_id": {
+          "anyOf": [
+            {
+              "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+              "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "type": "array"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "DraftConflict",
+      "type": "object"
+    },
+    "DraftRequirement": {
+      "additionalProperties": false,
+      "description": "One drafted requirement with the clauses it rests on.",
+      "properties": {
+        "requirement": {
+          "$ref": "#/$defs/Requirement"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "conversions": {
+          "items": {
+            "$ref": "#/$defs/AgeConversion"
+          },
+          "type": "array"
+        },
+        "tightens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InheritedItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when it reuses an inherited item's ID to make it stricter."
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement",
+        "citations"
+      ],
+      "title": "DraftRequirement",
+      "type": "object"
     },
     "EmailEdit": {
       "additionalProperties": false,
@@ -5655,6 +6113,7 @@
           "case.timer_fired": "#/$defs/TimerFiredEnvelope",
           "ingest.requested": "#/$defs/IngestRequestedEnvelope",
           "knowledge.chat.requested": "#/$defs/KnowledgeChatRequestedEnvelope",
+          "rules.draft.requested": "#/$defs/RuleDraftRequestedEnvelope",
           "scan.failed": "#/$defs/ScanFailedEnvelope",
           "scan.passed": "#/$defs/ScanPassedEnvelope",
           "scan.requested": "#/$defs/ScanRequestedEnvelope"
@@ -5694,6 +6153,9 @@
         },
         {
           "$ref": "#/$defs/CaseChatRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/RuleDraftRequestedEnvelope"
         }
       ],
       "title": "Envelope"
@@ -5960,6 +6422,46 @@
       ],
       "title": "FailureReason",
       "type": "string"
+    },
+    "FieldChange": {
+      "additionalProperties": false,
+      "description": "One field that differs, as text for people.",
+      "properties": {
+        "field": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "after": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "FieldChange",
+      "type": "object"
     },
     "FieldCorrection": {
       "additionalProperties": false,
@@ -6633,6 +7135,35 @@
       ],
       "title": "IngestionStatus",
       "type": "string"
+    },
+    "InheritedItem": {
+      "additionalProperties": false,
+      "description": "The country or agency item a drafted requirement tightens (it reuses that item's ID).",
+      "properties": {
+        "layer": {
+          "enum": [
+            "country",
+            "agency"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "version",
+        "title"
+      ],
+      "title": "InheritedItem",
+      "type": "object"
     },
     "IntakeFileReceipt": {
       "additionalProperties": false,
@@ -9886,6 +10417,31 @@
       "title": "PolicyDocumentRef",
       "type": "object"
     },
+    "PolicyPoint": {
+      "additionalProperties": false,
+      "description": "A clause that matters but is not a hard rule (an accepted alternative, a process step).\nIt stays in the knowledge base for the case agent; the draft lists it so nothing is lost.",
+      "properties": {
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "citations"
+      ],
+      "title": "PolicyPoint",
+      "type": "object"
+    },
     "Priority": {
       "description": "Urgent when the start date is inside the client's urgent window.",
       "enum": [
@@ -10512,6 +11068,100 @@
       "title": "ReopenRequest",
       "type": "object"
     },
+    "ReplayChange": {
+      "additionalProperties": false,
+      "description": "A past case whose item outcome would change under the draft.",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "after": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "case_id",
+        "requirement_id",
+        "title",
+        "before",
+        "after"
+      ],
+      "title": "ReplayChange",
+      "type": "object"
+    },
+    "ReplayResult": {
+      "additionalProperties": false,
+      "description": "The client's past cases re-judged on their stored readings (no model, nothing written).",
+      "properties": {
+        "cases_checked": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "readings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ReplayChange"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "limited": {
+          "default": false,
+          "description": "Only the most recent cases were checked.",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "cases_checked",
+        "readings"
+      ],
+      "title": "ReplayResult",
+      "type": "object"
+    },
     "Requirement": {
       "additionalProperties": false,
       "description": "One required item, for example a photo ID or a signed contract.",
@@ -10560,6 +11210,19 @@
       ],
       "title": "Requirement",
       "type": "object"
+    },
+    "RequirementChange": {
+      "description": "How a requirement of the draft compares with the rules in force.",
+      "enum": [
+        "added",
+        "tightens",
+        "changed",
+        "unchanged",
+        "kept",
+        "repeats"
+      ],
+      "title": "RequirementChange",
+      "type": "string"
     },
     "RequirementConditions": {
       "additionalProperties": false,
@@ -11493,6 +12156,504 @@
       "title": "RuleCitation",
       "type": "object"
     },
+    "RuleDraftAccepted": {
+      "additionalProperties": false,
+      "description": "`202`: the draft is queued; `rule_draft.changed` frames follow on the stream.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "title": "RuleDraftAccepted",
+      "type": "object"
+    },
+    "RuleDraftChanged": {
+      "additionalProperties": false,
+      "description": "`rule_draft.changed` on `/stream`, sent only to the person who asked for the draft.",
+      "properties": {
+        "tenant_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RuleDraftStatus"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "client_id",
+        "draft_id",
+        "status"
+      ],
+      "title": "RuleDraftChanged",
+      "type": "object"
+    },
+    "RuleDraftDocument": {
+      "additionalProperties": false,
+      "description": "A policy version a draft was made from.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "title",
+        "version"
+      ],
+      "title": "RuleDraftDocument",
+      "type": "object"
+    },
+    "RuleDraftList": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/rule-drafts`, newest first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RuleDraftList",
+      "type": "object"
+    },
+    "RuleDraftRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the\nclient, or from every active one when `document_ids` is left out.",
+      "properties": {
+        "document_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "RuleDraftRequest",
+      "type": "object"
+    },
+    "RuleDraftRequested": {
+      "additionalProperties": false,
+      "description": "Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy\nversions are read from `rule_drafts`, never from the message. `kind: score` sends the share\nof drafted requirements a person saved unchanged to Langfuse, on the draft's trace.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "default": "draft",
+          "enum": [
+            "draft",
+            "score"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "title": "RuleDraftRequested",
+      "type": "object"
+    },
+    "RuleDraftRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `rules.draft.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "rules.draft.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RuleDraftRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "RuleDraftRequestedEnvelope",
+      "type": "object"
+    },
+    "RuleDraftStatus": {
+      "description": "Where a draft is. Only `ready` drafts can be opened in the form.",
+      "enum": [
+        "drafting",
+        "ready",
+        "failed",
+        "discarded",
+        "saved"
+      ],
+      "title": "RuleDraftStatus",
+      "type": "string"
+    },
+    "RuleDraftStep": {
+      "additionalProperties": false,
+      "description": "One line of the drafting trail.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/RuleDraftStepKind"
+        },
+        "label": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "label",
+        "created_at"
+      ],
+      "title": "RuleDraftStep",
+      "type": "object"
+    },
+    "RuleDraftStepKind": {
+      "description": "What a step of the drafting trail was.",
+      "enum": [
+        "rules",
+        "sections",
+        "search",
+        "read",
+        "draft",
+        "note",
+        "refused",
+        "propose",
+        "check",
+        "backtest",
+        "model"
+      ],
+      "title": "RuleDraftStepKind",
+      "type": "string"
+    },
+    "RuleDraftSummary": {
+      "additionalProperties": false,
+      "description": "One draft in the list.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RuleDraftStatus"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftDocument"
+          },
+          "type": "array"
+        },
+        "requested_by": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requested_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requirements": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conflicts": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "boundary_passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "saved_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "saved_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "draft_id",
+        "client_id",
+        "status",
+        "created_at"
+      ],
+      "title": "RuleDraftSummary",
+      "type": "object"
+    },
+    "RuleDraftView": {
+      "additionalProperties": false,
+      "description": "`GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail.",
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/RuleDraftSummary"
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleSetDraft"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "diff": {
+          "items": {
+            "$ref": "#/$defs/DiffEntry"
+          },
+          "type": "array"
+        },
+        "backtest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BacktestResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftStep"
+          },
+          "type": "array"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "title": "RuleDraftView",
+      "type": "object"
+    },
     "RuleLayer": {
       "description": "The three layers of rules. A higher layer can add requirements, never remove them.",
       "enum": [
@@ -11553,6 +12714,80 @@
       "title": "RuleSet",
       "type": "object"
     },
+    "RuleSetDraft": {
+      "additionalProperties": false,
+      "description": "The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).\n\n`requirements` may be empty: a policy that adds nothing to the inherited layers drafts no\nrequirement. A new requirement's ID starts with the client's ID; a requirement that tightens\nan inherited item keeps that item's ID (ADR-0055).",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "base_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client rule set version in force when drafted."
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/DraftRequirement"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "policy_points": {
+          "items": {
+            "$ref": "#/$defs/PolicyPoint"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/DraftConflict"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "client_id"
+      ],
+      "title": "RuleSetDraft",
+      "type": "object"
+    },
     "RuleSetHistory": {
       "additionalProperties": false,
       "description": "`GET /admin/rules/history`: every version of one layer, newest first.",
@@ -11568,6 +12803,45 @@
         "items"
       ],
       "title": "RuleSetHistory",
+      "type": "object"
+    },
+    "RuleSetProvenance": {
+      "additionalProperties": false,
+      "description": "Where a saved client rule set version came from: a draft, its policies and who saved it.",
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftDocument"
+          },
+          "type": "array"
+        },
+        "saved_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "version",
+        "draft_id"
+      ],
+      "title": "RuleSetProvenance",
       "type": "object"
     },
     "SaveRecordAction": {
@@ -13768,6 +15042,29 @@
         }
       },
       "title": "VersionsUsed",
+      "type": "object"
+    },
+    "Weakening": {
+      "additionalProperties": false,
+      "description": "One way a higher layer's requirement would be looser than the lower layer's item with\nthe same ID (architecture section 2: a higher layer may add, never remove or weaken).",
+      "properties": {
+        "field": {
+          "description": "The field, for example 'conditions.max_age_days'.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "message"
+      ],
+      "title": "Weakening",
       "type": "object"
     },
     "Withdraw": {

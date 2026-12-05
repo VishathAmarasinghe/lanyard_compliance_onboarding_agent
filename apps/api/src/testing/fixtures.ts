@@ -44,6 +44,8 @@ export function adminPool(): pg.Pool {
 }
 
 const TENANT_TABLES = [
+  "rule_draft_steps",
+  "rule_drafts",
   "knowledge_chat_actions",
   "knowledge_chat_steps",
   "knowledge_chat_turns",
@@ -81,6 +83,7 @@ const TENANT_TABLES = [
   "users",
   "mailbox_cursors",
   "client_settings_versions",
+  "knowledge_documents",
   "clients",
   "case_counters",
 ];

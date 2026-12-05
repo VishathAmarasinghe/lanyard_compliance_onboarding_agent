@@ -26,6 +26,7 @@ from lanyard_contracts.common import ActionType, ContractType, Country, Document
 from lanyard_contracts.events import EventType, FailureReason, Recipient, TimerKind
 from lanyard_contracts.intake import AuthResult, FileSource, UploadPurpose
 from lanyard_contracts.review import RtwMethod, RtwResult
+from lanyard_contracts.rule_drafts import RuleDraftStatus, RuleDraftStepKind
 from lanyard_contracts.settings import ApprovalMode, RuleLayer
 from lanyard_db.migrate import current_revision, head_revision, migrate_to
 from lanyard_db.settings import DatabaseSettings
@@ -86,6 +87,12 @@ EXPECTED_TABLES = {
     "activity",
     "activity_steps",
     "agent_run_events",
+    "knowledge_chats",
+    "knowledge_chat_turns",
+    "knowledge_chat_steps",
+    "knowledge_chat_actions",
+    "rule_drafts",
+    "rule_draft_steps",
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
 
@@ -131,6 +138,8 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("agent_run_events", "kind"): AgentRunEventKind,
     ("agent_run_events", "outcome"): ToolOutcome,
     ("agent_run_events", "state"): ChecklistState,
+    ("rule_drafts", "status"): RuleDraftStatus,
+    ("rule_draft_steps", "kind"): RuleDraftStepKind,
 }
 
 

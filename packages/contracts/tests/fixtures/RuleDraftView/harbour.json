@@ -1,0 +1,205 @@
+{
+  "summary": {
+    "draft_id": "0193a1b2-0000-7000-8000-0000000000d1",
+    "client_id": "harbour",
+    "status": "ready",
+    "documents": [
+      {
+        "document_id": "0193a1b2-0000-7000-8000-0000000000e1",
+        "title": "Harbour Health onboarding policy",
+        "version": "2.0"
+      }
+    ],
+    "requested_by": "0193a1b2-0000-7000-8000-0000000000a1",
+    "requested_by_name": "Anjali Perera",
+    "requirements": 2,
+    "conflicts": 1,
+    "boundary_passed": true,
+    "saved_version": null,
+    "saved_by_name": null,
+    "error": null,
+    "created_at": "2026-12-04T09:00:00Z",
+    "finished_at": "2026-12-04T09:01:10Z"
+  },
+  "draft": {
+    "client_id": "harbour",
+    "country": "LK",
+    "base_version": 1,
+    "requirements": [
+      {
+        "requirement": {
+          "requirement_id": "harbour.police_clearance",
+          "title": "Police clearance issued within 3 months of the start",
+          "document_type": "police_clearance",
+          "contract_types": [],
+          "conditions": {
+            "max_age_days": 90,
+            "accepted_types": [],
+            "pending_allowed_until_day": null
+          },
+          "required_checks": ["check_dates"],
+          "coordinator_verification": false
+        },
+        "citations": [
+          {
+            "chunk_id": "chunk:0193a1b2-0000-7000-8000-0000000000f1",
+            "document_id": "0193a1b2-0000-7000-8000-0000000000e1",
+            "document_title": "Harbour Health onboarding policy",
+            "document_version": "2.0",
+            "section_path": ["2. Requirements", "2.1 Police clearance"],
+            "clause": "2.1",
+            "page": 1,
+            "chunk_index": 2,
+            "quotes": ["issued within 3 months of the start date"],
+            "text": "Every placement needs a police clearance certificate issued within 3 months of the start date."
+          }
+        ],
+        "conversions": [{ "field": "max_age_days", "phrase": "3 months", "days": 90 }],
+        "tightens": null,
+        "rationale": "Clause 2.1 requires a recent police clearance for every role."
+      },
+      {
+        "requirement": {
+          "requirement_id": "agency.photo_id",
+          "title": "Passport",
+          "document_type": "passport",
+          "contract_types": [],
+          "conditions": {
+            "max_age_days": null,
+            "accepted_types": ["passport"],
+            "pending_allowed_until_day": null
+          },
+          "required_checks": ["compare_names"],
+          "coordinator_verification": false
+        },
+        "citations": [
+          {
+            "chunk_id": "chunk:0193a1b2-0000-7000-8000-0000000000f2",
+            "document_id": "0193a1b2-0000-7000-8000-0000000000e1",
+            "document_title": "Harbour Health onboarding policy",
+            "document_version": "2.0",
+            "section_path": ["2. Requirements", "2.2 Identity"],
+            "clause": "2.2",
+            "page": 1,
+            "chunk_index": 3,
+            "quotes": ["a valid passport"],
+            "text": null
+          }
+        ],
+        "conversions": [],
+        "tightens": { "layer": "agency", "version": 2, "title": "Photo ID" },
+        "rationale": null
+      }
+    ],
+    "policy_points": [
+      {
+        "text": "A provisional degree with a university letter is accepted for 60 days.",
+        "citations": [
+          {
+            "chunk_id": "chunk:0193a1b2-0000-7000-8000-0000000000f3",
+            "document_id": null,
+            "document_title": "Harbour Health onboarding policy",
+            "document_version": "2.0",
+            "section_path": [],
+            "clause": "3.1",
+            "page": null,
+            "chunk_index": null,
+            "quotes": ["accepted for 60 days"],
+            "text": null
+          }
+        ]
+      }
+    ],
+    "conflicts": [
+      {
+        "requirement_id": "agency.bank_details",
+        "layer": "agency",
+        "field": "conditions.pending_allowed_until_day",
+        "text": "The policy lets bank details arrive by day 30; the agency layer needs them before the start. The agency rule stays.",
+        "citations": []
+      }
+    ],
+    "summary": "Harbour adds a recent police clearance and accepts only passports as photo ID."
+  },
+  "diff": [
+    {
+      "requirement_id": "harbour.police_clearance",
+      "title": "Police clearance issued within 3 months of the start",
+      "change": "added",
+      "layer": null,
+      "fields": [],
+      "note": null
+    },
+    {
+      "requirement_id": "agency.photo_id",
+      "title": "Passport",
+      "change": "tightens",
+      "layer": "agency",
+      "fields": [
+        { "field": "conditions.accepted_types", "before": "passport, nic", "after": "passport" }
+      ],
+      "note": null
+    },
+    {
+      "requirement_id": "harbour.nda",
+      "title": "Signed NDA",
+      "change": "kept",
+      "layer": null,
+      "fields": [],
+      "note": "In force in version 1; the selected policy does not mention it."
+    }
+  ],
+  "backtest": {
+    "boundary": [
+      {
+        "requirement_id": "harbour.police_clearance",
+        "kind": "inside_age",
+        "case": "Issued 89 days before the start",
+        "expected": "satisfied",
+        "current": "not_required",
+        "draft": "satisfied",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "requirement_id": "harbour.police_clearance",
+        "kind": "outside_age",
+        "case": "Issued 91 days before the start",
+        "expected": "not_accepted",
+        "current": "not_required",
+        "draft": "not_accepted",
+        "passed": true,
+        "detail": "Police clearance issued within 3 months of the start: issued on 2026-10-04, more than 90 days before 2027-01-03."
+      }
+    ],
+    "boundary_passed": true,
+    "failing_requirements": [],
+    "replay": {
+      "cases_checked": 12,
+      "readings": 40,
+      "changes": [
+        {
+          "case_id": "TB-2026-0042",
+          "requirement_id": "harbour.police_clearance",
+          "title": "Police clearance issued within 3 months of the start",
+          "before": "not_required",
+          "after": "not_accepted",
+          "detail": "issued 120 days before the start"
+        }
+      ],
+      "limited": false,
+      "note": null
+    }
+  },
+  "steps": [
+    {
+      "seq": 0,
+      "kind": "rules",
+      "label": "Looked up the rules Harbour inherits: 6 requirements",
+      "detail": "country:LK v1, agency:shared v2",
+      "created_at": "2026-12-04T09:00:02Z"
+    }
+  ],
+  "model_calls": 6,
+  "cost_usd": 0.0123
+}

@@ -34,6 +34,7 @@ from lanyard_contracts.common import (
     Slug,
 )
 from lanyard_contracts.events import FailureReason, Recipient
+from lanyard_contracts.rule_drafts import RuleSetProvenance
 from lanyard_contracts.settings import (
     ApprovalMode,
     ClientSettings,
@@ -421,6 +422,10 @@ class ClientRulesResponse(ContractModel):
 
     client_id: ClientId
     rule_sets: list[RuleSet]
+    provenance: list[RuleSetProvenance] = Field(
+        default_factory=list,
+        description="Versions saved from a rule draft: the draft, its policies and who saved it.",
+    )
 
 
 class IngestionStatus(StrEnum):
@@ -1147,6 +1152,11 @@ class ClientRulesUpdate(ContractModel):
     requirements: list[Requirement] = Field(min_length=1)
     contract_type: ContractType | None = Field(
         default=None, description="Shown for context; requirements carry their contract types."
+    )
+    source_draft_id: UUID | None = Field(
+        default=None,
+        description="The rule draft this version was opened from (SPEC-36); saving it is the "
+        "person's approval of that draft.",
     )
 
 

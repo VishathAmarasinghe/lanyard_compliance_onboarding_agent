@@ -24,6 +24,7 @@ from lanyard_contracts import (
     knowledge,
     proposal,
     review,
+    rule_drafts,
     settings,
 )
 
@@ -41,6 +42,7 @@ CONTRACT_MODULES: tuple[ModuleType, ...] = (
     agent_run,
     api,
     case_chat,
+    rule_drafts,
 )
 
 

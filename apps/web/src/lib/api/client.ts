@@ -21,6 +21,9 @@ import {
   ClientInfoSchema,
   ClientListResponseSchema,
   ClientRulesResponseSchema,
+  RuleDraftAcceptedSchema,
+  RuleDraftListSchema,
+  RuleDraftViewSchema,
   ClientSettingsResponseSchema,
   ClientTemplatesResponseSchema,
   CurrentUserSchema,
@@ -360,6 +363,23 @@ export const api = {
     form.append("file", file, file.name);
     return postForm("/people/import", form, PeopleImportResponseSchema);
   },
+
+  // Rule drafts from a client's policy (SPEC-36): start, list, read, discard. Saving goes
+  // through saveClientRules with `source_draft_id`.
+  ruleDrafts: (clientId: string, signal?: AbortSignal) =>
+    request(`/admin/clients/${enc(clientId)}/rule-drafts`, RuleDraftListSchema, { signal }),
+  ruleDraft: (draftId: string, signal?: AbortSignal) =>
+    request(`/admin/rule-drafts/${enc(draftId)}`, RuleDraftViewSchema, { signal }),
+  startRuleDraft: (clientId: string, documentIds: string[] | null) =>
+    request(`/admin/clients/${enc(clientId)}/rule-drafts`, RuleDraftAcceptedSchema, {
+      method: "POST",
+      body: { document_ids: documentIds },
+    }),
+  discardRuleDraft: (draftId: string) =>
+    request(`/admin/rule-drafts/${enc(draftId)}/discard`, RuleDraftViewSchema, {
+      method: "POST",
+      body: {},
+    }),
 
   // The knowledge test agent (SPEC-31 build 5)
   knowledgeChatSources: (clientId: string | null, asOf: string) =>

@@ -112,6 +112,14 @@ export interface ActivityStep {
 
 export type ActivityStepStatus = "running" | "done" | "warning" | "failed";
 
+/** How a period written in the policy became a number of days (a fixed table, in code). */
+export interface AgeConversion {
+  field: "max_age_days" | "pending_allowed_until_day";
+  /** As written, for example '3 months'. */
+  phrase: string;
+  days: number;
+}
+
 /**
  * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
  * same transaction as the write; IDs only.
@@ -324,6 +332,23 @@ export interface BackgroundCheckConsentData {
   signed_date: DateField;
 }
 
+/**
+ * The gate's status for one item, or `not_required` when no rule asks for it, or
+ * `pending` when it is missing but may still arrive after the start.
+ */
+export type BacktestOutcome = "satisfied" | "not_accepted" | "missing" | "pending" | "uncertain" | "not_required";
+
+/**
+ * Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not
+ * behave as written'.
+ */
+export interface BacktestResult {
+  boundary?: Array<BoundaryRow>;
+  boundary_passed: boolean;
+  failing_requirements?: Array<string>;
+  replay?: ReplayResult | null;
+}
+
 /** A bank letter or bank details form. */
 export interface BankDetailsData {
   document_type: "bank_details";
@@ -422,6 +447,26 @@ export interface BoolField {
   checks?: Array<CheckResult>;
   /** Computed by code from the checks; the gate uses it. */
   confidence: number;
+}
+
+/** Which edge of a requirement a synthetic boundary case tests. */
+export type BoundaryKind = "accepted" | "inside_age" | "outside_age" | "wrong_type" | "missing" | "pending" | "contract_in" | "contract_out" | "coordinator_verified" | "coordinator_unverified";
+
+/**
+ * One synthetic reading at a requirement's edge, judged by the gate's own item rules under
+ * the rules in force and under the draft. `passed` when the draft gives what is expected.
+ */
+export interface BoundaryRow {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  kind: BoundaryKind;
+  /** The synthetic case in words, for example 'Issued 89 days before the start'. */
+  case: string;
+  expected: BacktestOutcome;
+  current: BacktestOutcome;
+  draft: BacktestOutcome;
+  passed: boolean;
+  detail?: string | null;
 }
 
 /** A UK biometric residence permit. Not accepted as right-to-work evidence since April 2022. */
@@ -896,6 +941,8 @@ export interface ClientRulesResponse {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
   client_id: string;
   rule_sets: Array<RuleSet>;
+  /** Versions saved from a rule draft: the draft, its policies and who saved it. */
+  provenance?: Array<RuleSetProvenance>;
 }
 
 /** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
@@ -905,6 +952,8 @@ export interface ClientRulesUpdate {
   requirements: Array<Requirement>;
   /** Shown for context; requirements carry their contract types. */
   contract_type?: ContractType | null;
+  /** The rule draft this version was opened from (SPEC-36); saving it is the person's approval of that draft. */
+  source_draft_id?: string | null;
 }
 
 /** One client's settings, validated before anything is written (scope A4). */
@@ -1089,6 +1138,18 @@ export interface DegreeCertificateData {
   certificate_number: StrField;
 }
 
+/** One line of the diff against the rules in force. */
+export interface DiffEntry {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  title: string;
+  change: RequirementChange;
+  /** The inherited layer, for `tightens` and `repeats`. */
+  layer?: RuleLayer | null;
+  fields?: Array<FieldChange>;
+  note?: string | null;
+}
+
 /** The typed data of one document, chosen by `document_type`. */
 export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | JoinerRosterData | UnknownDocumentData;
 
@@ -1111,6 +1172,46 @@ export interface DocumentSummary {
 
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
 export type DocumentType = "passport" | "nic" | "brp" | "share_code_result" | "right_to_work_evidence" | "degree_certificate" | "police_clearance" | "signed_nda" | "background_check_consent" | "bank_details" | "offer_contract" | "emergency_contact" | "joiner_roster" | "unknown";
+
+/**
+ * A clause a drafted requirement or a policy point rests on, with the words it quotes.
+ * Every quote appears in the chunk's text (checked in code before the draft is accepted).
+ */
+export interface DraftCitation {
+  chunk_id: string;
+  document_id?: string | null;
+  document_title: string;
+  document_version: string;
+  section_path?: Array<string>;
+  clause?: string | null;
+  page?: number | null;
+  chunk_index?: number | null;
+  quotes: Array<string>;
+  /** The clause's text (up to 2000 characters), for the reviewer. */
+  text?: string | null;
+}
+
+/**
+ * Where the policy is weaker than an inherited rule, or says something the draft cannot
+ * encode. The inherited rule stays; the reviewer decides what to do.
+ */
+export interface DraftConflict {
+  requirement_id?: string | null;
+  layer?: RuleLayer | null;
+  field?: string | null;
+  text: string;
+  citations?: Array<DraftCitation>;
+}
+
+/** One drafted requirement with the clauses it rests on. */
+export interface DraftRequirement {
+  requirement: Requirement;
+  citations: Array<DraftCitation>;
+  conversions?: Array<AgeConversion>;
+  /** Set when it reuses an inherited item's ID to make it stricter. */
+  tightens?: InheritedItem | null;
+  rationale?: string | null;
+}
 
 /** A reviewer's edit of a drafted email. Recipients cannot be edited (scope P7). */
 export interface EmailEdit {
@@ -1193,7 +1294,7 @@ export interface EntityPayload {
 }
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope;
+export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope | RuleDraftRequestedEnvelope;
 
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export interface Evidence {
@@ -1249,6 +1350,13 @@ export interface FailedVerdict {
 
 /** Why a file was refused. Closed list: anything else is a scanner error and retries. */
 export type FailureReason = "infected" | "encrypted" | "unsupported" | "too_large" | "corrupt" | "macro" | "active_content" | "archive_limit" | "rejected_at_intake";
+
+/** One field that differs, as text for people. */
+export interface FieldChange {
+  field: string;
+  before?: string | null;
+  after?: string | null;
+}
 
 /** Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason. */
 export interface FieldCorrection {
@@ -1410,6 +1518,13 @@ export interface IngestRequestedEnvelope {
 
 /** Where a policy document is in the scan and ingestion path. */
 export type IngestionStatus = "scanning" | "ingesting" | "ready" | "failed";
+
+/** The country or agency item a drafted requirement tightens (it reuses that item's ID). */
+export interface InheritedItem {
+  layer: "country" | "agency";
+  version: number;
+  title: string;
+}
 
 /** One file of a manual upload or an email. */
 export interface IntakeFileReceipt {
@@ -2136,6 +2251,15 @@ export interface PolicyDocumentRef {
   effective_date: string;
 }
 
+/**
+ * A clause that matters but is not a hard rule (an accepted alternative, a process step).
+ * It stays in the knowledge base for the case agent; the draft lists it so nothing is lost.
+ */
+export interface PolicyPoint {
+  text: string;
+  citations: Array<DraftCitation>;
+}
+
 /** Urgent when the start date is inside the client's urgent window. */
 export type Priority = "urgent" | "normal";
 
@@ -2275,6 +2399,28 @@ export interface ReopenRequest {
   reason: string;
 }
 
+/** A past case whose item outcome would change under the draft. */
+export interface ReplayChange {
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  title: string;
+  before: BacktestOutcome;
+  after: BacktestOutcome;
+  detail?: string | null;
+}
+
+/** The client's past cases re-judged on their stored readings (no model, nothing written). */
+export interface ReplayResult {
+  cases_checked: number;
+  readings: number;
+  changes?: Array<ReplayChange>;
+  /** Only the most recent cases were checked. */
+  limited?: boolean;
+  note?: string | null;
+}
+
 /** One required item, for example a photo ID or a signed contract. */
 export interface Requirement {
   /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
@@ -2289,6 +2435,9 @@ export interface Requirement {
   /** Only a coordinator can satisfy it (REVIEW C08). */
   coordinator_verification?: boolean;
 }
+
+/** How a requirement of the draft compares with the rules in force. */
+export type RequirementChange = "added" | "tightens" | "changed" | "unchanged" | "kept" | "repeats";
 
 /** Extra conditions on a required item. */
 export interface RequirementConditions {
@@ -2497,6 +2646,113 @@ export interface RuleCitation {
   version?: string | null;
 }
 
+/** `202`: the draft is queued; `rule_draft.changed` frames follow on the stream. */
+export interface RuleDraftAccepted {
+  draft_id: string;
+}
+
+/** `rule_draft.changed` on `/stream`, sent only to the person who asked for the draft. */
+export interface RuleDraftChanged {
+  tenant_id: string;
+  user_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  draft_id: string;
+  status: RuleDraftStatus;
+}
+
+/** A policy version a draft was made from. */
+export interface RuleDraftDocument {
+  document_id: string;
+  title: string;
+  version: string;
+}
+
+/** `GET /admin/clients/{id}/rule-drafts`, newest first. */
+export interface RuleDraftList {
+  items: Array<RuleDraftSummary>;
+}
+
+/**
+ * `POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the
+ * client, or from every active one when `document_ids` is left out.
+ */
+export interface RuleDraftRequest {
+  document_ids?: Array<string> | null;
+}
+
+/**
+ * Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+ * versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+ * of drafted requirements a person saved unchanged to Langfuse, on the draft's trace.
+ */
+export interface RuleDraftRequested {
+  draft_id: string;
+  kind?: "draft" | "score";
+}
+
+/** Envelope for `rules.draft.requested`. */
+export interface RuleDraftRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "rules.draft.requested";
+  payload: RuleDraftRequested;
+}
+
+/** Where a draft is. Only `ready` drafts can be opened in the form. */
+export type RuleDraftStatus = "drafting" | "ready" | "failed" | "discarded" | "saved";
+
+/** One line of the drafting trail. */
+export interface RuleDraftStep {
+  seq: number;
+  kind: RuleDraftStepKind;
+  label: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+/** What a step of the drafting trail was. */
+export type RuleDraftStepKind = "rules" | "sections" | "search" | "read" | "draft" | "note" | "refused" | "propose" | "check" | "backtest" | "model";
+
+/** One draft in the list. */
+export interface RuleDraftSummary {
+  draft_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  status: RuleDraftStatus;
+  documents?: Array<RuleDraftDocument>;
+  requested_by?: string | null;
+  requested_by_name?: string | null;
+  requirements?: number;
+  conflicts?: number;
+  boundary_passed?: boolean | null;
+  saved_version?: number | null;
+  saved_by_name?: string | null;
+  error?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+/** `GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail. */
+export interface RuleDraftView {
+  summary: RuleDraftSummary;
+  draft?: RuleSetDraft | null;
+  diff?: Array<DiffEntry>;
+  backtest?: BacktestResult | null;
+  steps?: Array<RuleDraftStep>;
+  model_calls?: number;
+  cost_usd?: number | null;
+}
+
 /** The three layers of rules. A higher layer can add requirements, never remove them. */
 export type RuleLayer = "country" | "agency" | "client";
 
@@ -2512,9 +2768,36 @@ export interface RuleSet {
   requirements: Array<Requirement>;
 }
 
+/**
+ * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
+ *
+ * `requirements` may be empty: a policy that adds nothing to the inherited layers drafts no
+ * requirement. A new requirement's ID starts with the client's ID; a requirement that tightens
+ * an inherited item keeps that item's ID (ADR-0055).
+ */
+export interface RuleSetDraft {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  country?: Country | null;
+  /** The client rule set version in force when drafted. */
+  base_version?: number | null;
+  requirements?: Array<DraftRequirement>;
+  policy_points?: Array<PolicyPoint>;
+  conflicts?: Array<DraftConflict>;
+  summary?: string | null;
+}
+
 /** `GET /admin/rules/history`: every version of one layer, newest first. */
 export interface RuleSetHistory {
   items: Array<RuleSet>;
+}
+
+/** Where a saved client rule set version came from: a draft, its policies and who saved it. */
+export interface RuleSetProvenance {
+  version: number;
+  draft_id: string;
+  documents?: Array<RuleDraftDocument>;
+  saved_by_name?: string | null;
 }
 
 /** Write the final case record to the placement. */
@@ -3040,6 +3323,16 @@ export interface VersionsUsed {
   policy_versions?: Record<string, string>;
   /** Tool name to version. */
   tool_versions?: Record<string, string>;
+}
+
+/**
+ * One way a higher layer's requirement would be looser than the lower layer's item with
+ * the same ID (architecture section 2: a higher layer may add, never remove or weaken).
+ */
+export interface Weakening {
+  /** The field, for example 'conditions.max_age_days'. */
+  field: string;
+  message: string;
 }
 
 /** The candidate withdrew; the case closes. */
