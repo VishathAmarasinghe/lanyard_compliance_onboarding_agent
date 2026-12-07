@@ -34,6 +34,9 @@ x-egress-proxy-env: &egress-proxy-env
   https_proxy: http://egress-proxy:3128
   NO_PROXY: &no-proxy localhost,127.0.0.1,::1,postgres,valkey,qdrant,rabbitmq,seaweedfs,model-server,otel-collector,langfuse-web,mailpit,mcp-server,api,clamav
   no_proxy: *no-proxy
+  # MCP servers an admin connects (SPEC-32, ADR-0050) leave through Squid's own port: any public
+  # host on 443, private ranges refused by destination address. Only the MCP gateway reads it.
+  MCP_HTTPS_PROXY: http://egress-proxy:3129
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -194,6 +197,11 @@ services:
 
   api:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: &api-mcp-env
+      # An MCP server's OAuth returns the admin to the web origin (SPEC-32); outside assistants
+      # reach Lanyard's own MCP server on the API host.
+      MCP_OAUTH_REDIRECT_URI: https://${LANYARD_DOMAIN:?set LANYARD_DOMAIN}/v1/admin/mcp/oauth/callback
+      MCP_SERVER_PUBLIC_URL: https://api.${LANYARD_DOMAIN:?set LANYARD_DOMAIN}/mcp
     networks:
       edge:
         aliases: [api-a]
@@ -205,6 +213,7 @@ services:
       file: app.yml
       service: api
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    environment: *api-mcp-env
     networks:
       edge:
         aliases: [api, api-b]

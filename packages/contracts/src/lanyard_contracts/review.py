@@ -24,6 +24,7 @@ from lanyard_contracts.common import (
     ReasonCode,
     RequirementId,
     ScalarValue,
+    Slug,
 )
 
 FieldPath = Annotated[
@@ -196,6 +197,15 @@ class RescanDocument(ContractModel):
     reason: Note
 
 
+class RunClientAction(ContractModel):
+    """Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+    the case page or a confirmed copilot card. The arguments come from the mapping, never from
+    a person or a model; the action goes through the outbox and approvals."""
+
+    kind: Literal["run_client_action"] = "run_client_action"
+    action_id: Slug
+
+
 # -------------------------------------------------------------------- corrections and RTW
 
 
@@ -334,7 +344,8 @@ ReviewDecision = Annotated[
     | DecideApproval
     | ReopenCase
     | RescanCase
-    | RescanDocument,
+    | RescanDocument
+    | RunClientAction,
     Field(discriminator="kind"),
 ]
 """Every decision a person can send to a case, as carried by `case.review_decided`."""
@@ -392,6 +403,7 @@ __all__ = [
     "RtwCheckRequest",
     "RtwMethod",
     "RtwResult",
+    "RunClientAction",
     "SetDocumentType",
     "SignoffDecision",
     "SignoffVerdict",

@@ -19,7 +19,7 @@
   },
   "tone": "formal",
   "template_set": "orbit",
-  "handoff_destinations": ["mcp_ticket", "slack"],
+  "handoff_destinations": ["slack"],
   "slack_channel": "#orbit-onboarding",
   "approval_rules": [
     {
@@ -32,23 +32,40 @@
     }
   ],
   "enabled_tools": ["validate_nic", "compare_names", "check_dates", "check_public_holiday"],
-  "allowed_mcp_tools": [
-    {
-      "connection": "orbit-tickets",
-      "tool": "create_ticket",
-      "approval": "automatic"
-    },
-    {
-      "connection": "orbit-tickets",
-      "tool": "get_ticket"
-    }
-  ],
   "policy_documents": [
     {
       "path": "data/policies/orbit/onboarding-policy-v3.pdf",
       "title": "Orbit onboarding policy",
       "version": "3",
       "effective_date": "2026-06-01"
+    }
+  ],
+  "mcp_actions": [
+    {
+      "action_id": "starter-ticket",
+      "label": "Open an onboarding ticket in Orbit's system",
+      "connection": "orbit-tickets",
+      "tool": "create_ticket",
+      "trigger": "ready",
+      "approval": "automatic",
+      "inputs": {
+        "case_id": {
+          "source": "case_field",
+          "field": "case_id"
+        },
+        "candidate_name": {
+          "source": "case_field",
+          "field": "candidate_name"
+        },
+        "role": {
+          "source": "case_field",
+          "field": "role"
+        },
+        "start_date": {
+          "source": "case_field",
+          "field": "start_date"
+        }
+      }
     }
   ]
 }

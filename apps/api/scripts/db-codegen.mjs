@@ -35,7 +35,10 @@ const objects = [
   "tools",
   "tool_enablement",
   "mcp_connections",
-  "mcp_tool_grants",
+  // Open MCP (SPEC-32): tools, their calls, and tokens for Lanyard's own MCP server.
+  "mcp_tools",
+  "mcp_calls",
+  "mcp_client_tokens",
   "mcp_tool_descriptions",
   "knowledge_documents",
   "audit_samples",

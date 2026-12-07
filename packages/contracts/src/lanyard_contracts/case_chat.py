@@ -39,6 +39,7 @@ from lanyard_contracts.review import (
     RescanCase,
     RescanDocument,
     RtwCheckRequest,
+    RunClientAction,
     SetDocumentType,
     Withdraw,
 )
@@ -159,7 +160,8 @@ CaseAction = Annotated[
     | AssignPlacement
     | DecideMessageCard
     | RtwCheckCard
-    | ReopenCase,
+    | ReopenCase
+    | RunClientAction,
     Field(discriminator="kind"),
 ]
 """Every action the copilot may propose on its case, chosen by `kind`."""

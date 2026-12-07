@@ -27,6 +27,7 @@ from lanyard_agent_tools.facts import EmailTemplate
 from lanyard_contracts.agent_run import GatePayload, TrailItem
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Route
 from lanyard_contracts.common import EmailPurpose
+from lanyard_contracts.settings import McpActionTrigger
 from opentelemetry import trace
 from py_common.telemetry import gate_span, set_attributes, set_io
 from py_common.telemetry import metrics as m
@@ -34,7 +35,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import cases
-from lanyard_workflow.actions.plan import PlanFacts, StoredDraft, plan_actions
+from lanyard_workflow.actions import client_actions
+from lanyard_workflow.actions.plan import PlanFacts, StoredDraft, action_key, plan_actions
 from lanyard_workflow.actions.writer import write_actions
 from lanyard_workflow.agent.events import write_gate_event
 from lanyard_workflow.agent.persist import PassSummary, load_summary
@@ -118,7 +120,7 @@ async def plan_facts(
             )
         ).first()
     templates: dict[EmailPurpose, EmailTemplate] = {}
-    client_name = hr = connection = coordinator = None
+    client_name = hr = coordinator = None
     if case.client_id is not None:
         templates = {
             EmailPurpose(r.purpose): EmailTemplate(subject=r.subject, body=r.body)
@@ -145,13 +147,6 @@ async def plan_facts(
         ).scalar_one_or_none()
         if settings is not None and settings.signoff.hr_contact:
             hr = settings.signoff.hr_contact
-        if settings is not None and settings.allowed_mcp_tools:
-            connection = (
-                await conn.execute(
-                    text("SELECT id FROM mcp_connections WHERE name = :n AND status <> 'disabled'"),
-                    {"n": settings.allowed_mcp_tools[0].connection},
-                )
-            ).scalar_one_or_none()
         coordinator = (
             await conn.execute(
                 text(
@@ -201,7 +196,6 @@ async def plan_facts(
         last_message_id=last.message_id if last else None,
         references=references,
         provider_thread_id=last.provider_thread_id if last else None,
-        mcp_connection_id=connection,
         coordinator_channel=coordinator_channel,
     )
 
@@ -446,6 +440,25 @@ async def _apply_gate(
         version=moved.version,
         now=current,
     )
+    # The client's mapped MCP actions for this event (SPEC-32): code fills every input from
+    # the case; a security issue freezes them like every other outbound action.
+    trigger = {
+        Route.READY: McpActionTrigger.READY,
+        Route.NEEDS_REVIEW: McpActionTrigger.NEEDS_REVIEW,
+    }.get(decision.route)
+    if trigger is not None and not decision.frozen and facts.settings is not None:
+        planned.extend(
+            client_actions.plan_for_trigger(
+                trigger,
+                case_id=moved.id,
+                settings=facts.settings,
+                facts=await client_actions.load_facts(
+                    conn, moved.id, moved.client_id, facts.settings
+                ),
+                key=lambda action, what: action_key(moved.id, action, what, moved.version),
+                notes=notes,
+            )
+        )
     counts = await write_actions(conn, moved, planned)
     for action in planned:
         if action.email_purpose in (EmailPurpose.CANDIDATE_REQUEST, EmailPurpose.RESEND_REQUEST):

@@ -1,6 +1,6 @@
 {
   "model": "ClientSettings",
-  "error": "handoff_destinations[1]: Input should be 'sheet', 'mcp_ticket', 'email' or 'slack'",
+  "error": "handoff_destinations[1]: Input should be 'sheet', 'email' or 'slack'",
   "rejected_by_zod": true,
   "data": {
     "client_id": "lumio",
@@ -59,7 +59,7 @@
       "check_dates",
       "check_public_holiday"
     ],
-    "allowed_mcp_tools": [],
+    "mcp_actions": [],
     "audit_sample_rate": 0.05,
     "policy_documents": [
       {

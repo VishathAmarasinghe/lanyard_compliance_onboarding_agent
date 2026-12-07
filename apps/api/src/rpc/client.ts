@@ -18,12 +18,18 @@ import { HttpProblem } from "../http/problem.js";
 export const REPLY_TO = "amq.rabbitmq.reply-to";
 const EXCHANGE = "lanyard";
 
+/** Per request: how long to wait for the worker (default `API_RPC_TIMEOUT_MS`). */
+export interface RequestOptions {
+  timeoutMs?: number;
+}
+
 export interface RpcClient {
   request<S extends z.ZodType>(
     queue: string,
     tenantId: string,
     body: unknown,
     schema: S,
+    options?: RequestOptions,
   ): Promise<z.output<S>>;
   close(): Promise<void>;
 }
@@ -103,6 +109,7 @@ export class AmqpRpcClient implements RpcClient {
     tenantId: string,
     body: unknown,
     schema: S,
+    options: RequestOptions = {},
   ): Promise<z.output<S>> {
     if (!this.#config.password) {
       throw new HttpProblem(503, "Worker requests are not configured on this server.");
@@ -114,7 +121,7 @@ export class AmqpRpcClient implements RpcClient {
       throw new HttpProblem(503, "The message broker is not reachable; try again shortly.");
     }
     const id = randomUUID();
-    const timeout = this.#config.rpcTimeoutMs;
+    const timeout = options.timeoutMs ?? this.#config.rpcTimeoutMs;
     const reply = new Promise<ConsumeMessage>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
@@ -183,6 +190,7 @@ export class FakeRpcClient implements RpcClient {
     tenantId: string,
     body: unknown,
     schema: S,
+    _options: RequestOptions = {},
   ): Promise<z.output<S>> {
     this.calls.push({ queue, tenantId, body });
     const value = this.answer(queue, body);

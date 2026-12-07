@@ -1,0 +1,19 @@
+{
+  "tools": [
+    {
+      "tool_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+      "kind": "read",
+      "group": "checks",
+      "timeout_s": 15,
+      "rate_per_minute": 30,
+      "context_inputs": {
+        "licence_number": {
+          "source": "document_field",
+          "document_field": "professional_licence.licence_number"
+        }
+      },
+      "description_read": true,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}

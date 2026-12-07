@@ -233,7 +233,16 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
         intake,
         maxFileBytes: config.intake.maxFileBytes,
       });
-      await v1.register(adminRoutes, { db: deps.db, rpc, signer });
+      await v1.register(adminRoutes, {
+        db: deps.db,
+        rpc,
+        signer,
+        mcp: {
+          ...deps.config.mcp,
+          secretsDir: deps.config.secretsDir,
+          production: deps.config.environment === "production",
+        },
+      });
       await v1.register(mailboxRoutes, { mailbox });
       await v1.register(signoffRoutes, {
         db: deps.db,

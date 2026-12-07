@@ -6,6 +6,7 @@
 //   POST /cases/{id}/corrections   change one extracted value, with a reason
 //   POST /cases/{id}/rescan        check the case again, keeping or re-reading (SPEC-35)
 //   POST /cases/{id}/documents/{document_id}/rescan   read one document again (SPEC-35)
+//   POST /cases/{id}/client-actions/{action_id}/run   run a client's mapped MCP action (SPEC-32)
 //   GET  /approvals                outbound actions waiting for a person
 //   POST /approvals/{id}           approve, edit or reject one action
 //   POST /approvals/batch          approve many drafted candidate requests at once
@@ -29,6 +30,7 @@ import {
   DocumentRescanRequestSchema,
   EmailPurposeSchema,
   FieldCorrectionSchema,
+  CaseClientActionListSchema,
   ProblemSchema,
   RescanRequestSchema,
   RtwCheckRequestSchema,
@@ -53,6 +55,7 @@ import {
   recordRtwCheck,
   rescanCase,
   rescanDocument,
+  runClientAction,
 } from "./actions.js";
 import { CASE_ID, submitDecision, visibleCase, type CaseRow } from "./decisions.js";
 
@@ -268,6 +271,81 @@ export const reviewRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app,
       const auth = authOf(request);
       const result = await db.transaction(scope(auth), (trx) =>
         rescanCase(trx, auth, request.params.id, request.body),
+      );
+      return reply
+        .code(202)
+        .send({ status: "accepted", review_id: result.reviewId, case_id: result.caseId });
+    },
+  );
+
+  app.get(
+    "/cases/:id/client-actions",
+    {
+      preValidation: requireRole(...DECIDERS),
+      schema: {
+        tags: ["review"],
+        summary: "The client's hand-off actions this case can run now (SPEC-32)",
+        params: CaseParams,
+        response: {
+          200: CaseClientActionListSchema,
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+        },
+      },
+    },
+    async (request) => {
+      const auth = authOf(request);
+      return db.transaction(scope(auth), async (trx) => {
+        const row = await visibleCase(trx, request.params.id);
+        if (!row.client_id) return { items: [] };
+        const client = await trx
+          .selectFrom("clients")
+          .select(["settings"])
+          .where("id", "=", row.client_id)
+          .executeTakeFirst();
+        const raw = (client?.settings as { mcp_actions?: unknown[] } | null)?.mcp_actions ?? [];
+        return CaseClientActionListSchema.parse({
+          items: raw.map((a) => {
+            const action = a as Record<string, unknown>;
+            return {
+              action_id: action.action_id,
+              label: action.label,
+              connection: action.connection,
+              tool: action.tool,
+              trigger: action.trigger ?? "ready",
+              approval: action.approval ?? "approval_required",
+            };
+          }),
+        });
+      });
+    },
+  );
+
+  app.post(
+    "/cases/:id/client-actions/:actionId/run",
+    {
+      preValidation: requireRole(...DECIDERS),
+      schema: {
+        tags: ["review"],
+        summary: "Run one of the client's hand-off actions on this case now (inputs from the case)",
+        params: z.strictObject({
+          id: CaseParams.shape.id,
+          actionId: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+        }),
+        response: {
+          202: DecisionAcceptedSchema,
+          401: ProblemSchema,
+          403: ProblemSchema,
+          404: ProblemSchema,
+          409: ProblemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = authOf(request);
+      const result = await db.transaction(scope(auth), (trx) =>
+        runClientAction(trx, auth, request.params.id, request.params.actionId),
       );
       return reply
         .code(202)

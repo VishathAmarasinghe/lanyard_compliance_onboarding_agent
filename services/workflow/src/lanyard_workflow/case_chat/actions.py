@@ -28,6 +28,7 @@ from lanyard_contracts.review import (
     RescanCase,
     RescanDocument,
     RescanMode,
+    RunClientAction,
     SetDocumentType,
     Withdraw,
 )
@@ -65,6 +66,7 @@ ALL_KINDS = (
     "decide_message",
     "rtw_check",
     "reopen",
+    "run_client_action",
 )
 
 
@@ -102,7 +104,7 @@ def _role_and_state(snapshot: CaseSnapshot, role: str, kind: str) -> str | None:
         return None
     if role not in DECIDERS:
         return "Your account cannot act on cases."
-    if state == "closed":
+    if state == "closed" and kind != "run_client_action":
         return "The case is closed; an admin can reopen it."
     frozen = snapshot.security_flag and role not in LEADS
     if kind in ("rescan_case", "rescan_document"):
@@ -135,6 +137,16 @@ def _role_and_state(snapshot: CaseSnapshot, role: str, kind: str) -> str | None:
         return None
     if kind in ("set_document_type", "correct_field", "withdraw", "reject", "decide_message"):
         return None if state in OPEN else "The case is not open."
+    if kind == "run_client_action":
+        # A mapped MCP action (SPEC-32): on any case with a placement, closed ones included
+        # (a cancellation runs after a withdrawal).
+        if snapshot.triage:
+            return "Choose the placement first; the action fills its inputs from it."
+        if not snapshot.client_actions:
+            return "This client has no actions in its hand-off settings."
+        if frozen:
+            return "A security issue froze this case; only the compliance lead decides it."
+        return None
     return "That action is not available."
 
 
@@ -331,6 +343,21 @@ def check_action(
                 "Records the right-to-work check you performed: you type the method, reference "
                 "and result.",
                 "Lanyard never performs the check; the gate runs again with your record.",
+            ),
+        )
+
+    if isinstance(action, RunClientAction):
+        client_action = snapshot.client_action(action.action_id)
+        if client_action is None:
+            return _no("The client has no such action; see its hand-off settings.")
+        return Verdict(
+            True,
+            effects=(
+                f"Runs \u201c{client_action.label}\u201d ({client_action.connection}."
+                f"{client_action.tool}) with values from this case; nothing a model wrote."[:200],
+                "It waits for approval first."
+                if client_action.approval == "approval_required"
+                else "It goes through the outbox and runs once.",
             ),
         )
 

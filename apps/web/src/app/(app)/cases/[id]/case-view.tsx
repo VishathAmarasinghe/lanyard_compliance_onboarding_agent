@@ -17,6 +17,7 @@ import { AgentStepsTab } from "@/components/agent-run/agent-run-trail";
 import { DocumentViewer, type Highlight } from "@/components/case/document-viewer";
 import { AskDrawer } from "@/components/case-chat/ask-drawer";
 import { ReadAgainButton, RescanMenu } from "@/components/case-chat/rescan-controls";
+import { ClientActionsPanel } from "@/components/case/client-actions";
 import { CaseBanners, Checklist, money, ReasonList } from "@/components/case/parts";
 import { PageHeader } from "@/components/common/page-header";
 import { StateBadge, ToneBadge } from "@/components/state-badge";
@@ -306,6 +307,9 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
             <TabsTrigger value="agent">Agent steps</TabsTrigger>
             <TabsTrigger value="reasons">Reasons ({(detail.reasons ?? []).length})</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
+            <TabsTrigger value="handoff" data-testid="tab-handoff">
+              Hand-off
+            </TabsTrigger>
             <TabsTrigger value="run">Versions and cost</TabsTrigger>
           </TabsList>
           <TabsContent value="fields">
@@ -369,6 +373,13 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
                 </li>
               ))}
             </ol>
+          </TabsContent>
+          <TabsContent value="handoff">
+            <ClientActionsPanel
+              caseId={detail.case_id}
+              role={role}
+              triage={Boolean(detail.triage)}
+            />
           </TabsContent>
           <TabsContent value="run" className="flex flex-col gap-4">
             <Versions detail={detail} />

@@ -28,7 +28,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -66,6 +66,10 @@ from lanyard_workflow.case_chat.tools import (
 )
 from lanyard_workflow.chat.citations import check_answer
 from lanyard_workflow.chat.policy import PolicyToolkit, citation_of
+from lanyard_workflow.mcp import registry as mcp_registry
+from lanyard_workflow.mcp.agent_tools import McpToolset, OutsideCall
+from lanyard_workflow.mcp.gateway import CallBudget
+from lanyard_workflow.mcp.mapping import CaseValues, load_case_values
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +118,7 @@ class CopilotAgent:
         prompt: Callable[[], Prompt],
         settings: CaseChatSettings | None = None,
         clock: Callable[[], datetime] | None = None,
+        gateway: Any = None,
     ) -> None:
         self.layer = layer
         self.policy = policy
@@ -122,10 +127,12 @@ class CopilotAgent:
         self.settings = settings or CaseChatSettings()
         self.clock = clock or (lambda: datetime.now(UTC))
         self.tools = copilot_tools()
+        self.gateway = gateway
+        """The MCP gateway for the client's approved read tools (SPEC-32); None: none."""
 
     # ----------------------------------------------------------------------------- build
 
-    def build(self, prompt: Prompt) -> Any:
+    def build(self, prompt: Prompt, extra_tools: Sequence[Any] = ()) -> Any:
         budgets: list[AgentMiddleware[Any, Any, Any]] = [
             ModelCallLimitMiddleware(run_limit=self.settings.max_model_calls, exit_behavior="end"),
             # "continue": a call past the limit is refused with a message, so the model answers
@@ -138,7 +145,7 @@ class CopilotAgent:
         )
         return create_agent(
             model=self.layer.chat_model("agent"),
-            tools=self.tools,
+            tools=[*self.tools, *extra_tools],
             system_prompt=prompt.text,
             middleware=[*budgets, *layer_stack],
             context_schema=CopilotContext,
@@ -168,11 +175,50 @@ class CopilotAgent:
         )
         return out
 
+    def _outside(
+        self,
+        turn: CaseTurn,
+        snapshot: CaseSnapshot,
+        tools: list[Any],
+        values: CaseValues | None,
+        writer: CaseTurnWriter,
+    ) -> list[Any]:
+        """The client's approved outside read tools for this turn (SPEC-32); never a write."""
+        if not tools or self.gateway is None or snapshot.client_id is None:
+            return []
+
+        async def told(call: OutsideCall) -> None:
+            label = (
+                f"Asked the outside tool {call.name.removeprefix('mcp__')}"
+                if call.outcome == "ok"
+                else f"An outside tool was not available ({call.outcome})"
+            )
+            await writer.step(CaseChatStepKind.CHECK, label[:300])
+
+        toolset = McpToolset(
+            gateway=self.gateway,
+            tools=tools,
+            tenant_id=turn.tenant_id,
+            client_id=snapshot.client_id,
+            case_id=snapshot.case_id,
+            caller="copilot",
+            budget=CallBudget(self.gateway.settings.case_call_budget),
+            values=lambda: values or CaseValues(),
+            on_call=told,
+        )
+        return toolset.langchain_tools()
+
     # ----------------------------------------------------------------------------- run
 
     async def answer(self, turn: CaseTurn, writer: CaseTurnWriter) -> CopilotResult:
         async with self.db.transaction(turn.tenant_id) as conn:
             snapshot = await load_snapshot(conn, turn.case_id)
+            outside_tools = (
+                await mcp_registry.enabled_tools(conn, snapshot.client_id, kind="read")
+                if self.gateway is not None and snapshot is not None and snapshot.client_id
+                else []
+            )
+            values = await load_case_values(conn, turn.case_id) if outside_tools else None
         if snapshot is None:
             return CopilotResult(
                 status=KnowledgeChatStatus.FAILED,
@@ -235,7 +281,9 @@ class CopilotAgent:
             trace_id, _ = current_trace_ids()
             ledger.client_id = snapshot.client_id or "triage"
             try:
-                agent = self.build(prompt)
+                agent = self.build(
+                    prompt, self._outside(turn, snapshot, outside_tools, values, writer)
+                )
                 result = await asyncio.wait_for(
                     agent.ainvoke(
                         {"messages": self.messages(turn, snapshot)},

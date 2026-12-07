@@ -37,6 +37,8 @@ from lanyard_search_policy.settings import SearchSettings
 from lanyard_workflow.agent.harness import AgentHarness
 from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
+from lanyard_workflow.mcp.gateway import McpGateway
+from lanyard_workflow.mcp.settings import McpSettings
 from py_common.db import Database
 from py_common.llm import LlmError, ModelLayer, open_model_layer
 from py_common.prompts import Prompt
@@ -227,7 +229,8 @@ async def open_agent_runtime(
     settings = settings or AgentSettings()
     search_settings = SearchSettings()
     async with open_model_layer("WORKFLOW") as layer:
-        harness = AgentHarness(layer, settings=settings)
+        # The client's approved outside read tools (SPEC-32) go through the MCP gateway.
+        harness = AgentHarness(layer, settings=settings, gateway=McpGateway(db, McpSettings()))
         embeddings = layer.embeddings()
         entities = qdrant_client("read")
         try:

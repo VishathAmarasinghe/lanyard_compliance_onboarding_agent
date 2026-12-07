@@ -45,6 +45,8 @@ import { api } from "@/lib/api/client";
 import { problemText } from "@/lib/api/errors";
 import { PURPOSE_LABEL } from "@/lib/approvals";
 
+import { McpActionsEditor } from "./mcp-actions";
+
 function Block({
   title,
   description,
@@ -91,11 +93,6 @@ const DESTINATIONS: { value: HandoffDestination; label: string; help: string }[]
     value: "sheet",
     label: "Google Sheet",
     help: "One row per ready candidate, appended to the client's spreadsheet. Every cell is written as text.",
-  },
-  {
-    value: "mcp_ticket",
-    label: "Client system (MCP)",
-    help: "A ticket in the client's own system through an MCP connection you allow on the MCP page (SPEC-32).",
   },
 ];
 
@@ -171,7 +168,7 @@ export function HandoffSection({
               onCheckedChange={(on) => toggle(d.value, on)}
             />
             <Hint label={d.label} help={d.help} />
-            {chosen.has(d.value) && d.value !== "mcp_ticket" && (
+            {chosen.has(d.value) && (
               <div className="ml-auto">
                 <SendTest clientId={clientId} destination={d.value} dirty={dirty} />
               </div>
@@ -179,11 +176,13 @@ export function HandoffSection({
           </div>
         ))}
       </div>
-      {chosen.size === 0 && (
-        <p className="text-xs text-amber-700 dark:text-amber-400">
-          No destination: ready candidates are recorded but nobody at the client is told.
-        </p>
-      )}
+      {chosen.size === 0 &&
+        !(current.mcp_actions ?? []).some((a) => (a.trigger ?? "ready") === "ready") && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            No destination and no action on Ready: add one, or the settings cannot be saved.
+          </p>
+        )}
+      <McpActionsEditor clientId={clientId} current={current} onChange={onChange} />
       <div className="grid gap-4 sm:grid-cols-2">
         {chosen.has("email") && (
           <div className="grid gap-1.5">

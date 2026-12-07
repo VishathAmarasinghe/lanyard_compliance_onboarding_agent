@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "action_id": "starter-ticket",
+      "label": "Open an onboarding ticket in Orbit's system",
+      "connection": "orbit-tickets",
+      "tool": "create_ticket",
+      "trigger": "ready",
+      "approval": "automatic"
+    }
+  ]
+}

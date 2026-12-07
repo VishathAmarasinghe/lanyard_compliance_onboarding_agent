@@ -1,9 +1,11 @@
-// The mailbox's refresh token, sealed before it is stored (SPEC-28, ADR-0045, PRD R7).
+// Secrets sealed before they are stored: the mailbox's refresh token (SPEC-28, ADR-0045, PRD R7)
+// and an MCP connection's pasted token, key or headers (SPEC-32, ADR-0050).
 //
-// AES-256-GCM with a 32-byte key from the secret store (`MAILBOX_TOKEN_KEY`). The sealed form is
-// `v1.<base64url(iv ‖ ciphertext ‖ tag)>`, the same layout Python's `AESGCM` reads, so the action
-// runner opens what the API sealed. The tenant and the connection's ID are the additional data:
-// a token copied to another row or tenant does not open.
+// AES-256-GCM with a 32-byte key from the secret store (`MAILBOX_TOKEN_KEY`, `MCP_TOKEN_KEY`). The
+// sealed form is `v1.<base64url(iv ‖ ciphertext ‖ tag)>`, the same layout Python's `AESGCM` reads,
+// so the workflow opens what the API sealed. The namespace, the tenant, the connection's ID and,
+// for MCP, the purpose are the additional data: a secret copied to another row, tenant or
+// purpose does not open.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 const VERSION = "v1";
@@ -13,6 +15,8 @@ const TAG_BYTES = 16;
 export interface SealContext {
   tenantId: string;
   connectionId: string;
+  /** MCP only: what the secret is for (`secret`), bound like the row. */
+  purpose?: string;
 }
 
 export class TokenKeyError extends Error {
@@ -24,34 +28,44 @@ export class SealedTokenError extends Error {
 }
 
 /** The additional data both languages bind into the seal. */
-export function sealContext({ tenantId, connectionId }: SealContext): Buffer {
-  return Buffer.from(`lanyard.mailbox.${VERSION}|${tenantId}|${connectionId}`, "utf8");
+export function sealContext(
+  { tenantId, connectionId, purpose }: SealContext,
+  namespace = "mailbox",
+): Buffer {
+  const suffix = purpose ? `|${purpose}` : "";
+  return Buffer.from(
+    `lanyard.${namespace}.${VERSION}|${tenantId}|${connectionId}${suffix}`,
+    "utf8",
+  );
 }
 
 export class TokenSealer {
   readonly #key: Buffer;
+  readonly #namespace: string;
 
-  private constructor(key: Buffer) {
+  private constructor(key: Buffer, namespace: string) {
     this.#key = key;
+    this.#namespace = namespace;
   }
 
-  /** The key as stored in the secret store: 32 bytes, base64 or base64url. */
-  static fromSecret(secret: string): TokenSealer {
+  /** The key as stored in the secret store: 32 bytes, base64 or base64url. `namespace` is
+   * `mailbox` (SPEC-28) or `mcp` (SPEC-32). */
+  static fromSecret(secret: string, namespace = "mailbox"): TokenSealer {
     const text = secret.trim();
     if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) {
-      throw new TokenKeyError("the mailbox token key is not base64");
+      throw new TokenKeyError("the token key is not base64");
     }
     const key = Buffer.from(text.replaceAll("-", "+").replaceAll("_", "/"), "base64");
     if (key.length !== 32) {
-      throw new TokenKeyError("the mailbox token key must be 32 bytes (openssl rand -base64 32)");
+      throw new TokenKeyError("the token key must be 32 bytes (openssl rand -base64 32)");
     }
-    return new TokenSealer(key);
+    return new TokenSealer(key, namespace);
   }
 
   seal(plaintext: string, context: SealContext): string {
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv("aes-256-gcm", this.#key, iv, { authTagLength: TAG_BYTES });
-    cipher.setAAD(sealContext(context));
+    cipher.setAAD(sealContext(context, this.#namespace));
     const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     return `${VERSION}.${Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64url")}`;
   }
@@ -70,7 +84,7 @@ export class TokenSealer {
       const decipher = createDecipheriv("aes-256-gcm", this.#key, iv, {
         authTagLength: TAG_BYTES,
       });
-      decipher.setAAD(sealContext(context));
+      decipher.setAAD(sealContext(context, this.#namespace));
       decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
     } catch {

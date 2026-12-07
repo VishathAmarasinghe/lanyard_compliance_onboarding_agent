@@ -34,6 +34,7 @@ export const KIND_LABEL: Record<CaseAction["kind"], string> = {
   decide_message: "Decide a message",
   rtw_check: "Right-to-work check",
   reopen: "Reopen",
+  run_client_action: "Run a hand-off action",
 };
 
 export const CITATION_KIND_LABEL: Record<CaseCitationKind, string> = {

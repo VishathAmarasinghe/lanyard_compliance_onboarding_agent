@@ -279,6 +279,10 @@ eval-copilot: .env ## Case copilot: questions on dataset cases, proposal precisi
 eval-rule-drafts: .env ## Rule drafts from policy: demo clients (regression) and the held-out policy (gate) (SPEC-36; ITEMS)
 	$(EVAL) rule-drafts $(if $(ITEMS),--items $(ITEMS))
 
+.PHONY: eval-mcp-review
+eval-mcp-review: .env ## The AI review of MCP tools: no write tool as Read, read recall, mappings (SPEC-32; ITEMS)
+	$(EVAL) mcp-review $(if $(ITEMS),--items $(ITEMS))
+
 .PHONY: eval-online
 eval-online: .env ## Online evaluators on a sample of live runs, scores to Langfuse (R23-6; HOURS, SAMPLE)
 	$(EVAL) online --hours $(or $(HOURS),24) --sample $(or $(SAMPLE),0.1)

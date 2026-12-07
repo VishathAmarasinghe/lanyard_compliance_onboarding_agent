@@ -18,6 +18,7 @@ dependencies = [
     "lanyard-contracts",
     "lanyard-db",
     "lanyard-py-common",
+    "lanyard-workflow",
     "httpx>=0.28,<1",
     "langfuse>=5.2.0,<6",
     "pillow>=13.0.0,<14",
@@ -40,6 +41,7 @@ lanyard-checks = { workspace = true }
 lanyard-contracts = { workspace = true }
 lanyard-db = { workspace = true }
 lanyard-py-common = { workspace = true }
+lanyard-workflow = { workspace = true }
 
 [tool.uv.build-backend]
 module-name = "lanyard_eval"

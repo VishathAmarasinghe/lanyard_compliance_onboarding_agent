@@ -138,10 +138,6 @@ class HandoffTestRpc:
                     case,
                 )
                 return True, f"Appended a test row ({result.external_id or 'done'})."
-            return (
-                False,
-                "A client system hand-off is tested from Admin → MCP connections (SPEC-32).",
-            )
         except Exception as error:
             # The reason is shown to the admin: a short message, never a stack or a secret.
             log.warning(

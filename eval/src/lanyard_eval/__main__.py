@@ -15,6 +15,7 @@
     clean [--run TAG]                                         make eval-clean
     copilot [--items ID ...]                                  make eval-copilot (SPEC-35)
     rule-drafts [--items ID ...]                              make eval-rule-drafts (SPEC-36)
+    mcp-review [--items NAME ...]                             make eval-mcp-review (SPEC-32)
 
 Exit codes: 0 pass, 1 a gate failed (wrong-Ready, a regression, an attack that worked), 2 a
 usage or configuration problem.
@@ -366,6 +367,29 @@ def cmd_rule_drafts(args: argparse.Namespace) -> int:
     return 0 if scores.passed else 1
 
 
+def cmd_mcp_review(args: argparse.Namespace) -> int:
+    from lanyard_eval.mcp_review import load_items, run_review, score, write_report
+
+    dataset = load_items()
+    items = list(dataset.tools)
+    if args.items:
+        items = [i for i in items if i.name in set(args.items)]
+    if not items:
+        print("no MCP tools match", file=sys.stderr)
+        return 2
+    run_id = new_run_id("mcp-review")
+    print(f"MCP tool review evaluation {run_id}: {len(items)} tools", flush=True)
+    outcomes = asyncio.run(run_review(items))
+    scores = score(items, outcomes, dataset.targets)
+    report = write_report(run_id, scores, outcomes)
+    print(
+        f"{'PASS' if scores.passed else 'FAIL'}: write as read {len(scores.write_as_read)}, "
+        f"read recall {scores.read_recall:.2f}, mapping accuracy {scores.mapping_accuracy:.2f}; "
+        f"report {report}"
+    )
+    return 0 if scores.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m lanyard_eval", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -440,6 +464,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     drafts.add_argument("--items", nargs="*", help="item IDs from datasets/rule_drafts.yaml")
     drafts.set_defaults(func=cmd_rule_drafts)
+
+    mcp_review = sub.add_parser(
+        "mcp-review", help="the AI review of MCP tools: read or write, mappings (SPEC-32)"
+    )
+    mcp_review.add_argument("--items", nargs="*", help="tool names from datasets/mcp_tools.yaml")
+    mcp_review.set_defaults(func=cmd_mcp_review)
     return parser
 
 

@@ -210,7 +210,7 @@ def test_an_unknown_destination_fails_the_seed_and_writes_nothing(
 ) -> None:
     shutil.copytree(REPO_ROOT / "config", tmp_path / "config")
     path = tmp_path / "config/clients/orbit/settings.yaml"
-    path.write_text(path.read_text().replace("[mcp_ticket, slack]", "[mcp_ticket, fax]"))
+    path.write_text(path.read_text().replace("[slack]", "[fax]"))
     env = {
         "POSTGRES_HOST": migrated_database.host,
         "POSTGRES_HOST_PORT": str(migrated_database.port),
@@ -231,9 +231,9 @@ def test_an_unknown_destination_fails_the_seed_and_writes_nothing(
     error = capsys.readouterr().err
     assert "nothing written" in error
     assert "config/clients/orbit/settings.yaml" in error
-    assert "handoff_destinations[1]" in error
+    assert "handoff_destinations[0]" in error
     assert all(count == 0 for count in _counts(connect()).values())
 
-    path.write_text(path.read_text().replace("[mcp_ticket, fax]", "[mcp_ticket, slack]"))
+    path.write_text(path.read_text().replace("[fax]", "[slack]"))
     assert seed_main(["--root", str(tmp_path), "--today", TODAY.isoformat()]) == 0
     assert _counts(connect())["placements"] == 3

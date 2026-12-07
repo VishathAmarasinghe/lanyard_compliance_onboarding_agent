@@ -1,0 +1,30 @@
+{
+  "items": [],
+  "servers": [
+    {
+      "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+      "name": "harbour-servicedesk",
+      "state": "connected",
+      "needs_review": 1,
+      "tools": [
+        {
+          "tool_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "name": "lookup_cost_centre",
+          "title": null,
+          "summary": "Looks up a cost centre.",
+          "kind": "read",
+          "group": "reading_the_case",
+          "state": "approved",
+          "timeout_s": 15,
+          "rate_per_minute": 30,
+          "clients": [
+            {
+              "client_id": "harbour",
+              "enabled": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

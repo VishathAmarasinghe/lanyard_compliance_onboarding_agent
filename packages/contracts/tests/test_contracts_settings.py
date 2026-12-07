@@ -63,7 +63,7 @@ def test_invalid_settings_name_the_file_the_field_and_the_rule() -> None:
         )
     message = str(caught.value)
     assert message.startswith("config/clients/lumio/settings.yaml is invalid:")
-    assert "handoff_destinations[1]: Input should be 'sheet', 'mcp_ticket'" in message
+    assert "handoff_destinations[1]: Input should be 'sheet', 'email'" in message
     assert "chase_limit: Input should be greater than or equal to 0" in message
 
 
@@ -79,8 +79,8 @@ def test_invalid_settings_name_the_file_the_field_and_the_rule() -> None:
         ({"signoff": {"required": True}}, "hr_contact must be set"),
         ({"handoff_destinations": ["slack", "slack"]}, "must not repeat"),
         (
-            {"handoff_destinations": ["mcp_ticket"]},
-            "needs at least one allowed MCP tool",
+            {"handoff_destinations": []},
+            "a client needs a hand-off",
         ),
         ({"unknown_key": 1}, "unknown_key: Extra inputs are not permitted"),
     ],

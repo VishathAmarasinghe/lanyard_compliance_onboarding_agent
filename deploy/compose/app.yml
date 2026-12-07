@@ -121,6 +121,13 @@ services:
       MAILBOX_TOKEN_KEY: secret://mailbox-token-key
       LANYARD_SECRET_MAILBOX_TOKEN_KEY: ${LANYARD_SECRET_MAILBOX_TOKEN_KEY}
       MAILBOX_OAUTH_STATE_TTL_SECONDS: ${MAILBOX_OAUTH_STATE_TTL_SECONDS:-600}
+      # Open MCP (SPEC-32): the key that seals what an admin pastes for a connection (the
+      # workflow opens it), where OAuth returns the admin, and the MCP server's public address.
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_OAUTH_REDIRECT_URI: ${MCP_OAUTH_REDIRECT_URI:-http://localhost:3000/v1/admin/mcp/oauth/callback}
+      MCP_SERVER_PUBLIC_URL: ${MCP_SERVER_PUBLIC_URL:-http://localhost:8095/mcp}
+      MCP_RPC_TIMEOUT_MS: ${MCP_RPC_TIMEOUT_MS:-45000}
       ACTIVITY_RETENTION_HOURS: ${ACTIVITY_RETENTION_HOURS:-3}
       ACTIVITY_STALL_MINUTES: ${ACTIVITY_STALL_MINUTES:-15}
       # Whether staff see the agent's thoughts in its run trail (SPEC-33; display only).
@@ -287,6 +294,15 @@ services:
       VERIFIER_SHADOW_MIN_CASES: ${VERIFIER_SHADOW_MIN_CASES:-50}
       AGENT_RUN_EVENTS_MAX: ${AGENT_RUN_EVENTS_MAX:-400}
       READER_CONCURRENCY: ${READER_CONCURRENCY:-4}
+      # Open MCP (SPEC-32): the client's approved outside read tools for the agent and the
+      # copilot, through the gateway (sealed secrets, the URL guard, Squid's MCP port in
+      # production), and the AI review of discovered tools on the knowledge role.
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_HTTPS_PROXY: ${MCP_HTTPS_PROXY:-}
+      MCP_ALLOW_PRIVATE_HOSTS: ${MCP_ALLOW_PRIVATE_HOSTS:-fake-orbit-mcp}
+      MCP_TIMEOUT_S: ${MCP_TIMEOUT_S:-15}
+      MCP_CASE_CALL_BUDGET: ${MCP_CASE_CALL_BUDGET:-10}
       # Roster imports (SPEC-19): identity numbers are encrypted, with a keyed hash for duplicates.
       IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY}
       IDENTITY_HASH_KEY: ${IDENTITY_HASH_KEY}
@@ -589,9 +605,15 @@ services:
       SIGNOFF_LINK_SECRET: secret://signoff-link
       LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
       SIGNOFF_BASE_URL: ${SIGNOFF_BASE_URL:-http://localhost:3000}
-      # MCP calls (SPEC-19): bounded, with the connection's credential from the secret store
-      # (register Orbit's connection with credential secret://orbit-mcp).
-      ACTIONS_MCP_TIMEOUT_S: ${ACTIONS_MCP_TIMEOUT_S:-10}
+      # MCP (SPEC-19, SPEC-32): discovery, OAuth sign-in, the 6-hourly resync and mapped write
+      # actions. Secrets are sealed in the database; an operator's secret://orbit-mcp reference
+      # still resolves here (the fake Orbit server's token).
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_HTTPS_PROXY: ${MCP_HTTPS_PROXY:-}
+      MCP_ALLOW_PRIVATE_HOSTS: ${MCP_ALLOW_PRIVATE_HOSTS:-fake-orbit-mcp}
+      MCP_TIMEOUT_S: ${MCP_TIMEOUT_S:-15}
+      MCP_RESYNC_HOURS: ${MCP_RESYNC_HOURS:-6}
       LANYARD_SECRET_ORBIT_MCP: ${FAKE_ORBIT_TOKEN}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -663,7 +685,7 @@ services:
       RABBITMQ_VHOST: ${RABBITMQ_VHOST}
       RABBITMQ_MCP_PASSWORD: ${RABBITMQ_MCP_PASSWORD}
       MCP_SERVER_TENANT: ${MCP_SERVER_TENANT:-talentbridge}
-      MCP_SERVER_TOKENS: ${MCP_SERVER_TOKENS}
+      MCP_SERVER_TOKEN_CACHE_S: ${MCP_SERVER_TOKEN_CACHE_S:-60}
       MCP_SERVER_ALLOWED_HOSTS: ${MCP_SERVER_ALLOWED_HOSTS:-localhost:*,127.0.0.1:*,mcp-server:*}
     networks:
       edge: {}

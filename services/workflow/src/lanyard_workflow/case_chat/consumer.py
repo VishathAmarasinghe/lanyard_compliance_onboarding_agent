@@ -33,6 +33,8 @@ from lanyard_workflow.case_chat.agent import PROMPT, CaseChatSettings, CopilotAg
 from lanyard_workflow.case_chat.store import CaseTurnWriter, load_turn
 from lanyard_workflow.chat.policy import PolicyToolkit
 from lanyard_workflow.chat.services import ChatServices, open_chat_services
+from lanyard_workflow.mcp.gateway import McpGateway
+from lanyard_workflow.mcp.settings import McpSettings
 
 log = logging.getLogger(__name__)
 
@@ -162,7 +164,14 @@ def build_case_chat(db: Database, services: ChatServices) -> CaseChat:
     )
     return CaseChat(
         db,
-        CopilotAgent(layer=services.layer, policy=policy, db=db, prompt=prompts, settings=settings),
+        CopilotAgent(
+            layer=services.layer,
+            policy=policy,
+            db=db,
+            prompt=prompts,
+            settings=settings,
+            gateway=McpGateway(db, McpSettings()),
+        ),
     )
 
 

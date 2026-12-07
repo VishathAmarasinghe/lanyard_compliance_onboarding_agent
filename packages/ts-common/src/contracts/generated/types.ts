@@ -508,7 +508,7 @@ export interface CandidateSummary {
 }
 
 /** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
-export type CaseAction = RescanCase | RescanDocument | SetDocumentType | CorrectField | DecideReasonCard | AskForMore | Withdraw | RejectCase | AssignPlacement | DecideMessageCard | RtwCheckCard | ReopenCase;
+export type CaseAction = RescanCase | RescanDocument | SetDocumentType | CorrectField | DecideReasonCard | AskForMore | Withdraw | RejectCase | AssignPlacement | DecideMessageCard | RtwCheckCard | ReopenCase | RunClientAction;
 
 /**
  * `POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.
@@ -689,6 +689,21 @@ export interface CaseCitation {
 /** What an answer's citation points at. */
 export type CaseCitationKind = "reason" | "rule" | "policy" | "check" | "document" | "trail" | "what_if";
 
+/** One of the case's client's mapped MCP actions, for Run now on the case page. */
+export interface CaseClientAction {
+  action_id: string;
+  label: string;
+  connection: string;
+  tool: string;
+  trigger: McpActionTrigger;
+  approval: "automatic" | "approval_required";
+}
+
+/** `GET /cases/{id}/client-actions`. */
+export interface CaseClientActionList {
+  items?: Array<CaseClientAction>;
+}
+
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
 export interface CaseDetail {
   /** Human-readable case reference, for example 'TB-2026-0142'. */
@@ -748,6 +763,9 @@ export interface CaseEvent {
   /** The state after the event. */
   state?: CaseState | null;
 }
+
+/** A value of the case an MCP tool's input can be filled from (SPEC-32 section 7). */
+export type CaseField = "candidate_name" | "candidate_first_name" | "candidate_email" | "role" | "start_date" | "end_date" | "contract_type" | "country" | "location" | "case_id" | "client_name" | "placement_ref";
 
 /** Query parameters of `GET /cases`. The default order is urgency (`sort`). */
 export interface CaseListQuery {
@@ -976,14 +994,15 @@ export interface ClientSettings {
   retention: RetentionRule;
   tone: Tone;
   template_set: string;
-  handoff_destinations: Array<HandoffDestination>;
+  handoff_destinations?: Array<HandoffDestination>;
   sheet?: SheetSettings | null;
   slack_channel?: string | null;
   /** Where the 'email' hand-off goes; defaults to the HR contact. */
   handoff_email?: string | null;
   approval_rules?: Array<ApprovalRule>;
   enabled_tools?: Array<string>;
-  allowed_mcp_tools?: Array<McpToolGrant>;
+  /** Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card. */
+  mcp_actions?: Array<McpAction>;
   /** Share of automatic Ready cases sampled for audit (REVIEW G37). */
   audit_sample_rate?: number;
   policy_documents?: Array<PolicyDocumentRef>;
@@ -1294,7 +1313,7 @@ export interface EntityPayload {
 }
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope | RuleDraftRequestedEnvelope;
+export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope | RuleDraftRequestedEnvelope | McpReviewRequestedEnvelope;
 
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export interface Evidence {
@@ -1419,7 +1438,7 @@ export interface GatePayload {
 }
 
 /** Where a Ready case is handed off (PRD F23). */
-export type HandoffDestination = "sheet" | "mcp_ticket" | "email" | "slack";
+export type HandoffDestination = "sheet" | "email" | "slack";
 
 /** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
 export interface HandoffTestRequest {
@@ -1825,43 +1844,185 @@ export interface MailboxConnectionView {
 /** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
 export type MailboxStatus = "not_connected" | "connected" | "needs_reconnect";
 
-/** `PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection. */
-export interface McpAllowlistRequest {
-  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
-  client_id: string;
-  tools: Array<McpToolGrant>;
+/**
+ * A client's mapped MCP write action: which approved write tool, when, and where each
+ * input comes from. The arguments are built by code from the case (rule 8); the call goes
+ * through the outbox, approvals and the gateway like every outbound action.
+ */
+export interface McpAction {
+  /** Stable within the client, for example 'starter-ticket'. */
+  action_id: string;
+  label: string;
+  /** The MCP connection's name. */
+  connection: string;
+  tool: string;
+  trigger?: McpActionTrigger;
+  inputs?: Record<string, McpInputMapping>;
+  approval?: ApprovalMode;
 }
 
-/** A registered MCP server. */
+/** When a mapped MCP write action runs for a case (SPEC-32 section 7). */
+export type McpActionTrigger = "ready" | "needs_review" | "closed" | "manual";
+
+/** `POST /admin/mcp/{id}/tools/approve`. */
+export interface McpApproveRequest {
+  tools: Array<McpToolApproveItem>;
+}
+
+export interface McpApproveResponse {
+  approved?: Array<string>;
+  skipped?: Array<McpSkipped>;
+}
+
+export interface McpAuthApiKey {
+  kind: "api_key";
+  header?: string;
+  /** Put before the key, for example 'Token '. */
+  prefix?: string | null;
+  /** Left out on an edit: keep it. */
+  value?: string | null;
+}
+
+export interface McpAuthBearer {
+  kind: "bearer";
+  /** Left out on an edit: keep it. */
+  token?: string | null;
+}
+
+export interface McpAuthHeaders {
+  kind: "headers";
+  headers: Array<McpHeaderInput>;
+}
+
+/** How an MCP connection signs in, chosen by `kind` (SPEC-32). */
+export type McpAuthInput = McpAuthNone | McpAuthBearer | McpAuthApiKey | McpAuthHeaders | McpAuthOAuth | McpAuthSecretRef;
+
+/** How a connection signs in. */
+export type McpAuthKind = "none" | "bearer" | "api_key" | "headers" | "oauth" | "secret_ref";
+
+export interface McpAuthNone {
+  kind: "none";
+}
+
+/**
+ * OAuth per the MCP authorization specification. With no client ID, Lanyard registers
+ * itself with the authorization server when the server allows it.
+ */
+export interface McpAuthOAuth {
+  kind: "oauth";
+  client_id?: string | null;
+  client_secret?: string | null;
+  /** Space-separated; empty means what the server asks for. */
+  scopes?: string | null;
+}
+
+export interface McpAuthSecretRef {
+  kind: "secret_ref";
+  reference: string;
+}
+
+/** What the screen may show about a sign-in: never a secret. */
+export interface McpAuthSummary {
+  kind: McpAuthKind;
+  header?: string | null;
+  prefix?: string | null;
+  header_names?: Array<string>;
+  reference?: string | null;
+  secret_set_at?: string | null;
+  oauth?: McpOAuthSummary | null;
+}
+
+export interface McpClientToken {
+  token_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+  created_by?: string | null;
+  created_at: string;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+}
+
+/** `POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client. */
+export interface McpClientTokenCreate {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+}
+
+/** The token itself, shown once. */
+export interface McpClientTokenCreated {
+  token_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+  created_by?: string | null;
+  created_at: string;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+  token: string;
+  endpoint: string;
+}
+
+export interface McpClientTokenList {
+  items: Array<McpClientToken>;
+}
+
+export type McpConfidence = "high" | "medium" | "low";
+
+/** A connection in the list. */
 export interface McpConnection {
   connection_id: string;
   name: string;
   url: string;
-  transport?: "streamable_http";
-  status: McpConnectionStatus;
+  transport: McpTransport;
+  state: McpConnectionState;
+  last_error?: string | null;
+  last_checked_at?: string | null;
+  discovered_at?: string | null;
+  server_name?: string | null;
+  server_version?: string | null;
+  protocol_version?: string | null;
+  auth: McpAuthSummary;
+  tools_total?: number;
+  tools_pending?: number;
+  tools_approved?: number;
+  tools_changed?: number;
+  /** Clients at least one of its tools is switched on for. */
+  clients?: Array<string>;
   created_at: string;
 }
 
-/** `POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret. */
+/** `POST /admin/mcp`: add a server. Secrets are sealed and never returned. */
 export interface McpConnectionCreate {
   name: string;
   url: string;
-  transport?: "streamable_http";
-  /** Name of the credential in the secret store. */
-  credential_ref?: string | null;
+  transport?: McpTransport;
+  auth?: McpAuthInput;
 }
 
-/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
+/** `GET /admin/mcp/{id}`. */
 export interface McpConnectionDetail {
   connection_id: string;
   name: string;
   url: string;
-  transport?: "streamable_http";
-  status: McpConnectionStatus;
-  created_at: string;
-  credential_ref?: string | null;
+  transport: McpTransport;
+  state: McpConnectionState;
+  last_error?: string | null;
+  last_checked_at?: string | null;
   discovered_at?: string | null;
-  tools?: Array<McpToolReview>;
+  server_name?: string | null;
+  server_version?: string | null;
+  protocol_version?: string | null;
+  auth: McpAuthSummary;
+  tools_total?: number;
+  tools_pending?: number;
+  tools_approved?: number;
+  tools_changed?: number;
+  /** Clients at least one of its tools is switched on for. */
+  clients?: Array<string>;
+  created_at: string;
+  tools?: Array<McpTool>;
 }
 
 /** `GET /admin/mcp`. */
@@ -1869,54 +2030,275 @@ export interface McpConnectionList {
   items: Array<McpConnection>;
 }
 
-/** State of an MCP connection. */
-export type McpConnectionStatus = "registered" | "discovered" | "disabled";
+/** Where a connection is, in plain words on the screen. */
+export type McpConnectionState = "registered" | "connected" | "needs_sign_in" | "unreachable" | "disabled";
 
-/** `POST /admin/mcp/{id}/discover`. */
+/** `PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret. */
+export interface McpConnectionUpdate {
+  url?: string | null;
+  transport?: McpTransport | null;
+  auth?: McpAuthInput | null;
+  /** False disables the connection. */
+  enabled?: boolean | null;
+}
+
+/** `POST /admin/mcp/{id}/tools/decline`. */
+export interface McpDeclineRequest {
+  tool_ids: Array<string>;
+}
+
+/** `POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review. */
 export interface McpDiscoverResponse {
   connection_id: string;
-  tools: Array<McpToolDescription>;
+  state: McpConnectionState;
+  tools_found?: number;
+  new?: number;
+  changed?: number;
+  removed?: number;
+  review_requested?: boolean;
+  /** Why the server could not be listed. */
+  error?: string | null;
 }
 
-/** A discovered MCP tool. The description is untrusted data, pinned by its hash. */
-export interface McpToolDescription {
-  name: string;
-  description: string;
-  description_sha256: string;
-  /** The server's own hint; write tools default to approval. */
-  read_only?: boolean | null;
-}
-
-/** A tool on an MCP connection that a client may use, with its approval rule. */
-export interface McpToolGrant {
-  connection: string;
-  tool: string;
-  approval?: ApprovalMode;
-}
-
-/** One client's grant of a tool. */
-export interface McpToolGrantInfo {
+/** Switch one MCP tool, or every approved tool of a server, on or off for a client. */
+export interface McpEnablementRequest {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
   client_id: string;
-  approval: ApprovalMode;
   enabled: boolean;
-  description_sha256: string;
 }
 
-/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
-export interface McpToolReview {
+/** One custom header. `value` may be left out on an edit to keep the stored one. */
+export interface McpHeaderInput {
   name: string;
-  /** The current description: untrusted data, shown, never obeyed. */
-  description: string;
-  description_sha256: string;
-  read_only?: boolean | null;
-  /** The text an admin approved, when it differs from the current. */
-  pinned_description?: string | null;
-  pinned_sha256?: string | null;
-  /** The description changed since it was approved. */
-  changed?: boolean;
-  grants?: Array<McpToolGrantInfo>;
+  value?: string | null;
 }
+
+/** One input of a tool's schema, as a readable line for the admin. */
+export interface McpInputField {
+  name: string;
+  type?: string;
+  required?: boolean;
+  description?: string | null;
+  choices?: Array<string>;
+}
+
+/** One input of an MCP tool, filled by code from the case, never by the model (rule 8). */
+export interface McpInputMapping {
+  source: McpInputSource;
+  field?: CaseField | null;
+  /** '<document_type>.<field>' from the latest reading. */
+  document_field?: string | null;
+  value?: string | number | boolean | null;
+}
+
+/** Where one input of a mapped MCP tool gets its value. */
+export type McpInputSource = "case_field" | "document_field" | "fixed" | "empty";
+
+/** RPC `rpc.mcp.oauth` (finish): the callback's code and state. */
+export interface McpOAuthFinish {
+  op?: "finish";
+  state: string;
+  code?: string | null;
+  error?: string | null;
+  iss?: string | null;
+  /** The admin whose browser came back: must be who started it. */
+  user_id?: string | null;
+}
+
+export interface McpOAuthResult {
+  connection_id?: string | null;
+  ok: boolean;
+  error?: string | null;
+  authorization_url?: string | null;
+}
+
+/** RPC `rpc.mcp.oauth` (start), from the API to the workflow. */
+export interface McpOAuthStart {
+  op?: "start";
+  connection_id: string;
+  redirect_uri: string;
+  user_id?: string | null;
+}
+
+/** `POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser. */
+export interface McpOAuthStartResponse {
+  authorization_url: string;
+}
+
+export interface McpOAuthSummary {
+  client_id?: string | null;
+  /** Lanyard registered itself dynamically. */
+  registered?: boolean;
+  scopes?: string | null;
+  authorization_server?: string | null;
+  signed_in_at?: string | null;
+  expires_at?: string | null;
+}
+
+/**
+ * Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+ * are read from `mcp_tools`, never from the message; an empty list means every tool whose
+ * review is pending.
+ */
+export interface McpReviewRequested {
+  connection_id: string;
+  tool_ids?: Array<string>;
+}
+
+/** Envelope for `mcp.review.requested`. */
+export interface McpReviewRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "mcp.review.requested";
+  payload: McpReviewRequested;
+}
+
+export type McpReviewStatus = "none" | "pending" | "done" | "failed";
+
+export type McpRiskFlag = "sends_messages" | "deletes_or_cancels" | "moves_money" | "sends_personal_data" | "open_internet";
+
+/** One MCP server as a group on the Tools page. */
+export interface McpServerTools {
+  connection_id: string;
+  name: string;
+  state: McpConnectionState;
+  /** Tools waiting for an admin. */
+  needs_review?: number;
+  tools?: Array<McpToolInfo>;
+}
+
+export interface McpSkipped {
+  tool_id: string;
+  reason: string;
+}
+
+/** One discovered tool, as an admin reviews it. */
+export interface McpTool {
+  tool_id: string;
+  connection_id: string;
+  name: string;
+  contract: McpToolContract;
+  contract_sha256: string;
+  state: McpToolState;
+  review_status: McpReviewStatus;
+  review_error?: string | null;
+  suggestion?: McpToolSuggestion | null;
+  approval?: McpToolApproval | null;
+  /** What was approved, when the server changed the tool since. */
+  approved_contract?: McpToolContract | null;
+  clients?: Array<McpToolClient>;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface McpToolApproval {
+  kind: McpToolKind;
+  group: McpToolGroup;
+  timeout_s: number;
+  rate_per_minute: number;
+  context_inputs?: Record<string, McpInputMapping>;
+  approved_sha256: string;
+  approved_by?: string | null;
+  approved_at: string;
+}
+
+export interface McpToolApproveItem {
+  tool_id: string;
+  kind: McpToolKind;
+  group: McpToolGroup;
+  timeout_s?: number;
+  rate_per_minute?: number;
+  /** Read tools; left out: the review's suggestion. */
+  context_inputs?: Record<string, McpInputMapping> | null;
+  /** 'I have read the full description': needed for Read. */
+  description_read?: boolean;
+  /** The contract the admin looked at; a newer one is refused. */
+  sha256: string;
+}
+
+export interface McpToolClient {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  enabled: boolean;
+}
+
+/**
+ * A tool as the server describes it: what the pin covers (with the server identity).
+ * The schemas travel as JSON text (shown as plain text); `inputs` is the readable list.
+ */
+export interface McpToolContract {
+  title?: string | null;
+  description?: string;
+  input_schema_json?: string;
+  output_schema_json?: string | null;
+  inputs?: Array<McpInputField>;
+  hints?: McpToolHints;
+}
+
+/** Where a tool sits on the Tools page. */
+export type McpToolGroup = "reading_the_case" | "checks" | "rules_and_policy" | "outcome";
+
+/** The server's own annotations: hints, never trusted on their own. */
+export interface McpToolHints {
+  title?: string | null;
+  read_only_hint?: boolean | null;
+  destructive_hint?: boolean | null;
+  idempotent_hint?: boolean | null;
+  open_world_hint?: boolean | null;
+}
+
+/** An MCP tool on the Tools page. */
+export interface McpToolInfo {
+  tool_id: string;
+  name: string;
+  title?: string | null;
+  summary?: string | null;
+  kind?: McpToolKind | null;
+  group?: McpToolGroup | null;
+  state: McpToolState;
+  timeout_s?: number | null;
+  rate_per_minute?: number | null;
+  clients?: Array<McpToolClient>;
+}
+
+export type McpToolKind = "read" | "write";
+
+export type McpToolState = "pending" | "approved" | "changed" | "removed" | "declined";
+
+/** The AI review of one tool: a suggestion an admin approves or changes. */
+export interface McpToolSuggestion {
+  summary: string;
+  kind: McpToolKind;
+  /** What the model said, before the code guard. */
+  ai_kind: McpToolKind;
+  confidence: McpConfidence;
+  reason: string;
+  risk_flags?: Array<McpRiskFlag>;
+  group: McpToolGroup;
+  /** The code guard changed or doubted the suggestion. */
+  check_this?: boolean;
+  guard_notes?: Array<string>;
+  /** Write tools: each input from the case. */
+  input_mapping?: Record<string, McpInputMapping>;
+  trigger?: McpActionTrigger | null;
+  /** Read tools: inputs the case fills, not the model. */
+  context_inputs?: Record<string, McpInputMapping>;
+  model?: string | null;
+  reviewed_at: string;
+  for_sha256: string;
+}
+
+/** How Lanyard talks to the server. */
+export type McpTransport = "streamable_http" | "sse";
 
 /** A Sri Lankan national identity card (old or new number format). */
 export interface NicData {
@@ -2541,7 +2923,7 @@ export interface ReviewDecidedEnvelope {
 }
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument;
+export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument | RunClientAction;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export interface RightToWorkEvidenceData {
@@ -2798,6 +3180,16 @@ export interface RuleSetProvenance {
   draft_id: string;
   documents?: Array<RuleDraftDocument>;
   saved_by_name?: string | null;
+}
+
+/**
+ * Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+ * the case page or a confirmed copilot card. The arguments come from the mapping, never from
+ * a person or a model; the action goes through the outbox and approvals.
+ */
+export interface RunClientAction {
+  kind: "run_client_action";
+  action_id: string;
 }
 
 /** Write the final case record to the placement. */
@@ -3119,9 +3511,10 @@ export interface ToolInfo {
   clients?: Array<ToolClientState>;
 }
 
-/** `GET /admin/tools`. */
+/** `GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32). */
 export interface ToolListResponse {
   items: Array<ToolInfo>;
+  servers?: Array<McpServerTools>;
 }
 
 /** How a tool step ended, as a category; never the tool's result. */

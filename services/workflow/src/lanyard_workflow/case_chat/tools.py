@@ -50,6 +50,7 @@ from lanyard_contracts.review import (
     RescanCase,
     RescanDocument,
     RescanMode,
+    RunClientAction,
     SetDocumentType,
     Withdraw,
 )
@@ -257,6 +258,10 @@ async def get_case_overview(runtime: Runtime) -> str:
             for m in snap.pending_messages
         ],
         "you_may_propose": rules.available(snap, ctx.turn.role),
+        "client_actions": [
+            {"action_id": a.action_id, "label": a.label, "runs_on": a.trigger}
+            for a in snap.client_actions
+        ],
     }
     await ctx.writer.step(
         CaseChatStepKind.CASE,
@@ -952,6 +957,25 @@ async def propose_reopen(
     return await _propose(ctx, ReopenCase(reason=reason), summary, cites or [])
 
 
+class ClientActionArgs(ProposalBase):
+    action_id: str = Field(
+        min_length=1,
+        max_length=63,
+        description="One of client_actions[].action_id from get_case_overview.",
+    )
+
+
+async def propose_client_action(
+    runtime: Runtime, summary: str, action_id: str, cites: list[str] | None = None
+) -> str:
+    ctx = _ctx(runtime)
+    try:
+        action = RunClientAction(action_id=action_id)
+    except ValidationError as error:
+        return _invalid(error)
+    return await _propose(ctx, action, summary, cites or [])
+
+
 # ------------------------------------------------------------------------------- the list
 
 _PROPOSE_NOTE = (
@@ -1078,6 +1102,14 @@ _TOOLS: tuple[tuple[Any, str, type[BaseModel], str], ...] = (
         "propose_reopen",
         ReopenArgs,
         "Propose reopening a closed case (admins only)." + _PROPOSE_NOTE,
+    ),
+    (
+        propose_client_action,
+        "propose_client_action",
+        ClientActionArgs,
+        "Propose running one of the client's hand-off actions on this case now (for example "
+        "re-sending a ticket after the client's system was down). Its inputs come from the "
+        "case, never from you." + _PROPOSE_NOTE,
     ),
 )
 

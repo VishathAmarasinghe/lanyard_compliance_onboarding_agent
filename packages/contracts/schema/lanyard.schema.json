@@ -2468,6 +2468,7 @@
           "rescan_case": "#/$defs/RescanCase",
           "rescan_document": "#/$defs/RescanDocument",
           "rtw_check": "#/$defs/RtwCheckCard",
+          "run_client_action": "#/$defs/RunClientAction",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
         },
@@ -2509,6 +2510,9 @@
         },
         {
           "$ref": "#/$defs/ReopenCase"
+        },
+        {
+          "$ref": "#/$defs/RunClientAction"
         }
       ],
       "title": "CaseAction"
@@ -3326,6 +3330,63 @@
       "title": "CaseCitationKind",
       "type": "string"
     },
+    "CaseClientAction": {
+      "additionalProperties": false,
+      "description": "One of the case's client's mapped MCP actions, for Run now on the case page.",
+      "properties": {
+        "action_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "connection": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tool": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/McpActionTrigger"
+        },
+        "approval": {
+          "enum": [
+            "automatic",
+            "approval_required"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "label",
+        "connection",
+        "tool",
+        "trigger",
+        "approval"
+      ],
+      "title": "CaseClientAction",
+      "type": "object"
+    },
+    "CaseClientActionList": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/client-actions`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CaseClientAction"
+          },
+          "type": "array"
+        }
+      },
+      "title": "CaseClientActionList",
+      "type": "object"
+    },
     "CaseDetail": {
       "additionalProperties": false,
       "description": "Everything the case page shows (architecture section 18, SPEC-17 R17-2).",
@@ -3698,6 +3759,25 @@
       ],
       "title": "CaseEvent",
       "type": "object"
+    },
+    "CaseField": {
+      "description": "A value of the case an MCP tool's input can be filled from (SPEC-32 section 7).",
+      "enum": [
+        "candidate_name",
+        "candidate_first_name",
+        "candidate_email",
+        "role",
+        "start_date",
+        "end_date",
+        "contract_type",
+        "country",
+        "location",
+        "case_id",
+        "client_name",
+        "placement_ref"
+      ],
+      "title": "CaseField",
+      "type": "string"
     },
     "CaseListQuery": {
       "additionalProperties": false,
@@ -4671,7 +4751,6 @@
           "items": {
             "$ref": "#/$defs/HandoffDestination"
           },
-          "minItems": 1,
           "type": "array"
         },
         "sheet": {
@@ -4725,10 +4804,12 @@
           },
           "type": "array"
         },
-        "allowed_mcp_tools": {
+        "mcp_actions": {
+          "description": "Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card.",
           "items": {
-            "$ref": "#/$defs/McpToolGrant"
+            "$ref": "#/$defs/McpAction"
           },
+          "maxItems": 20,
           "type": "array"
         },
         "audit_sample_rate": {
@@ -4760,8 +4841,7 @@
         "escalation_working_days_before_start",
         "retention",
         "tone",
-        "template_set",
-        "handoff_destinations"
+        "template_set"
       ],
       "title": "ClientSettings",
       "type": "object"
@@ -6113,6 +6193,7 @@
           "case.timer_fired": "#/$defs/TimerFiredEnvelope",
           "ingest.requested": "#/$defs/IngestRequestedEnvelope",
           "knowledge.chat.requested": "#/$defs/KnowledgeChatRequestedEnvelope",
+          "mcp.review.requested": "#/$defs/McpReviewRequestedEnvelope",
           "rules.draft.requested": "#/$defs/RuleDraftRequestedEnvelope",
           "scan.failed": "#/$defs/ScanFailedEnvelope",
           "scan.passed": "#/$defs/ScanPassedEnvelope",
@@ -6156,6 +6237,9 @@
         },
         {
           "$ref": "#/$defs/RuleDraftRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/McpReviewRequestedEnvelope"
         }
       ],
       "title": "Envelope"
@@ -6749,7 +6833,6 @@
       "description": "Where a Ready case is handed off (PRD F23).",
       "enum": [
         "sheet",
-        "mcp_ticket",
         "email",
         "slack"
       ],
@@ -8464,91 +8547,134 @@
       "title": "MailboxStatus",
       "type": "string"
     },
-    "McpAllowlistRequest": {
+    "McpAction": {
       "additionalProperties": false,
-      "description": "`PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection.",
+      "description": "A client's mapped MCP write action: which approved write tool, when, and where each\ninput comes from. The arguments are built by code from the case (rule 8); the call goes\nthrough the outbox, approvals and the gateway like every outbound action.",
       "properties": {
-        "client_id": {
-          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+        "action_id": {
+          "description": "Stable within the client, for example 'starter-ticket'.",
           "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "connection": {
+          "description": "The MCP connection's name.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tool": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/McpActionTrigger",
+          "default": "ready"
+        },
+        "inputs": {
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalMode",
+          "default": "approval_required"
+        }
+      },
+      "required": [
+        "action_id",
+        "label",
+        "connection",
+        "tool"
+      ],
+      "title": "McpAction",
+      "type": "object"
+    },
+    "McpActionTrigger": {
+      "description": "When a mapped MCP write action runs for a case (SPEC-32 section 7).",
+      "enum": [
+        "ready",
+        "needs_review",
+        "closed",
+        "manual"
+      ],
+      "title": "McpActionTrigger",
+      "type": "string"
+    },
+    "McpApproveRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/{id}/tools/approve`.",
+      "properties": {
         "tools": {
           "items": {
-            "$ref": "#/$defs/McpToolGrant"
+            "$ref": "#/$defs/McpToolApproveItem"
           },
+          "maxItems": 200,
+          "minItems": 1,
           "type": "array"
         }
       },
       "required": [
-        "client_id",
         "tools"
       ],
-      "title": "McpAllowlistRequest",
+      "title": "McpApproveRequest",
       "type": "object"
     },
-    "McpConnection": {
+    "McpApproveResponse": {
       "additionalProperties": false,
-      "description": "A registered MCP server.",
       "properties": {
-        "connection_id": {
-          "format": "uuid",
-          "type": "string"
+        "approved": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
         },
-        "name": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "type": "string"
-        },
-        "url": {
-          "maxLength": 2000,
-          "pattern": "^https?://[^\\s]+$",
-          "type": "string"
-        },
-        "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/McpConnectionStatus"
-        },
-        "created_at": {
-          "format": "date-time",
-          "type": "string"
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/McpSkipped"
+          },
+          "type": "array"
         }
       },
-      "required": [
-        "connection_id",
-        "name",
-        "url",
-        "status",
-        "created_at"
-      ],
-      "title": "McpConnection",
+      "title": "McpApproveResponse",
       "type": "object"
     },
-    "McpConnectionCreate": {
+    "McpAuthApiKey": {
       "additionalProperties": false,
-      "description": "`POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret.",
       "properties": {
-        "name": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+        "kind": {
+          "const": "api_key",
           "type": "string"
         },
-        "url": {
-          "maxLength": 2000,
-          "pattern": "^https?://[^\\s]+$",
+        "header": {
+          "default": "X-API-Key",
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
           "type": "string"
         },
-        "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
-        },
-        "credential_ref": {
+        "prefix": {
           "anyOf": [
             {
-              "maxLength": 200,
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Put before the key, for example 'Token '."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
               "minLength": 1,
               "type": "string"
             },
@@ -8557,19 +8683,475 @@
             }
           ],
           "default": null,
-          "description": "Name of the credential in the secret store."
+          "description": "Left out on an edit: keep it."
         }
       },
       "required": [
-        "name",
-        "url"
+        "kind"
       ],
-      "title": "McpConnectionCreate",
+      "title": "McpAuthApiKey",
       "type": "object"
     },
-    "McpConnectionDetail": {
+    "McpAuthBearer": {
       "additionalProperties": false,
-      "description": "`GET /admin/mcp/{id}`: the connection and every discovered tool for review.",
+      "properties": {
+        "kind": {
+          "const": "bearer",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Left out on an edit: keep it."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthBearer",
+      "type": "object"
+    },
+    "McpAuthHeaders": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "headers",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/McpHeaderInput"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "headers"
+      ],
+      "title": "McpAuthHeaders",
+      "type": "object"
+    },
+    "McpAuthInput": {
+      "description": "How an MCP connection signs in, chosen by `kind` (SPEC-32).",
+      "discriminator": {
+        "mapping": {
+          "api_key": "#/$defs/McpAuthApiKey",
+          "bearer": "#/$defs/McpAuthBearer",
+          "headers": "#/$defs/McpAuthHeaders",
+          "none": "#/$defs/McpAuthNone",
+          "oauth": "#/$defs/McpAuthOAuth",
+          "secret_ref": "#/$defs/McpAuthSecretRef"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/McpAuthNone"
+        },
+        {
+          "$ref": "#/$defs/McpAuthBearer"
+        },
+        {
+          "$ref": "#/$defs/McpAuthApiKey"
+        },
+        {
+          "$ref": "#/$defs/McpAuthHeaders"
+        },
+        {
+          "$ref": "#/$defs/McpAuthOAuth"
+        },
+        {
+          "$ref": "#/$defs/McpAuthSecretRef"
+        }
+      ],
+      "title": "McpAuthInput"
+    },
+    "McpAuthKind": {
+      "description": "How a connection signs in.",
+      "enum": [
+        "none",
+        "bearer",
+        "api_key",
+        "headers",
+        "oauth",
+        "secret_ref"
+      ],
+      "title": "McpAuthKind",
+      "type": "string"
+    },
+    "McpAuthNone": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "none",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthNone",
+      "type": "object"
+    },
+    "McpAuthOAuth": {
+      "additionalProperties": false,
+      "description": "OAuth per the MCP authorization specification. With no client ID, Lanyard registers\nitself with the authorization server when the server allows it.",
+      "properties": {
+        "kind": {
+          "const": "oauth",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_secret": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scopes": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Space-separated; empty means what the server asks for."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthOAuth",
+      "type": "object"
+    },
+    "McpAuthSecretRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "secret_ref",
+          "type": "string"
+        },
+        "reference": {
+          "pattern": "^secret://[a-z0-9][a-z0-9_-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "title": "McpAuthSecretRef",
+      "type": "object"
+    },
+    "McpAuthSummary": {
+      "additionalProperties": false,
+      "description": "What the screen may show about a sign-in: never a secret.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/McpAuthKind"
+        },
+        "header": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "header_names": {
+          "items": {
+            "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "pattern": "^secret://[a-z0-9][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "secret_set_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "oauth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpOAuthSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthSummary",
+      "type": "object"
+    },
+    "McpClientToken": {
+      "additionalProperties": false,
+      "properties": {
+        "token_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "token_id",
+        "client_id",
+        "label",
+        "created_at"
+      ],
+      "title": "McpClientToken",
+      "type": "object"
+    },
+    "McpClientTokenCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "label"
+      ],
+      "title": "McpClientTokenCreate",
+      "type": "object"
+    },
+    "McpClientTokenCreated": {
+      "additionalProperties": false,
+      "description": "The token itself, shown once.",
+      "properties": {
+        "token_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "token": {
+          "maxLength": 200,
+          "minLength": 20,
+          "type": "string"
+        },
+        "endpoint": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token_id",
+        "client_id",
+        "label",
+        "created_at",
+        "token",
+        "endpoint"
+      ],
+      "title": "McpClientTokenCreated",
+      "type": "object"
+    },
+    "McpClientTokenList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/McpClientToken"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "McpClientTokenList",
+      "type": "object"
+    },
+    "McpConfidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "McpConfidence",
+      "type": "string"
+    },
+    "McpConnection": {
+      "additionalProperties": false,
+      "description": "A connection in the list.",
       "properties": {
         "connection_id": {
           "format": "uuid",
@@ -8585,21 +9167,27 @@
           "type": "string"
         },
         "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
+          "$ref": "#/$defs/McpTransport"
         },
-        "status": {
-          "$ref": "#/$defs/McpConnectionStatus"
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
         },
-        "created_at": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "credential_ref": {
+        "last_error": {
           "anyOf": [
             {
-              "maxLength": 200,
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -8620,9 +9208,239 @@
           ],
           "default": null
         },
+        "server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protocol_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthSummary"
+        },
+        "tools_total": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_pending": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_approved": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "clients": {
+          "description": "Clients at least one of its tools is switched on for.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "url",
+        "transport",
+        "state",
+        "auth",
+        "created_at"
+      ],
+      "title": "McpConnection",
+      "type": "object"
+    },
+    "McpConnectionCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp`: add a server. Secrets are sealed and never returned.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport",
+          "default": "streamable_http"
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthInput"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "McpConnectionCreate",
+      "type": "object"
+    },
+    "McpConnectionDetail": {
+      "additionalProperties": false,
+      "description": "`GET /admin/mcp/{id}`.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discovered_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protocol_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthSummary"
+        },
+        "tools_total": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_pending": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_approved": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "clients": {
+          "description": "Clients at least one of its tools is switched on for.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
         "tools": {
           "items": {
-            "$ref": "#/$defs/McpToolReview"
+            "$ref": "#/$defs/McpTool"
           },
           "type": "array"
         }
@@ -8631,7 +9449,9 @@
         "connection_id",
         "name",
         "url",
-        "status",
+        "transport",
+        "state",
+        "auth",
         "created_at"
       ],
       "title": "McpConnectionDetail",
@@ -8654,55 +9474,58 @@
       "title": "McpConnectionList",
       "type": "object"
     },
-    "McpConnectionStatus": {
-      "description": "State of an MCP connection.",
+    "McpConnectionState": {
+      "description": "Where a connection is, in plain words on the screen.",
       "enum": [
         "registered",
-        "discovered",
+        "connected",
+        "needs_sign_in",
+        "unreachable",
         "disabled"
       ],
-      "title": "McpConnectionStatus",
+      "title": "McpConnectionState",
       "type": "string"
     },
-    "McpDiscoverResponse": {
+    "McpConnectionUpdate": {
       "additionalProperties": false,
-      "description": "`POST /admin/mcp/{id}/discover`.",
+      "description": "`PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret.",
       "properties": {
-        "connection_id": {
-          "format": "uuid",
-          "type": "string"
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "tools": {
-          "items": {
-            "$ref": "#/$defs/McpToolDescription"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "connection_id",
-        "tools"
-      ],
-      "title": "McpDiscoverResponse",
-      "type": "object"
-    },
-    "McpToolDescription": {
-      "additionalProperties": false,
-      "description": "A discovered MCP tool. The description is untrusted data, pinned by its hash.",
-      "properties": {
-        "name": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-          "type": "string"
+        "transport": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpTransport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "description": {
-          "maxLength": 10000,
-          "type": "string"
+        "auth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpAuthInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "description_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
-        },
-        "read_only": {
+        "enabled": {
           "anyOf": [
             {
               "type": "boolean"
@@ -8712,88 +9535,996 @@
             }
           ],
           "default": null,
-          "description": "The server's own hint; write tools default to approval."
+          "description": "False disables the connection."
         }
       },
-      "required": [
-        "name",
-        "description",
-        "description_sha256"
-      ],
-      "title": "McpToolDescription",
+      "title": "McpConnectionUpdate",
       "type": "object"
     },
-    "McpToolGrant": {
+    "McpDeclineRequest": {
       "additionalProperties": false,
-      "description": "A tool on an MCP connection that a client may use, with its approval rule.",
+      "description": "`POST /admin/mcp/{id}/tools/decline`.",
       "properties": {
-        "connection": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "type": "string"
-        },
-        "tool": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-          "type": "string"
-        },
-        "approval": {
-          "$ref": "#/$defs/ApprovalMode",
-          "default": "approval_required"
+        "tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
         }
       },
       "required": [
-        "connection",
-        "tool"
+        "tool_ids"
       ],
-      "title": "McpToolGrant",
+      "title": "McpDeclineRequest",
       "type": "object"
     },
-    "McpToolGrantInfo": {
+    "McpDiscoverResponse": {
       "additionalProperties": false,
-      "description": "One client's grant of a tool.",
+      "description": "`POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "tools_found": {
+          "default": 0,
+          "type": "integer"
+        },
+        "new": {
+          "default": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "review_requested": {
+          "default": false,
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the server could not be listed."
+        }
+      },
+      "required": [
+        "connection_id",
+        "state"
+      ],
+      "title": "McpDiscoverResponse",
+      "type": "object"
+    },
+    "McpEnablementRequest": {
+      "additionalProperties": false,
+      "description": "Switch one MCP tool, or every approved tool of a server, on or off for a client.",
       "properties": {
         "client_id": {
           "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
           "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
-        "approval": {
-          "$ref": "#/$defs/ApprovalMode"
-        },
         "enabled": {
           "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "enabled"
+      ],
+      "title": "McpEnablementRequest",
+      "type": "object"
+    },
+    "McpHeaderInput": {
+      "additionalProperties": false,
+      "description": "One custom header. `value` may be left out on an edit to keep the stored one.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+          "type": "string"
         },
-        "description_sha256": {
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "McpHeaderInput",
+      "type": "object"
+    },
+    "McpInputField": {
+      "additionalProperties": false,
+      "description": "One input of a tool's schema, as a readable line for the admin.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$",
+          "type": "string"
+        },
+        "type": {
+          "default": "any",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choices": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "McpInputField",
+      "type": "object"
+    },
+    "McpInputMapping": {
+      "additionalProperties": false,
+      "description": "One input of an MCP tool, filled by code from the case, never by the model (rule 8).",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/McpInputSource"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document_field": {
+          "anyOf": [
+            {
+              "description": "'<document_type>.<field>', for example 'passport.date_of_birth'.",
+              "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'<document_type>.<field>' from the latest reading."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "McpInputMapping",
+      "type": "object"
+    },
+    "McpInputSource": {
+      "description": "Where one input of a mapped MCP tool gets its value.",
+      "enum": [
+        "case_field",
+        "document_field",
+        "fixed",
+        "empty"
+      ],
+      "title": "McpInputSource",
+      "type": "string"
+    },
+    "McpOAuthFinish": {
+      "additionalProperties": false,
+      "description": "RPC `rpc.mcp.oauth` (finish): the callback's code and state.",
+      "properties": {
+        "op": {
+          "const": "finish",
+          "default": "finish",
+          "type": "string"
+        },
+        "state": {
+          "maxLength": 200,
+          "minLength": 16,
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "iss": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The admin whose browser came back: must be who started it."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "McpOAuthFinish",
+      "type": "object"
+    },
+    "McpOAuthResult": {
+      "additionalProperties": false,
+      "properties": {
+        "connection_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "authorization_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "title": "McpOAuthResult",
+      "type": "object"
+    },
+    "McpOAuthStart": {
+      "additionalProperties": false,
+      "description": "RPC `rpc.mcp.oauth` (start), from the API to the workflow.",
+      "properties": {
+        "op": {
+          "const": "start",
+          "default": "start",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "connection_id",
+        "redirect_uri"
+      ],
+      "title": "McpOAuthStart",
+      "type": "object"
+    },
+    "McpOAuthStartResponse": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser.",
+      "properties": {
+        "authorization_url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorization_url"
+      ],
+      "title": "McpOAuthStartResponse",
+      "type": "object"
+    },
+    "McpOAuthSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "registered": {
+          "default": false,
+          "description": "Lanyard registered itself dynamically.",
+          "type": "boolean"
+        },
+        "scopes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "authorization_server": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "signed_in_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "McpOAuthSummary",
+      "type": "object"
+    },
+    "McpReviewRequested": {
+      "additionalProperties": false,
+      "description": "Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools\nare read from `mcp_tools`, never from the message; an empty list means every tool whose\nreview is pending.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "title": "McpReviewRequested",
+      "type": "object"
+    },
+    "McpReviewRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `mcp.review.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "mcp.review.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/McpReviewRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "McpReviewRequestedEnvelope",
+      "type": "object"
+    },
+    "McpReviewStatus": {
+      "enum": [
+        "none",
+        "pending",
+        "done",
+        "failed"
+      ],
+      "title": "McpReviewStatus",
+      "type": "string"
+    },
+    "McpRiskFlag": {
+      "enum": [
+        "sends_messages",
+        "deletes_or_cancels",
+        "moves_money",
+        "sends_personal_data",
+        "open_internet"
+      ],
+      "title": "McpRiskFlag",
+      "type": "string"
+    },
+    "McpServerTools": {
+      "additionalProperties": false,
+      "description": "One MCP server as a group on the Tools page.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "needs_review": {
+          "default": 0,
+          "description": "Tools waiting for an admin.",
+          "type": "integer"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "state"
+      ],
+      "title": "McpServerTools",
+      "type": "object"
+    },
+    "McpSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 600,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_id",
+        "reason"
+      ],
+      "title": "McpSkipped",
+      "type": "object"
+    },
+    "McpTool": {
+      "additionalProperties": false,
+      "description": "One discovered tool, as an admin reviews it.",
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "contract": {
+          "$ref": "#/$defs/McpToolContract"
+        },
+        "contract_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpToolState"
+        },
+        "review_status": {
+          "$ref": "#/$defs/McpReviewStatus"
+        },
+        "review_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolSuggestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolApproval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approved_contract": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolContract"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What was approved, when the server changed the tool since."
+        },
+        "clients": {
+          "items": {
+            "$ref": "#/$defs/McpToolClient"
+          },
+          "type": "array"
+        },
+        "first_seen_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_seen_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_id",
+        "connection_id",
+        "name",
+        "contract",
+        "contract_sha256",
+        "state",
+        "review_status",
+        "first_seen_at",
+        "last_seen_at"
+      ],
+      "title": "McpTool",
+      "type": "object"
+    },
+    "McpToolApproval": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "timeout_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        },
+        "rate_per_minute": {
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "context_inputs": {
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "approved_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approved_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "group",
+        "timeout_s",
+        "rate_per_minute",
+        "approved_sha256",
+        "approved_at"
+      ],
+      "title": "McpToolApproval",
+      "type": "object"
+    },
+    "McpToolApproveItem": {
+      "additionalProperties": false,
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "timeout_s": {
+          "default": 15,
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        },
+        "rate_per_minute": {
+          "default": 30,
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "context_inputs": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+                  "$ref": "#/$defs/McpInputMapping"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Read tools; left out: the review's suggestion."
+        },
+        "description_read": {
+          "default": false,
+          "description": "'I have read the full description': needed for Read.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "The contract the admin looked at; a newer one is refused.",
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         }
       },
       "required": [
-        "client_id",
-        "approval",
-        "enabled",
-        "description_sha256"
+        "tool_id",
+        "kind",
+        "group",
+        "sha256"
       ],
-      "title": "McpToolGrantInfo",
+      "title": "McpToolApproveItem",
       "type": "object"
     },
-    "McpToolReview": {
+    "McpToolClient": {
       "additionalProperties": false,
-      "description": "A discovered tool as the admin reviews it: the pinned text beside the current one.",
       "properties": {
-        "name": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "enabled"
+      ],
+      "title": "McpToolClient",
+      "type": "object"
+    },
+    "McpToolContract": {
+      "additionalProperties": false,
+      "description": "A tool as the server describes it: what the pin covers (with the server identity).\nThe schemas travel as JSON text (shown as plain text); `inputs` is the readable list.",
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "description": {
-          "description": "The current description: untrusted data, shown, never obeyed.",
+          "default": "",
           "maxLength": 10000,
           "type": "string"
         },
-        "description_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
+        "input_schema_json": {
+          "default": "{}",
+          "maxLength": 200000,
           "type": "string"
         },
-        "read_only": {
+        "output_schema_json": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/McpInputField"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "hints": {
+          "$ref": "#/$defs/McpToolHints"
+        }
+      },
+      "title": "McpToolContract",
+      "type": "object"
+    },
+    "McpToolGroup": {
+      "description": "Where a tool sits on the Tools page.",
+      "enum": [
+        "reading_the_case",
+        "checks",
+        "rules_and_policy",
+        "outcome"
+      ],
+      "title": "McpToolGroup",
+      "type": "string"
+    },
+    "McpToolHints": {
+      "additionalProperties": false,
+      "description": "The server's own annotations: hints, never trusted on their own.",
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "read_only_hint": {
           "anyOf": [
             {
               "type": "boolean"
@@ -8804,23 +10535,58 @@
           ],
           "default": null
         },
-        "pinned_description": {
+        "destructive_hint": {
           "anyOf": [
             {
-              "maxLength": 10000,
-              "type": "string"
+              "type": "boolean"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "description": "The text an admin approved, when it differs from the current."
+          "default": null
         },
-        "pinned_sha256": {
+        "idempotent_hint": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-f]{64}$",
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "open_world_hint": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "McpToolHints",
+      "type": "object"
+    },
+    "McpToolInfo": {
+      "additionalProperties": false,
+      "description": "An MCP tool on the Tools page.",
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
               "type": "string"
             },
             {
@@ -8829,25 +10595,214 @@
           ],
           "default": null
         },
-        "changed": {
-          "default": false,
-          "description": "The description changed since it was approved.",
-          "type": "boolean"
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "grants": {
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/McpToolState"
+        },
+        "timeout_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rate_per_minute": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "clients": {
           "items": {
-            "$ref": "#/$defs/McpToolGrantInfo"
+            "$ref": "#/$defs/McpToolClient"
           },
           "type": "array"
         }
       },
       "required": [
+        "tool_id",
         "name",
-        "description",
-        "description_sha256"
+        "state"
       ],
-      "title": "McpToolReview",
+      "title": "McpToolInfo",
       "type": "object"
+    },
+    "McpToolKind": {
+      "enum": [
+        "read",
+        "write"
+      ],
+      "title": "McpToolKind",
+      "type": "string"
+    },
+    "McpToolState": {
+      "enum": [
+        "pending",
+        "approved",
+        "changed",
+        "removed",
+        "declined"
+      ],
+      "title": "McpToolState",
+      "type": "string"
+    },
+    "McpToolSuggestion": {
+      "additionalProperties": false,
+      "description": "The AI review of one tool: a suggestion an admin approves or changes.",
+      "properties": {
+        "summary": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "ai_kind": {
+          "$ref": "#/$defs/McpToolKind",
+          "description": "What the model said, before the code guard."
+        },
+        "confidence": {
+          "$ref": "#/$defs/McpConfidence"
+        },
+        "reason": {
+          "maxLength": 600,
+          "minLength": 1,
+          "type": "string"
+        },
+        "risk_flags": {
+          "items": {
+            "$ref": "#/$defs/McpRiskFlag"
+          },
+          "type": "array"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "check_this": {
+          "default": false,
+          "description": "The code guard changed or doubted the suggestion.",
+          "type": "boolean"
+        },
+        "guard_notes": {
+          "items": {
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "input_mapping": {
+          "description": "Write tools: each input from the case.",
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpActionTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "context_inputs": {
+          "description": "Read tools: inputs the case fills, not the model.",
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reviewed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "for_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "kind",
+        "ai_kind",
+        "confidence",
+        "reason",
+        "group",
+        "reviewed_at",
+        "for_sha256"
+      ],
+      "title": "McpToolSuggestion",
+      "type": "object"
+    },
+    "McpTransport": {
+      "description": "How Lanyard talks to the server.",
+      "enum": [
+        "streamable_http",
+        "sse"
+      ],
+      "title": "McpTransport",
+      "type": "string"
     },
     "NicData": {
       "additionalProperties": false,
@@ -11658,6 +13613,7 @@
           "reopen": "#/$defs/ReopenCase",
           "rescan_case": "#/$defs/RescanCase",
           "rescan_document": "#/$defs/RescanDocument",
+          "run_client_action": "#/$defs/RunClientAction",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
         },
@@ -11699,6 +13655,9 @@
         },
         {
           "$ref": "#/$defs/RescanDocument"
+        },
+        {
+          "$ref": "#/$defs/RunClientAction"
         }
       ],
       "title": "ReviewDecision"
@@ -12842,6 +14801,26 @@
         "draft_id"
       ],
       "title": "RuleSetProvenance",
+      "type": "object"
+    },
+    "RunClientAction": {
+      "additionalProperties": false,
+      "description": "Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on\nthe case page or a confirmed copilot card. The arguments come from the mapping, never from\na person or a model; the action goes through the outbox and approvals.",
+      "properties": {
+        "kind": {
+          "const": "run_client_action",
+          "type": "string"
+        },
+        "action_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "action_id"
+      ],
+      "title": "RunClientAction",
       "type": "object"
     },
     "SaveRecordAction": {
@@ -14186,11 +16165,17 @@
     },
     "ToolListResponse": {
       "additionalProperties": false,
-      "description": "`GET /admin/tools`.",
+      "description": "`GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32).",
       "properties": {
         "items": {
           "items": {
             "$ref": "#/$defs/ToolInfo"
+          },
+          "type": "array"
+        },
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/McpServerTools"
           },
           "type": "array"
         }

@@ -17,7 +17,6 @@ from lanyard_contracts.agent_run import AgentRunEventKind, ChecklistState, ToolO
 from lanyard_contracts.api import (
     ApprovalStatus,
     IngestionStatus,
-    McpConnectionStatus,
     ToolRisk,
     UserRole,
 )
@@ -25,6 +24,15 @@ from lanyard_contracts.case import CaseState, Lane, Priority, Route
 from lanyard_contracts.common import ActionType, ContractType, Country, DocumentType, EmailPurpose
 from lanyard_contracts.events import EventType, FailureReason, Recipient, TimerKind
 from lanyard_contracts.intake import AuthResult, FileSource, UploadPurpose
+from lanyard_contracts.mcp import (
+    McpAuthKind,
+    McpConnectionState,
+    McpReviewStatus,
+    McpToolGroup,
+    McpToolKind,
+    McpToolState,
+    McpTransport,
+)
 from lanyard_contracts.review import RtwMethod, RtwResult
 from lanyard_contracts.rule_drafts import RuleDraftStatus, RuleDraftStepKind
 from lanyard_contracts.settings import ApprovalMode, RuleLayer
@@ -78,7 +86,10 @@ EXPECTED_TABLES = {
     "tools",
     "tool_enablement",
     "mcp_connections",
-    "mcp_tool_grants",
+    "mcp_tools",
+    "mcp_oauth_flows",
+    "mcp_calls",
+    "mcp_client_tokens",
     "prompt_releases",
     "action_runs",
     "dataset_candidates",
@@ -129,8 +140,13 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("knowledge_documents", "status"): IngestionStatus,
     ("tools", "risk"): ToolRisk,
     ("tools", "approval"): ApprovalMode,
-    ("mcp_tool_grants", "approval"): ApprovalMode,
-    ("mcp_connections", "status"): McpConnectionStatus,
+    ("mcp_connections", "status"): McpConnectionState,
+    ("mcp_connections", "transport"): McpTransport,
+    ("mcp_connections", "auth_kind"): McpAuthKind,
+    ("mcp_tools", "state"): McpToolState,
+    ("mcp_tools", "review_status"): McpReviewStatus,
+    ("mcp_tools", "approved_kind"): McpToolKind,
+    ("mcp_tools", "approved_group"): McpToolGroup,
     ("activity", "kind"): ActivityKind,
     ("activity", "status"): ActivityStatus,
     ("activity_steps", "stage"): ActivityStage,

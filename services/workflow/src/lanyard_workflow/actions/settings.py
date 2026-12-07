@@ -122,9 +122,3 @@ class ActionSettings(BaseSettings):
     secrets_dir: Path = Field(
         default=Path("/run/secrets"), validation_alias=AliasChoices("SECRETS_DIR")
     )
-
-    # ------------------------------------------------------------------------------ MCP
-    mcp_timeout_s: float = Field(
-        default=10.0, gt=0, le=120, validation_alias=AliasChoices("ACTIONS_MCP_TIMEOUT_S")
-    )
-    """Each MCP call to a client's system (SPEC-19 R19-3)."""

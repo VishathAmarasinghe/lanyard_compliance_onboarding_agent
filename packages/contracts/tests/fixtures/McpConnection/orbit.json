@@ -1,8 +1,28 @@
 {
-  "connection_id": "5dac6d40-29e9-55eb-93f1-2c9f030c5102",
+  "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
   "name": "orbit-tickets",
-  "url": "http://fake-orbit-mcp:8080/mcp",
+  "url": "https://mcp.orbit.example.test/mcp",
   "transport": "streamable_http",
-  "status": "discovered",
-  "created_at": "2026-11-27T09:14:03Z"
+  "state": "connected",
+  "last_error": null,
+  "last_checked_at": "2026-11-29T09:05:00Z",
+  "discovered_at": "2026-11-29T09:05:00Z",
+  "server_name": "Orbit tickets",
+  "server_version": "1.0.0",
+  "protocol_version": "2025-11-25",
+  "auth": {
+    "kind": "bearer",
+    "header": null,
+    "prefix": null,
+    "header_names": [],
+    "reference": null,
+    "secret_set_at": "2026-11-29T09:00:00Z",
+    "oauth": null
+  },
+  "tools_total": 2,
+  "tools_pending": 0,
+  "tools_approved": 2,
+  "tools_changed": 0,
+  "clients": ["orbit"],
+  "created_at": "2026-11-29T09:00:00Z"
 }

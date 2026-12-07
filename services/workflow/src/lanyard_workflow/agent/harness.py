@@ -53,6 +53,7 @@ from lanyard_workflow.agent.events import RUN_TRAIL
 from lanyard_workflow.agent.middleware import build_middleware, with_prompt_variant
 from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
+from lanyard_workflow.mcp.outside import outside_toolset
 from py_common.llm import (
     LlmError,
     ModelLayer,
@@ -214,10 +215,14 @@ class AgentHarness:
         registry: ToolRegistry = REGISTRY,
         settings: AgentSettings | None = None,
         prompts: AgentPrompts | PromptLoader | None = None,
+        gateway: Any = None,
     ) -> None:
         self.layer = layer
         self.registry = registry
         self.settings = settings or AgentSettings()
+        self.gateway = gateway
+        """The MCP gateway for the client's approved read tools (SPEC-32); None: no outside
+        tools."""
         self._prompts: AgentPrompts | PromptLoader = prompts or PromptLoader.for_dir(
             self.settings.prompts_dir
         )
@@ -243,6 +248,7 @@ class AgentHarness:
         tool_overrides: dict[str, bool] | None = None,
         started: float | None = None,
         prompts: AgentPrompts | None = None,
+        extra_tools: Sequence[Any] = (),
     ) -> Any:
         specs = self.registry.enabled(facts.client_id, facts.settings.enabled_tools, tool_overrides)
         return self._build(
@@ -253,6 +259,7 @@ class AgentHarness:
             case_id=facts.case_id,
             model_call_limit=model_call_limit,
             started=started,
+            extra_tools=extra_tools,
         )
 
     def build_for_export(self) -> Any:
@@ -276,8 +283,11 @@ class AgentHarness:
         case_id: str,
         model_call_limit: int | None,
         started: float | None = None,
+        extra_tools: Sequence[Any] = (),
     ) -> Any:
-        tools = [self.registry.langchain_tool(s) for s in specs]
+        # The client's approved outside read tools (SPEC-32) come after the registry's; they
+        # retry inside the gateway, so the retry middleware leaves them alone.
+        tools = [self.registry.langchain_tool(s) for s in specs] + list(extra_tools)
         settings = self.settings
         if model_call_limit is not None:
             settings = settings.model_copy(update={"max_model_calls": max(1, model_call_limit)})
@@ -287,7 +297,7 @@ class AgentHarness:
             client_id=client_id,
             case_id=case_id,
             read_only_tools=[s.name for s in specs if s.read_only],
-            all_tools=[s.name for s in specs],
+            all_tools=[s.name for s in specs] + [t.name for t in extra_tools],
             started=started,
         )
         layer_stack = with_prompt_variant(self.layer.middleware("agent"), prompts.fallback.text)
@@ -310,8 +320,12 @@ class AgentHarness:
         run_id: uuid.UUID | None = None,
         clock: Any = None,
         tool_overrides: dict[str, bool] | None = None,
+        outside_tools: Sequence[Any] = (),
     ) -> AgentRun:
         recorder = RunRecorder()
+        outside = outside_toolset(
+            self.gateway, outside_tools, facts=facts, recorder=recorder, caller="agent"
+        )
         placement = facts.placement
         ctx = ToolContext(
             tenant_id=facts.tenant_id,
@@ -376,6 +390,7 @@ class AgentHarness:
                         tool_overrides=tool_overrides,
                         started=started,
                         prompts=prompts,
+                        extra_tools=outside.langchain_tools() if outside is not None else (),
                     )
                     result = await agent.ainvoke({"messages": messages}, config=config, context=ctx)
                     messages = list(result.get("messages", messages))

@@ -42,6 +42,18 @@ class PendingMessage:
 
 
 @dataclass(frozen=True)
+class ClientActionView:
+    """One of the client's mapped MCP write actions, as a card names it."""
+
+    action_id: str
+    label: str
+    connection: str
+    tool: str
+    trigger: str
+    approval: str
+
+
+@dataclass(frozen=True)
 class CaseSnapshot:
     """What the copilot knows about its case when the turn starts."""
 
@@ -69,6 +81,11 @@ class CaseSnapshot:
     pending_messages: tuple[PendingMessage, ...]
     item_titles: dict[str, str] = field(default_factory=dict)
     agent_runs: int = 0
+    client_actions: tuple[ClientActionView, ...] = ()
+    """The client's mapped MCP actions (SPEC-32), for Run now cards."""
+
+    def client_action(self, action_id: str) -> ClientActionView | None:
+        return next((a for a in self.client_actions if a.action_id == action_id), None)
 
     def document(self, document_id: uuid.UUID | str) -> CaseDocument | None:
         wanted = str(document_id)
@@ -83,7 +100,8 @@ async def load_snapshot(conn: AsyncConnection, case_id: str) -> CaseSnapshot | N
                 SELECT c.id, c.tenant_id, c.client_id, cl.name AS client_name, c.state,
                        c.version, c.triage, c.security_flag, c.priority, c.closed_reason,
                        c.rule_set_version, c.created_at, c.start_date AS case_start,
-                       cand.full_name, p.role, p.contract_type, p.country, p.start_date
+                       cand.full_name, p.role, p.contract_type, p.country, p.start_date,
+                       cl.settings -> 'mcp_actions' AS mcp_actions
                   FROM cases c
                   LEFT JOIN clients cl ON cl.id = c.client_id
                   LEFT JOIN placements p ON p.id = c.placement_id
@@ -192,7 +210,26 @@ async def load_snapshot(conn: AsyncConnection, case_id: str) -> CaseSnapshot | N
         pending_messages=tuple(_message(a) for a in approvals),
         item_titles={t.requirement_id: t.title for t in titles},
         agent_runs=int(runs or 0),
+        client_actions=tuple(_client_actions(row.mcp_actions)),
     )
+
+
+def _client_actions(raw: Any) -> list[ClientActionView]:
+    found: list[ClientActionView] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not item.get("action_id"):
+            continue
+        found.append(
+            ClientActionView(
+                action_id=str(item["action_id"]),
+                label=str(item.get("label") or item["action_id"]),
+                connection=str(item.get("connection") or ""),
+                tool=str(item.get("tool") or ""),
+                trigger=str(item.get("trigger") or "ready"),
+                approval=str(item.get("approval") or "approval_required"),
+            )
+        )
+    return found
 
 
 def _message(row: Any) -> PendingMessage:

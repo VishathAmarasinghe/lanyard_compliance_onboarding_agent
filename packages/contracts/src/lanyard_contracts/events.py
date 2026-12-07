@@ -60,6 +60,7 @@ class EventType(StrEnum):
     KNOWLEDGE_CHAT_REQUESTED = "knowledge.chat.requested"
     CASE_CHAT_REQUESTED = "case.chat.requested"
     RULES_DRAFT_REQUESTED = "rules.draft.requested"
+    MCP_REVIEW_REQUESTED = "mcp.review.requested"
 
 
 # ------------------------------------------------------------------------------------ scanning
@@ -357,6 +358,15 @@ class RuleDraftRequested(ContractModel):
     kind: Literal["draft", "score"] = "draft"
 
 
+class McpReviewRequested(ContractModel):
+    """Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+    are read from `mcp_tools`, never from the message; an empty list means every tool whose
+    review is pending."""
+
+    connection_id: UUID
+    tool_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+
 # ---------------------------------------------------------------------------------- envelopes
 
 
@@ -444,6 +454,13 @@ class RuleDraftRequestedEnvelope(EnvelopeBase):
     payload: RuleDraftRequested
 
 
+class McpReviewRequestedEnvelope(EnvelopeBase):
+    """Envelope for `mcp.review.requested`."""
+
+    type: Literal[EventType.MCP_REVIEW_REQUESTED] = EventType.MCP_REVIEW_REQUESTED
+    payload: McpReviewRequested
+
+
 AnyEnvelope = Annotated[
     ScanRequestedEnvelope
     | ScanPassedEnvelope
@@ -456,7 +473,8 @@ AnyEnvelope = Annotated[
     | IngestRequestedEnvelope
     | KnowledgeChatRequestedEnvelope
     | CaseChatRequestedEnvelope
-    | RuleDraftRequestedEnvelope,
+    | RuleDraftRequestedEnvelope
+    | McpReviewRequestedEnvelope,
     Field(discriminator="type"),
 ]
 
@@ -480,6 +498,7 @@ EventPayload = (
     | KnowledgeChatRequested
     | CaseChatRequested
     | RuleDraftRequested
+    | McpReviewRequested
 )
 
 _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
@@ -495,6 +514,7 @@ _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
     KnowledgeChatRequested: KnowledgeChatRequestedEnvelope,
     CaseChatRequested: CaseChatRequestedEnvelope,
     RuleDraftRequested: RuleDraftRequestedEnvelope,
+    McpReviewRequested: McpReviewRequestedEnvelope,
 }
 
 
@@ -552,6 +572,8 @@ __all__ = [
     "IngestRequestedEnvelope",
     "KnowledgeChatRequested",
     "KnowledgeChatRequestedEnvelope",
+    "McpReviewRequested",
+    "McpReviewRequestedEnvelope",
     "NotifySlackAction",
     "PassedVerdict",
     "Recipient",

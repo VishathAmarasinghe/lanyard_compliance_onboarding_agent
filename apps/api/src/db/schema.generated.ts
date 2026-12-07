@@ -734,19 +734,75 @@ export interface MailboxCursors {
   watch_expires_at: Timestamp | null;
 }
 
-export interface McpConnections {
+export interface McpCalls {
+  caller: string;
+  case_id: string | null;
+  client_id: string | null;
+  connection_id: string;
   created_at: Generated<Timestamp>;
+  /**
+   * Short and masked
+   */
+  detail: string | null;
+  duration_ms: number | null;
+  id: Generated<string>;
+  /**
+   * ok, refused, failed, timeout, …
+   */
+  outcome: string;
+  tenant_id: string;
+  tool_id: string | null;
+  tool_name: string;
+}
+
+export interface McpClientTokens {
+  client_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  id: Generated<string>;
+  label: string;
+  last_used_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  revoked_by: string | null;
+  tenant_id: string;
+  token_sha256: string;
+}
+
+export interface McpConnections {
+  /**
+   * Non-secret sign-in settings: header names, prefix, OAuth client and server
+   */
+  auth_config: Generated<Json>;
+  auth_kind: Generated<string>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
   /**
    * Name in the secret store, never a secret
    */
   credential_ref: string | null;
   discovered_at: Timestamp | null;
   id: Generated<string>;
+  last_checked_at: Timestamp | null;
   last_error: string | null;
   name: string;
+  oauth_expires_at: Timestamp | null;
+  oauth_signed_in_at: Timestamp | null;
+  /**
+   * OAuth tokens, sealed by the workflow
+   */
+  oauth_tokens_sealed: string | null;
+  protocol_version: string | null;
+  /**
+   * The pasted token, key, header values or OAuth client secret, sealed
+   */
+  secret_sealed: string | null;
+  secret_set_at: Timestamp | null;
+  server_name: string | null;
+  server_version: string | null;
   status: Generated<string>;
   tenant_id: string;
   transport: Generated<string>;
+  updated_at: Generated<Timestamp>;
   url: string;
 }
 
@@ -769,19 +825,49 @@ export interface McpToolDescriptions {
   tool_name: string;
 }
 
-export interface McpToolGrants {
-  approval: Generated<string>;
-  client_id: string;
-  connection_id: string;
+export interface McpTools {
+  annotations: Generated<Json>;
+  approved_at: Timestamp | null;
+  approved_by: string | null;
   /**
-   * Pinned at review
+   * The contract as approved, shown beside a changed one
    */
-  description_sha256: string;
-  enabled: Generated<boolean>;
-  reviewed_at: Generated<Timestamp>;
-  reviewed_by: string | null;
+  approved_contract: Json | null;
+  approved_group: string | null;
+  approved_kind: string | null;
+  /**
+   * The pin
+   */
+  approved_sha256: string | null;
+  connection_id: string;
+  context_inputs: Generated<Json>;
+  /**
+   * Of what the pin covers
+   */
+  contract_sha256: string;
+  /**
+   * Untrusted data; never a prompt
+   */
+  description: string;
+  first_seen_at: Generated<Timestamp>;
+  id: Generated<string>;
+  input_schema: Generated<Json>;
+  last_seen_at: Generated<Timestamp>;
+  name: string;
+  output_schema: Json | null;
+  rate_per_minute: Generated<number>;
+  removed_at: Timestamp | null;
+  /**
+   * McpToolSuggestion (contracts): a suggestion only
+   */
+  review: Json | null;
+  review_error: string | null;
+  review_status: Generated<string>;
+  state: Generated<string>;
   tenant_id: string;
-  tool_name: string;
+  timeout_s: Generated<Numeric>;
+  title: string | null;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Outbox {
@@ -925,8 +1011,10 @@ export interface Tenants {
 export interface ToolEnablement {
   client_id: string;
   enabled: boolean;
+  mcp_tool_id: string | null;
   tenant_id: string;
-  tool_name: string;
+  tool_name: string | null;
+  tool_ref: Generated<string>;
   updated_at: Generated<Timestamp>;
   updated_by: string | null;
 }
@@ -1074,9 +1162,11 @@ export interface DB {
   knowledge_documents: KnowledgeDocuments;
   mailbox_connections: MailboxConnections;
   mailbox_cursors: MailboxCursors;
+  mcp_calls: McpCalls;
+  mcp_client_tokens: McpClientTokens;
   mcp_connections: McpConnections;
   mcp_tool_descriptions: McpToolDescriptions;
-  mcp_tool_grants: McpToolGrants;
+  mcp_tools: McpTools;
   outbox: Outbox;
   requirements: Requirements;
   rule_draft_steps: RuleDraftSteps;

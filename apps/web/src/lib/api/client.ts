@@ -38,10 +38,16 @@ import {
   LoginResponseSchema,
   MailboxConnectResponseSchema,
   MailboxConnectionViewSchema,
+  CaseClientActionListSchema,
+  McpApproveResponseSchema,
+  McpClientTokenCreatedSchema,
+  McpClientTokenListSchema,
+  McpClientTokenSchema,
   McpConnectionDetailSchema,
   McpConnectionListSchema,
   McpConnectionSchema,
   McpDiscoverResponseSchema,
+  McpOAuthStartResponseSchema,
   PeopleImportResponseSchema,
   PersonDetailSchema,
   PersonListResponseSchema,
@@ -69,8 +75,10 @@ import {
   type KnowledgeChatRequest,
   type KnowledgeSearchRequest,
   type LoginRequest,
-  type McpAllowlistRequest,
+  type McpApproveRequest,
+  type McpClientTokenCreate,
   type McpConnectionCreate,
+  type McpConnectionUpdate,
   type PersonCreate,
   type PersonUpdate,
   type PlacementCreate,
@@ -297,16 +305,56 @@ export const api = {
       method: "PUT",
       body: { client_id: clientId, enabled },
     }),
+  // Open MCP (SPEC-32): connections, the AI review, approval, per-client switches, tokens.
   mcpConnections: () => request("/admin/mcp", McpConnectionListSchema),
   mcpConnection: (id: string) => request(`/admin/mcp/${enc(id)}`, McpConnectionDetailSchema),
   createMcpConnection: (body: McpConnectionCreate) =>
     request("/admin/mcp", McpConnectionSchema, { method: "POST", body }),
+  updateMcpConnection: (id: string, body: McpConnectionUpdate) =>
+    request(`/admin/mcp/${enc(id)}`, McpConnectionSchema, { method: "PATCH", body }),
+  deleteMcpConnection: (id: string) => request(`/admin/mcp/${enc(id)}`, null, { method: "DELETE" }),
   discoverMcp: (id: string) =>
     request(`/admin/mcp/${enc(id)}/discover`, McpDiscoverResponseSchema, { method: "POST" }),
-  allowlistMcp: (id: string, body: McpAllowlistRequest) =>
-    request(`/admin/mcp/${enc(id)}/allowlist`, McpConnectionDetailSchema, {
-      method: "PUT",
+  reviewMcp: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/review`, z.object({ requested: z.number() }), {
+      method: "POST",
+    }),
+  approveMcpTools: (id: string, body: McpApproveRequest) =>
+    request(`/admin/mcp/${enc(id)}/tools/approve`, McpApproveResponseSchema, {
+      method: "POST",
       body,
+    }),
+  approveMcpSuggested: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/tools/approve-suggested`, McpApproveResponseSchema, {
+      method: "POST",
+    }),
+  declineMcpTools: (id: string, toolIds: string[]) =>
+    request(`/admin/mcp/${enc(id)}/tools/decline`, McpApproveResponseSchema, {
+      method: "POST",
+      body: { tool_ids: toolIds },
+    }),
+  setMcpToolEnabled: (toolId: string, clientId: string, enabled: boolean) =>
+    request(`/admin/mcp/tools/${enc(toolId)}/enablement`, McpConnectionDetailSchema, {
+      method: "PUT",
+      body: { client_id: clientId, enabled },
+    }),
+  setMcpServerEnabled: (id: string, clientId: string, enabled: boolean) =>
+    request(`/admin/mcp/${enc(id)}/enablement`, McpConnectionDetailSchema, {
+      method: "PUT",
+      body: { client_id: clientId, enabled },
+    }),
+  startMcpSignIn: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/oauth/start`, McpOAuthStartResponseSchema, { method: "POST" }),
+  mcpClientTokens: () => request("/admin/mcp/client-tokens", McpClientTokenListSchema),
+  issueMcpClientToken: (body: McpClientTokenCreate) =>
+    request("/admin/mcp/client-tokens", McpClientTokenCreatedSchema, { method: "POST", body }),
+  revokeMcpClientToken: (id: string) =>
+    request(`/admin/mcp/client-tokens/${enc(id)}`, McpClientTokenSchema, { method: "DELETE" }),
+  caseClientActions: (caseId: string) =>
+    request(`/cases/${enc(caseId)}/client-actions`, CaseClientActionListSchema),
+  runClientAction: (caseId: string, actionId: string) =>
+    request(`/cases/${enc(caseId)}/client-actions/${enc(actionId)}/run`, DecisionAcceptedSchema, {
+      method: "POST",
     }),
 
   // Client set-up (SPEC-31 build 2): contacts, email wording, hand-off test

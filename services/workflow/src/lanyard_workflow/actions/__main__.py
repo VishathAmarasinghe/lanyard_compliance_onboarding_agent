@@ -1,7 +1,8 @@
 """The action runner process: `python -m lanyard_workflow.actions` (the `lanyard-actions`
 command). Consumes `action.requested` and performs each outbound action exactly once, and
-answers admins' MCP tool discovery on `rpc.mcp.discover` (SPEC-19, SPEC-20) and hand-off tests on
-`rpc.actions.test` (SPEC-31)."""
+answers admins' MCP requests (tool discovery on `rpc.mcp.discover`, OAuth sign-in on
+`rpc.mcp.oauth`, SPEC-32) and hand-off tests on `rpc.actions.test` (SPEC-31), and lists every
+connected MCP server's tools again every few hours (the resync)."""
 
 from __future__ import annotations
 
@@ -31,9 +32,12 @@ from lanyard_workflow.actions.runner import ActionRunner
 from lanyard_workflow.actions.settings import ActionSettings, resolve_secret
 from lanyard_workflow.actions.test_send import QUEUE as TEST_QUEUE
 from lanyard_workflow.actions.test_send import HandoffTestRpc
-from lanyard_workflow.mcp.gateway import GatewaySettings, McpGateway
+from lanyard_workflow.mcp.gateway import McpGateway
+from lanyard_workflow.mcp.oauth import OAuthFlow
+from lanyard_workflow.mcp.resync import resync_loop
+from lanyard_workflow.mcp.rpc import OAUTH_QUEUE, DiscoverRpc, OAuthRpc
 from lanyard_workflow.mcp.rpc import QUEUE as DISCOVER_QUEUE
-from lanyard_workflow.mcp.rpc import DiscoverRpc
+from lanyard_workflow.mcp.settings import McpSettings
 
 log = logging.getLogger("lanyard_workflow.actions")
 
@@ -51,7 +55,7 @@ def mailbox_store(db: Database, settings: ActionSettings) -> MailboxStore | None
 
 
 def build_adapters(
-    db: Database, settings: ActionSettings
+    db: Database, settings: ActionSettings, gateway: McpGateway | None = None
 ) -> tuple[dict[ActionType, ActionAdapter], SlackAdapter]:
     slack = SlackAdapter(
         webhook_url=settings.slack_webhook_url if settings.slack_mode == "webhook" else None,
@@ -62,9 +66,7 @@ def build_adapters(
         ActionType.SEND_EMAIL: email_adapter(settings, mailbox_store(db, settings)),
         ActionType.NOTIFY_SLACK: slack,
         ActionType.APPEND_SHEET_ROW: SheetAdapter(settings),
-        ActionType.UPDATE_CLIENT_SYSTEM: ClientSystemAdapter(
-            McpGateway(db, settings=GatewaySettings(timeout_s=settings.mcp_timeout_s))
-        ),
+        ActionType.UPDATE_CLIENT_SYSTEM: ClientSystemAdapter(gateway or McpGateway(db)),
     }
     return adapters, slack
 
@@ -97,7 +99,8 @@ async def serve() -> None:
     if connection is None:
         beat.cancel()
         return
-    adapters, slack = build_adapters(db, settings)
+    gateway = McpGateway(db, McpSettings())
+    adapters, slack = build_adapters(db, settings, gateway)
     async with contextlib.AsyncExitStack() as stack:
         stack.push_async_callback(db.dispose)
         stack.push_async_callback(connection.close)
@@ -118,10 +121,19 @@ async def serve() -> None:
         discover = RpcServer(
             name="actions.mcp_discover",
             queue=DISCOVER_QUEUE,
-            handler=DiscoverRpc(McpGateway(db, settings=GatewaySettings(settings.mcp_timeout_s))),
+            handler=DiscoverRpc(gateway),
             channel=await connection.channel(),
         )
         await discover.start(prefetch=2)
+        # An admin's OAuth sign-in for an MCP connection: start, then finish from the callback.
+        oauth = RpcServer(
+            name="actions.mcp_oauth",
+            queue=OAUTH_QUEUE,
+            handler=OAuthRpc(OAuthFlow(db, gateway.store), gateway),
+            channel=await connection.channel(),
+        )
+        await oauth.start(prefetch=2)
+        resync = asyncio.create_task(resync_loop(db, gateway, service.tenant_ids(), stop))
         # *Send test* on a client's hand-off settings (SPEC-31): one synthetic message.
         handoff_test = RpcServer(
             name="actions.handoff_test",
@@ -135,7 +147,9 @@ async def serve() -> None:
             extra={"queue": QUEUE, "rpc": DISCOVER_QUEUE, "email": settings.email_transport},
         )
         await stop.wait()
+        resync.cancel()
         await handoff_test.stop()
+        await oauth.stop()
         await discover.stop()
         await consumer.stop()
     beat.cancel()

@@ -30,7 +30,6 @@ SPECIAL = {
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
     "LUMIO_SHEET_ID",
-    "MCP_SERVER_TOKENS",
     "FAKE_ORBIT_TOKEN",
     "LANYARD_SECRET_ORBIT_MCP",
     "LANGFUSE_PUBLIC_KEY",
@@ -39,6 +38,7 @@ SPECIAL = {
     "ADMIN_BASIC_AUTH_HASH",
     "LANYARD_SECRET_GOOGLE_OAUTH_CLIENT",
     "LANYARD_SECRET_MAILBOX_TOKEN_KEY",
+    "LANYARD_SECRET_MCP_TOKEN_KEY",
 }
 
 
@@ -111,8 +111,6 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             "ANTHROPIC_API_KEY": "",
             "FAKE_ORBIT_TOKEN": orbit,
             "LANYARD_SECRET_ORBIT_MCP": orbit,
-            # Production starts with no clients (SPEC-31); SPEC-32 issues MCP tokens from the UI.
-            "MCP_SERVER_TOKENS": "",
             "LANGFUSE_PUBLIC_KEY": f"pk-lf-{uuid.uuid4()}",
             "LANGFUSE_SECRET_KEY": f"sk-lf-{uuid.uuid4()}",
             "LANGFUSE_ENCRYPTION_KEY": secrets.token_hex(32),
@@ -121,6 +119,9 @@ def build(domain: str, openai_key: str, example: list[tuple[str, str]]) -> dict[
             # (deploy/README.md, "Connect a mailbox").
             "LANYARD_SECRET_MAILBOX_TOKEN_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
             "LANYARD_SECRET_GOOGLE_OAUTH_CLIENT": "",
+            # Open MCP (SPEC-32): what an admin pastes for a connection, and OAuth tokens, are
+            # sealed under 32 random bytes. The example key is refused in production.
+            "LANYARD_SECRET_MCP_TOKEN_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
         }
     )
 

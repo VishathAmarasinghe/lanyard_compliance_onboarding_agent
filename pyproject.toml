@@ -87,6 +87,7 @@ dev = [
     "ranx>=0.3.20",
     "ruff>=0.17.6",
     "testcontainers>=4.15.0,<5",
+    "types-jsonschema>=4.26.0.20260101",
     "types-pyyaml>=6.0.12.20261111",
 ]
 

@@ -1,65 +1,146 @@
-import type { McpToolReview } from "@lanyard/ts-common/contracts";
+// The MCP screens' rules (SPEC-32): sign-in input, approval defaults and the Read tick, the
+// "Approve suggestions" set, the Tools page's server switch and the token setup lines.
+import type { McpTool } from "@lanyard/ts-common/contracts";
 import { describe, expect, it } from "vitest";
 
-import { canAllow, draftsFor, grantsFrom, reviewKey } from "./mcp";
+import {
+  approvable,
+  approveItem,
+  authInput,
+  builtinGroup,
+  draftFor,
+  EMPTY_SIGN_IN,
+  needsReadTick,
+  serverSwitch,
+  signInMessage,
+  snippets,
+  suggestedReady,
+} from "./mcp";
 
-const hashA = "a".repeat(64);
-const hashB = "b".repeat(64);
+const SHA = "a".repeat(64);
 
-const create: McpToolReview = {
-  name: "create_ticket",
-  description: "Create a ticket",
-  description_sha256: hashB,
-  read_only: false,
-  pinned_description: "Create a ticket (old)",
-  pinned_sha256: hashA,
-  changed: true,
-  grants: [
-    {
-      client_id: "orbit",
-      approval: "approval_required",
-      enabled: false,
-      description_sha256: hashA,
+function tool(overrides: Partial<McpTool> = {}): McpTool {
+  return {
+    tool_id: "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+    connection_id: "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+    name: "lookup_licence",
+    contract: {
+      title: null,
+      description: "Looks up a licence.",
+      input_schema_json: "{}",
+      output_schema_json: null,
     },
-  ],
-};
-const get: McpToolReview = {
-  name: "get_ticket",
-  description: "Read a ticket",
-  description_sha256: hashA,
-  read_only: true,
-  pinned_description: null,
-  pinned_sha256: null,
-  changed: false,
-  grants: [],
-};
+    contract_sha256: SHA,
+    state: "pending",
+    review_status: "done",
+    review_error: null,
+    suggestion: null,
+    approval: null,
+    approved_contract: null,
+    first_seen_at: "2026-12-05T09:00:00Z",
+    last_seen_at: "2026-12-05T09:00:00Z",
+    ...overrides,
+  };
+}
 
-describe("MCP allow-listing", () => {
-  it("starts a changed tool as not allowed, and a read-only tool as automatic", () => {
-    const drafts = draftsFor([create, get], "orbit");
-    expect(drafts.create_ticket).toEqual({ allowed: false, approval: "approval_required" });
-    expect(drafts.get_ticket).toEqual({ allowed: false, approval: "automatic" });
+const suggestion = (kind: "read" | "write", checkThis = false) => ({
+  summary: "Looks up a licence.",
+  kind,
+  ai_kind: kind,
+  confidence: "high" as const,
+  reason: "It only reads.",
+  group: "checks" as const,
+  check_this: checkThis,
+  reviewed_at: "2026-12-05T09:00:00Z",
+  for_sha256: SHA,
+});
+
+describe("authInput", () => {
+  it("sends an empty secret as null, so an edit keeps the stored one", () => {
+    expect(authInput({ ...EMPTY_SIGN_IN, kind: "bearer", token: "  " })).toEqual({
+      kind: "bearer",
+      token: null,
+    });
   });
-
-  it("needs the current description read before a tool can be allowed", () => {
-    expect(canAllow(create, new Set([`create_ticket:${hashA}`]))).toBe(false);
-    expect(canAllow(create, new Set([reviewKey(create)]))).toBe(true);
+  it("drops header rows without a name", () => {
+    const input = authInput({
+      ...EMPTY_SIGN_IN,
+      kind: "headers",
+      headers: [
+        { name: "X-Tenant", value: "abc" },
+        { name: " ", value: "ignored" },
+      ],
+    });
+    expect(input).toEqual({ kind: "headers", headers: [{ name: "X-Tenant", value: "abc" }] });
   });
+  it("defaults the API key header", () => {
+    expect(authInput({ ...EMPTY_SIGN_IN, kind: "api_key", header: "", value: "k" })).toMatchObject({
+      header: "X-API-Key",
+      value: "k",
+    });
+  });
+});
 
-  it("builds grants only for tools that were read", () => {
-    const drafts = {
-      create_ticket: { allowed: true, approval: "approval_required" as const },
-      get_ticket: { allowed: true, approval: "automatic" as const },
-    };
-    const { grants, unread } = grantsFrom(
-      "orbit-ticketing",
-      [create, get],
-      drafts,
-      new Set([reviewKey(get)]),
-    );
-    expect(grants).toEqual([
-      { connection: "orbit-ticketing", tool: "get_ticket", approval: "automatic" },
+describe("approval", () => {
+  it("starts from the suggestion, and Write without one", () => {
+    expect(draftFor(tool()).kind).toBe("write");
+    expect(draftFor(tool({ suggestion: suggestion("read") })).kind).toBe("read");
+  });
+  it("needs the tick to approve Read when the review did not suggest Read", () => {
+    const writeSuggested = tool({ suggestion: suggestion("write") });
+    const draft = { ...draftFor(writeSuggested), kind: "read" as const };
+    expect(needsReadTick(writeSuggested, "read")).toBe(true);
+    expect(approvable(writeSuggested, draft)).toMatch(/Tick/);
+    expect(approvable(writeSuggested, { ...draft, descriptionRead: true })).toBeNull();
+    expect(needsReadTick(tool({ suggestion: suggestion("read") }), "read")).toBe(false);
+  });
+  it("pins the approval to the contract the admin looked at", () => {
+    const t = tool({ suggestion: suggestion("write") });
+    expect(approveItem(t, draftFor(t))).toMatchObject({ sha256: SHA, kind: "write" });
+  });
+  it("approves as suggested only unflagged suggestions for this version", () => {
+    const ok = tool({ suggestion: suggestion("read") });
+    const flagged = tool({ name: "send_x", suggestion: suggestion("write", true) });
+    const stale = tool({
+      name: "old",
+      suggestion: { ...suggestion("read"), for_sha256: "b".repeat(64) },
+    });
+    const approved = tool({ name: "done", state: "approved", suggestion: suggestion("read") });
+    expect(suggestedReady([ok, flagged, stale, approved]).map((t) => t.name)).toEqual([
+      "lookup_licence",
     ]);
-    expect(unread).toEqual(["create_ticket"]);
+  });
+});
+
+describe("Tools page", () => {
+  it("groups built-in tools", () => {
+    expect(builtinGroup("read_document")).toBe("reading_the_case");
+    expect(builtinGroup("search_policy")).toBe("rules_and_policy");
+    expect(builtinGroup("propose_route")).toBe("outcome");
+  });
+  it("shows a server on, off or mixed for a client", () => {
+    const on = { state: "approved" as const, clients: [{ client_id: "lumio", enabled: true }] };
+    const off = { state: "approved" as const, clients: [] };
+    const pending = { state: "pending" as const, clients: [] };
+    expect(serverSwitch([on, pending], "lumio")).toBe("on");
+    expect(serverSwitch([on, off], "lumio")).toBe("mixed");
+    expect(serverSwitch([off], "lumio")).toBe("off");
+    expect(serverSwitch([pending], "lumio")).toBe("off");
+  });
+});
+
+describe("outside assistants and sign-in", () => {
+  it("writes the setup lines with the token", () => {
+    const lines = snippets("https://api.example.test/mcp", "lny_x");
+    expect(lines[0]?.text).toContain('--header "Authorization: Bearer lny_x"');
+    expect(lines[1]?.text).toContain("https://api.example.test/mcp");
+  });
+  it("reads the sign-in outcome", () => {
+    expect(signInMessage(new URLSearchParams("signin=ok"))?.ok).toBe(true);
+    expect(signInMessage(new URLSearchParams("signin=failed&reason=Refused"))).toEqual({
+      ok: false,
+      text: "Refused",
+    });
+    expect(signInMessage(new URLSearchParams(""))).toBeNull();
   });
 });

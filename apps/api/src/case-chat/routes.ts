@@ -54,6 +54,7 @@ import {
   reopenCase,
   rescanCase,
   rescanDocument,
+  runClientAction,
   type ActionOptions,
 } from "../review/actions.js";
 import type { Submitted } from "../review/decisions.js";
@@ -262,6 +263,8 @@ async function runCard(
       return recordRtwCheck(trx, auth, caseId, body.rtw_check, options);
     case "reopen":
       return reopenCase(trx, auth, caseId, action.reason, options);
+    case "run_client_action":
+      return runClientAction(trx, auth, caseId, action.action_id, options);
     case "decide_reason":
       throw new HttpProblem(
         422,
@@ -282,6 +285,7 @@ const OUTCOME: Record<string, string> = {
   decide_message: "Sent: your decision on the message.",
   rtw_check: "Sent: your right-to-work check is recorded.",
   reopen: "Sent: the case is reopened.",
+  run_client_action: "Sent: the client action is queued (or waiting for approval).",
 };
 
 async function lockedCard(

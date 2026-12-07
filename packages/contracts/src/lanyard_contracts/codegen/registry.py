@@ -22,6 +22,7 @@ from lanyard_contracts import (
     events,
     intake,
     knowledge,
+    mcp,
     proposal,
     review,
     rule_drafts,
@@ -43,6 +44,7 @@ CONTRACT_MODULES: tuple[ModuleType, ...] = (
     api,
     case_chat,
     rule_drafts,
+    mcp,
 )
 
 
@@ -66,6 +68,10 @@ class DocumentData(RootModel[documents.DocumentData]):
     """The typed data of one document, chosen by `document_type`."""
 
 
+class McpAuthInput(RootModel[mcp.McpAuthInput]):
+    """How an MCP connection signs in, chosen by `kind` (SPEC-32)."""
+
+
 class CaseAction(RootModel[case_chat.CaseAction]):
     """Every action the copilot may propose on its case, chosen by `kind` (SPEC-35)."""
 
@@ -78,6 +84,7 @@ NAMED_UNIONS: tuple[type[BaseModel], ...] = (
     ActionParams,
     DocumentData,
     CaseAction,
+    McpAuthInput,
 )
 
 

@@ -46,6 +46,7 @@ from lanyard_workflow.agent.persist import (
 )
 from lanyard_workflow.agent.settings import AgentSettings
 from lanyard_workflow.agent.verifier import Verifier, eligible, record_reasons
+from lanyard_workflow.mcp import registry as mcp_registry
 from lanyard_workflow.stub import files_of, stub_proposal
 
 log = logging.getLogger(__name__)
@@ -172,7 +173,10 @@ async def tool_switches(conn: Any, client_id: str) -> dict[str, bool]:
     next pass. Row security keeps it to this tenant."""
     rows = (
         await conn.execute(
-            text("SELECT tool_name, enabled FROM tool_enablement WHERE client_id = :client"),
+            text(
+                "SELECT tool_name, enabled FROM tool_enablement "
+                "WHERE client_id = :client AND tool_name IS NOT NULL"
+            ),
             {"client": client_id},
         )
     ).all()
@@ -215,6 +219,13 @@ class AgentChecker:
                 return summary
             facts = await load_case_facts(conn, case_id, covered)
             overrides = await tool_switches(conn, case.client_id)
+            # The client's approved outside read tools, read at the start of every pass like
+            # the switches (SPEC-32): a tool switched off or changed is gone on the next pass.
+            outside = (
+                await mcp_registry.enabled_tools(conn, case.client_id, kind="read")
+                if getattr(self._harness, "gateway", None) is not None
+                else []
+            )
             if not (facts.documents or facts.refused_files or facts.links or facts.email_body):
                 # Nothing to read (a roster row's first pass, an empty email): no model call.
                 # The gate asks the candidate from the client's template (SPEC-19 R19-2).
@@ -242,6 +253,7 @@ class AgentChecker:
                 run_id=run_id,
                 clock=self._clock,
                 tool_overrides=overrides or None,
+                outside_tools=outside,
             )
         finally:
             RUN_TRAIL.reset(trail_token)

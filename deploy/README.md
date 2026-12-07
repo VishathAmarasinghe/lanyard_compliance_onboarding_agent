@@ -225,7 +225,7 @@ Removes the demo data from a running instance (SPEC-31, ADR-0049): the demo clie
    sudo -u deploy $C restart workflow-intake workflow-urgent workflow-normal workflow-bulk \
      workflow-decisions workflow-knowledge scheduler ingestion-worker action-runner mcp-server api api-2
    ```
-8. Update `credentials/production-logins.md` on your laptop to the two logins, and empty `MCP_SERVER_TOKENS` in the settings file (SPEC-32 issues tokens from the app).
+8. Update `credentials/production-logins.md` on your laptop to the two logins. Tokens for Lanyard's own MCP server are issued in the app (Admin → MCP → Outside assistants, SPEC-32); `MCP_SERVER_TOKENS` is no longer read and can be deleted from the settings file.
 
 ## Clear the case data
 
@@ -251,3 +251,14 @@ Removes every case and the people data behind it, and keeps the users and the se
 - The deploy logs are in `/opt/lanyard/state/`, and the history is `state/history`.
 - A worker can't reach a provider: check `$C logs egress-proxy` for `TCP_DENIED`, and add the host to `squid.conf` in a reviewed change.
 - TLS: Caddy gets certificates on its first request to each host. Its logs show ACME errors, usually a DNS record missing for that host.
+
+## Open MCP (SPEC-32)
+
+Before the first release with SPEC-32 reaches the VM:
+
+1. Add the key that seals MCP secrets: `openssl rand -base64 32`, then `sops deploy/env/production.sops.env` and add `LANYARD_SECRET_MCP_TOKEN_KEY=<the value>`. The example key in `.env.example` is refused in production; without a key, connections with a token, key, headers or OAuth cannot be saved (connections with no sign-in still work).
+2. Deploy as usual: `deploy.sh` runs migration 0023 (MCP tools, client tokens, one switch table; a client's old ticket hand-off becomes a mapped action) before restarting. Run `rabbitmq-init` once for the new queues (`mcp.review.requested`, `rpc.mcp.oauth`) and the workflow user's permission. Every image changes (contracts).
+3. `MCP_HTTPS_PROXY` (Squid's port 3129), `MCP_OAUTH_REDIRECT_URI` and `MCP_SERVER_PUBLIC_URL` come from `prod.yml` and `LANYARD_DOMAIN`; nothing else to set. Check with the production `config` render (deploy/README, "Configuration") that the API and the workflow services carry them.
+4. Optionally run `deploy/egress/smoke-mcp-port.sh` on the VM: the MCP port must open `example.org:443` and refuse `10.0.0.1:443`.
+5. Every MCP tool approved before 0023 comes back as *Needs review*: open Admin → MCP, discover, approve.
+

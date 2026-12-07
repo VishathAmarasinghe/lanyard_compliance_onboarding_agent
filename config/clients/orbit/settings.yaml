@@ -1,5 +1,6 @@
 # Orbit Telecom: telecom operator in Colombo. Medium rules: a case may be Ready with the NDA still
-# pending, if it arrives by day 14 after the start. Hand-off is a ticket through Orbit's MCP server.
+# pending, if it arrives by day 14 after the start. Hand-off: a ticket through Orbit's MCP server
+# (a mapped MCP action, SPEC-32) and the client's Slack channel.
 client_id: orbit
 name: Orbit Telecom
 country: LK
@@ -18,7 +19,7 @@ retention:
   days: 90
 tone: formal
 template_set: orbit
-handoff_destinations: [mcp_ticket, slack]
+handoff_destinations: [slack]
 slack_channel: "#orbit-onboarding"
 approval_rules:
   - { action: send_email, mode: approval_required }
@@ -26,7 +27,18 @@ approval_rules:
   - { action: notify_slack, mode: automatic }
   - { action: save_record, mode: automatic }
 enabled_tools: [validate_nic, check_passport_mrz, compare_names, check_dates]
-# The fake Orbit MCP server is registered in SPEC-19.
-allowed_mcp_tools:
-  - { connection: orbit-tickets, tool: create_ticket, approval: automatic }
+# The fake Orbit MCP server (SPEC-19): its create_ticket tool, approved as a write tool and switched
+# on for Orbit, runs on Ready with inputs mapped from the case (SPEC-32). Never filled by a model.
+mcp_actions:
+  - action_id: starter-ticket
+    label: Open an onboarding ticket in Orbit's system
+    connection: orbit-tickets
+    tool: create_ticket
+    trigger: ready
+    approval: automatic
+    inputs:
+      case_id: { source: case_field, field: case_id }
+      candidate_name: { source: case_field, field: candidate_name }
+      role: { source: case_field, field: role }
+      start_date: { source: case_field, field: start_date }
 policy_documents: []

@@ -7,7 +7,10 @@ graph's decide node calls this in one transaction. It returns where the graph go
 
 - `decide_reasons`: Ready, Client sign-off, or Waiting with requests (`review.decide`).
 - `ask_for_more`: Waiting on candidate, with a drafted request for the items.
-- `withdraw`, `reject`: Closed with the reason (the placement is withdrawn).
+- `withdraw`, `reject`: Closed with the reason (the placement is withdrawn); the client's mapped
+  MCP actions on close are planned (SPEC-32).
+- `run_client_action`: one of the client's mapped MCP actions, now (Run now, or a confirmed
+  copilot card; SPEC-32), through the outbox and approvals; on a closed case too.
 - `assign_placement`: triage resolved. The case becomes the placement's case and is checked
   again (`checking`), or, when the placement already has an open case, its files join that case
   and this one closes (`closed`).
@@ -47,6 +50,7 @@ from lanyard_contracts.review import (
     RescanMode,
     ReviewDecision,
     RtwResult,
+    RunClientAction,
     SetDocumentType,
     Withdraw,
 )
@@ -58,6 +62,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import cases
+from lanyard_workflow.actions import client_actions
+from lanyard_workflow.actions.writer import write_actions
 from lanyard_workflow.gate.inputs import client_settings
 from lanyard_workflow.gate.rules import RequestItem
 from lanyard_workflow.lanes import lane_queue
@@ -211,6 +217,12 @@ async def apply_review(
     key = f"review:{review_id}"
     kind = decision.kind
 
+    if isinstance(decision, RunClientAction):
+        # Run now, or a confirmed copilot card (SPEC-32): one mapped MCP action through the
+        # outbox. It may run on a closed case too (a cancellation after a withdrawal).
+        await _run_client_action(conn, case, decision.action_id, review_id, actor)
+        return await _record_applied(conn, case_id, review_id, kind, _stay(case.state))
+
     if case.state is CaseState.CLOSED and not isinstance(decision, ReopenCase):
         return await _record_applied(conn, case_id, review_id, kind, "stay", ignored="closed")
 
@@ -261,6 +273,7 @@ async def apply_review(
             actor=actor,
             placement_status="withdrawn",
         )
+        await _closing_actions(conn, case)
         return await _record_applied(conn, case_id, review_id, kind, "closed")
 
     if isinstance(decision, RejectCase):
@@ -273,6 +286,7 @@ async def apply_review(
             actor=actor,
             placement_status="withdrawn",
         )
+        await _closing_actions(conn, case)
         return await _record_applied(conn, case_id, review_id, kind, "closed")
 
     if isinstance(decision, AssignPlacement):
@@ -407,6 +421,56 @@ async def apply_review(
         return await _record_applied(conn, case_id, review_id, kind, "checking")
 
     raise LookupError(f"unknown decision {kind}")  # pragma: no cover - the union is closed
+
+
+async def _closing_actions(conn: AsyncConnection, case: cases.CaseRow) -> None:
+    """The client's mapped MCP actions on close (SPEC-32): a cancelled ticket, a revoked badge.
+    A security issue freezes them like every outbound action (R15-1)."""
+    if await _security(conn, case.id):
+        return
+    settings = await client_actions.client_settings(conn, case.client_id)
+    notes: list[str] = []
+    planned = await client_actions.plan_closing(
+        conn, case.id, case.client_id, settings, case.version, notes
+    )
+    if planned:
+        counts = await write_actions(conn, case, planned)
+        await cases.append_event(
+            conn,
+            case,
+            "actions_planned",
+            f"{counts['queued']} closing action(s) queued, "
+            f"{counts['awaiting_approval']} waiting for approval",
+            payload={"actions": [{"key": a.key, "mode": a.mode.value} for a in planned]},
+        )
+    for note in notes:
+        await cases.append_event(conn, case, "client_action_skipped", note[:500])
+
+
+async def _run_client_action(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    action_id: str,
+    review_id: uuid.UUID,
+    actor: str,
+) -> None:
+    settings = await client_actions.client_settings(conn, case.client_id)
+    outcome = await client_actions.plan_on_request(
+        conn, case.id, case.client_id, settings, action_id, review_id
+    )
+    if isinstance(outcome, str):
+        await cases.append_event(conn, case, "client_action_refused", outcome[:500], actor=actor)
+        return
+    counts = await write_actions(conn, case, [outcome])
+    waiting = counts["awaiting_approval"] > 0
+    await cases.append_event(
+        conn,
+        case,
+        "client_action_requested",
+        f"{outcome.summary}: " + ("waiting for approval" if waiting else "queued"),
+        actor=actor,
+        payload={"key": outcome.key, "action_id": action_id, "mode": outcome.mode.value},
+    )
 
 
 async def _decide_reasons(

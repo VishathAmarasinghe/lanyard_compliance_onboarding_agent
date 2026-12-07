@@ -14,6 +14,7 @@ is refused before it reaches the MCP layer; the health route is the only open pa
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -24,8 +25,12 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from lanyard_mcp_server.cases import CaseReader
-from lanyard_mcp_server.credentials import Caller, Credentials
+from lanyard_mcp_server.credentials import Caller
 from lanyard_mcp_server.policy import PolicyLookup
+
+TokenResolver = Any
+"""`Credentials` (fixed tokens, tests) or `DbTokens` (issued in the app, SPEC-32): anything with
+`resolve(token)` answering a `Caller` or None, directly or awaited."""
 
 CALLER_KEY = "lanyard_caller"
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
@@ -107,7 +112,7 @@ class BearerAuth:
     """Resolves `Authorization: Bearer <token>` to a caller, or answers 401. The caller is put in
     the request's state, where each tool reads it; the health check is the only open path."""
 
-    def __init__(self, app: ASGIApp, credentials: Credentials) -> None:
+    def __init__(self, app: ASGIApp, credentials: TokenResolver) -> None:
         self._app = app
         self._credentials = credentials
 
@@ -118,7 +123,10 @@ class BearerAuth:
         headers = dict(scope.get("headers") or [])
         given = headers.get(b"authorization", b"").decode("latin-1")
         scheme, _, token = given.partition(" ")
-        caller = self._credentials.resolve(token.strip()) if scheme.lower() == "bearer" else None
+        caller: Caller | None = None
+        if scheme.lower() == "bearer" and token.strip():
+            found = self._credentials.resolve(token.strip())
+            caller = await found if inspect.isawaitable(found) else found
         if caller is None:
             response = JSONResponse(
                 {"error": "unauthorized"},
@@ -134,7 +142,7 @@ class BearerAuth:
 def build_app(
     cases: CaseReader,
     policy: PolicyLookup,
-    credentials: Credentials,
+    credentials: TokenResolver,
     *,
     allowed_hosts: list[str] | None = None,
 ) -> ASGIApp:

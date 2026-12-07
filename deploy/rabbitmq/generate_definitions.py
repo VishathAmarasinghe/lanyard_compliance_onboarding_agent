@@ -46,6 +46,7 @@ WORK_QUEUES: tuple[str, ...] = (
     "knowledge.chat.requested",
     "case.chat.requested",
     "rules.draft.requested",
+    "mcp.review.requested",
 )
 
 # Request and reply queues (ADR-0040): the API asks a worker a question and waits a few seconds
@@ -54,6 +55,7 @@ WORK_QUEUES: tuple[str, ...] = (
 RPC_QUEUES: tuple[str, ...] = (
     "rpc.knowledge",
     "rpc.mcp.discover",
+    "rpc.mcp.oauth",
     "rpc.people",
     "rpc.actions.test",
 )

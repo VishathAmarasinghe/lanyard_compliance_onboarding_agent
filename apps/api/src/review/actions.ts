@@ -383,3 +383,43 @@ export async function rescanDocument(
     { ...options, auditDetails: { document_id: documentId, ...options.auditDetails } },
   );
 }
+
+/** `POST /cases/{id}/client-actions/{actionId}/run` (SPEC-32): one of the client's mapped MCP
+ * actions, now. The workflow builds its inputs from the case and sends it through the outbox
+ * and approvals; nothing here or in a model fills them. A closed case may run one too (a
+ * cancellation after a withdrawal). */
+export async function runClientAction(
+  trx: Tx,
+  auth: AuthContext,
+  caseId: string,
+  actionId: string,
+  options: ActionOptions = {},
+): Promise<Submitted> {
+  requireRoleIn(auth, DECIDERS);
+  const row = await visibleCase(trx, caseId);
+  if (row.triage)
+    throw new HttpProblem(409, "Choose the placement first; the action fills its inputs from it.");
+  requireLeadOnSecurity(row, auth);
+  const client = row.client_id
+    ? await trx
+        .selectFrom("clients")
+        .select(["settings"])
+        .where("id", "=", row.client_id)
+        .executeTakeFirst()
+    : undefined;
+  const actions =
+    (client?.settings as { mcp_actions?: { action_id: string; label: string }[] } | null)
+      ?.mcp_actions ?? [];
+  const action = actions.find((a) => a.action_id === actionId);
+  if (!action) throw new HttpProblem(404, "The client has no such hand-off action.");
+  return submitDecision(
+    trx,
+    auth,
+    row,
+    { kind: "run_client_action", action_id: actionId },
+    {
+      ...options,
+      auditDetails: { action_id: actionId, label: action.label, ...options.auditDetails },
+    },
+  );
+}

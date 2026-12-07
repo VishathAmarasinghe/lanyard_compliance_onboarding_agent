@@ -213,8 +213,8 @@ _DELETES: list[tuple[str, str]] = [
         "DELETE FROM tool_enablement WHERE client_id IN (SELECT id FROM purge_clients)",
     ),
     (
-        "mcp_tool_grants",
-        "DELETE FROM mcp_tool_grants WHERE client_id IN (SELECT id FROM purge_clients)",
+        "mcp_client_tokens",
+        "DELETE FROM mcp_client_tokens WHERE client_id IN (SELECT id FROM purge_clients)",
     ),
     ("mcp_connections", "DELETE FROM mcp_connections WHERE tenant_id = :t AND name = ANY(:mcp)"),
     (

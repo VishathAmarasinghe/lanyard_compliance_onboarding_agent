@@ -101,11 +101,73 @@ function checkSettings(settings: ClientSettings, clientId: string, country: stri
   if (handoffs.has("sheet") && !settings.sheet) {
     errors.push({ path: "body.sheet", message: "the sheet hand-off needs a sheet" });
   }
-  if (handoffs.has("mcp_ticket") && (settings.allowed_mcp_tools ?? []).length === 0) {
-    errors.push({ path: "body.allowed_mcp_tools", message: "the ticket hand-off needs a tool" });
-  }
   if (errors.length) {
     throw new HttpProblem(422, "The settings break a rule; nothing was saved.", { errors });
+  }
+}
+
+/** New or changed MCP actions (SPEC-32) must name a known connection and one of its tools, and
+ * map only inputs the tool has, with every required input filled. An action left as it was is
+ * not checked again, so a tool that changed later never blocks unrelated edits. Whether the tool
+ * is approved and switched on is checked when the action runs. */
+async function checkMcpActions(trx: Tx, settings: ClientSettings, stored: unknown): Promise<void> {
+  const before = new Map(
+    ((stored as { mcp_actions?: { action_id?: string }[] } | null)?.mcp_actions ?? []).map((a) => [
+      a.action_id,
+      canonical(a),
+    ]),
+  );
+  const errors: { path: string; message: string }[] = [];
+  for (const [index, action] of (settings.mcp_actions ?? []).entries()) {
+    if (before.get(action.action_id) === canonical(action)) continue;
+    const path = `body.mcp_actions.${index}`;
+    const connection = await trx
+      .selectFrom("mcp_connections")
+      .select("id")
+      .where("name", "=", action.connection)
+      .executeTakeFirst();
+    if (!connection) {
+      errors.push({
+        path: `${path}.connection`,
+        message: `no MCP connection ${action.connection}`,
+      });
+      continue;
+    }
+    const tool = await trx
+      .selectFrom("mcp_tools")
+      .select(["input_schema", "state"])
+      .where("connection_id", "=", connection.id)
+      .where("name", "=", action.tool)
+      .executeTakeFirst();
+    if (!tool || tool.state === "removed") {
+      errors.push({
+        path: `${path}.tool`,
+        message: `${action.connection} does not offer ${action.tool}`,
+      });
+      continue;
+    }
+    const schema = (tool.input_schema ?? {}) as { properties?: object; required?: unknown };
+    const names = new Set(Object.keys(schema.properties ?? {}));
+    for (const name of Object.keys(action.inputs ?? {})) {
+      if (!names.has(name)) {
+        errors.push({
+          path: `${path}.inputs.${name}`,
+          message: `${action.tool} has no input ${name}`,
+        });
+      }
+    }
+    const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
+    for (const name of required) {
+      const mapping = action.inputs?.[name];
+      if (name !== "idempotency_key" && (!mapping || mapping.source === "empty")) {
+        errors.push({ path: `${path}.inputs.${name}`, message: `${name} is required: map it` });
+      }
+    }
+  }
+  if (errors.length) {
+    throw new HttpProblem(422, "An MCP action does not fit its tool; nothing was saved.", {
+      errors,
+    });
   }
 }
 
@@ -120,6 +182,7 @@ export async function saveSettings(
 ) {
   const client = await clientRow(trx, clientId);
   checkSettings(settings, clientId, client.country);
+  await checkMcpActions(trx, settings, client.settings);
   const latest = await latestSettings(trx, clientId);
   const version = Math.max(latest?.version ?? 0, client.settings_version) + 1;
   const effective = new Date();
@@ -333,7 +396,7 @@ export function newClientSettings(defaults: ClientDefaults, body: ClientCreate):
     handoff_email: body.hr_contact,
     approval_rules: (defaults.approval_rules ?? []).map((rule) => ({ ...rule })),
     enabled_tools: [...(defaults.enabled_tools?.[body.country] ?? [])],
-    allowed_mcp_tools: [],
+    mcp_actions: [],
     audit_sample_rate: defaults.audit_sample_rate,
     policy_documents: [],
   };

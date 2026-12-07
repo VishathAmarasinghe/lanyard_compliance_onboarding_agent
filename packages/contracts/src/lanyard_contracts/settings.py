@@ -48,7 +48,6 @@ class HandoffDestination(StrEnum):
     """Where a Ready case is handed off (PRD F23)."""
 
     SHEET = "sheet"
-    MCP_TICKET = "mcp_ticket"
     EMAIL = "email"
     SLACK = "slack"
 
@@ -127,12 +126,117 @@ class ApprovalRule(ContractModel):
         return self
 
 
-class McpToolGrant(ContractModel):
-    """A tool on an MCP connection that a client may use, with its approval rule."""
+class CaseField(StrEnum):
+    """A value of the case an MCP tool's input can be filled from (SPEC-32 section 7)."""
 
-    connection: Slug
+    CANDIDATE_NAME = "candidate_name"
+    CANDIDATE_FIRST_NAME = "candidate_first_name"
+    CANDIDATE_EMAIL = "candidate_email"
+    ROLE = "role"
+    START_DATE = "start_date"
+    END_DATE = "end_date"
+    CONTRACT_TYPE = "contract_type"
+    COUNTRY = "country"
+    LOCATION = "location"
+    CASE_ID = "case_id"
+    CLIENT_NAME = "client_name"
+    PLACEMENT_REF = "placement_ref"
+
+
+SENSITIVE_DOCUMENT_FIELDS = frozenset(
+    {
+        "number",
+        "nic_number",
+        "passport_number",
+        "document_number",
+        "identity_number",
+        "account_number",
+        "iban",
+        "sort_code",
+        "swift",
+        "routing_number",
+        "date_of_birth",
+        "mrz",
+        "share_code",
+    }
+)
+"""Document fields that never leave Lanyard through a mapped input: identity, passport and bank
+numbers and dates of birth (rule 12)."""
+
+
+class McpInputSource(StrEnum):
+    """Where one input of a mapped MCP tool gets its value."""
+
+    CASE_FIELD = "case_field"
+    DOCUMENT_FIELD = "document_field"
+    FIXED = "fixed"
+    EMPTY = "empty"
+
+
+class McpInputMapping(ContractModel):
+    """One input of an MCP tool, filled by code from the case, never by the model (rule 8)."""
+
+    source: McpInputSource
+    field: CaseField | None = None
+    document_field: ThresholdKey | None = Field(
+        default=None, description="'<document_type>.<field>' from the latest reading."
+    )
+    value: Annotated[str, StringConstraints(max_length=500)] | int | float | bool | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if self.source is McpInputSource.CASE_FIELD and self.field is None:
+            raise ValueError("a case_field input needs the field")
+        if self.source is McpInputSource.DOCUMENT_FIELD:
+            if self.document_field is None:
+                raise ValueError("a document_field input needs '<document_type>.<field>'")
+            if self.document_field.split(".", 1)[1] in SENSITIVE_DOCUMENT_FIELDS:
+                raise ValueError(
+                    f"{self.document_field} is personal data that never leaves Lanyard"
+                )
+        if self.source is McpInputSource.FIXED and self.value is None:
+            raise ValueError("a fixed input needs its value")
+        if self.source is not McpInputSource.CASE_FIELD and self.field is not None:
+            raise ValueError("field is only for a case_field input")
+        if self.source is not McpInputSource.DOCUMENT_FIELD and self.document_field is not None:
+            raise ValueError("document_field is only for a document_field input")
+        if self.source is not McpInputSource.FIXED and self.value is not None:
+            raise ValueError("value is only for a fixed input")
+        return self
+
+
+McpInputName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,99}$")]
+
+
+class McpActionTrigger(StrEnum):
+    """When a mapped MCP write action runs for a case (SPEC-32 section 7)."""
+
+    READY = "ready"
+    NEEDS_REVIEW = "needs_review"
+    CLOSED = "closed"
+    """Withdrawn or rejected."""
+    MANUAL = "manual"
+    """Only from Run now on the case page or a confirmed copilot card."""
+
+
+class McpAction(ContractModel):
+    """A client's mapped MCP write action: which approved write tool, when, and where each
+    input comes from. The arguments are built by code from the case (rule 8); the call goes
+    through the outbox, approvals and the gateway like every outbound action."""
+
+    action_id: Slug = Field(description="Stable within the client, for example 'starter-ticket'.")
+    label: ShortText
+    connection: Slug = Field(description="The MCP connection's name.")
     tool: McpToolName
+    trigger: McpActionTrigger = McpActionTrigger.READY
+    inputs: dict[McpInputName, McpInputMapping] = Field(default_factory=dict)
     approval: ApprovalMode = ApprovalMode.APPROVAL_REQUIRED
+
+    @model_validator(mode="after")
+    def _bounded(self) -> Self:
+        if len(self.inputs) > 60:
+            raise ValueError("an MCP action maps at most 60 inputs")
+        return self
 
 
 class PolicyDocumentRef(ContractModel):
@@ -163,7 +267,7 @@ class ClientSettings(ContractModel):
     retention: RetentionRule
     tone: Tone
     template_set: Slug
-    handoff_destinations: list[HandoffDestination] = Field(min_length=1)
+    handoff_destinations: list[HandoffDestination] = Field(default_factory=list)
     sheet: SheetSettings | None = None
     slack_channel: SlackChannel | None = None
     handoff_email: EmailAddress | None = Field(
@@ -171,7 +275,11 @@ class ClientSettings(ContractModel):
     )
     approval_rules: list[ApprovalRule] = Field(default_factory=list)
     enabled_tools: list[ToolName] = Field(default_factory=list)
-    allowed_mcp_tools: list[McpToolGrant] = Field(default_factory=list)
+    mcp_actions: list[McpAction] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card.",
+    )
     audit_sample_rate: Confidence = Field(
         default=0, description="Share of automatic Ready cases sampled for audit (REVIEW G37)."
     )
@@ -186,8 +294,13 @@ class ClientSettings(ContractModel):
             raise ValueError("the 'sheet' hand-off needs the sheet settings")
         if HandoffDestination.SLACK in destinations and self.slack_channel is None:
             raise ValueError("the 'slack' hand-off needs slack_channel")
-        if HandoffDestination.MCP_TICKET in destinations and not self.allowed_mcp_tools:
-            raise ValueError("the 'mcp_ticket' hand-off needs at least one allowed MCP tool")
+        if not destinations and not any(
+            a.trigger is McpActionTrigger.READY for a in self.mcp_actions
+        ):
+            raise ValueError("a client needs a hand-off: a destination or an MCP action on Ready")
+        action_ids = [a.action_id for a in self.mcp_actions]
+        if len(set(action_ids)) != len(action_ids):
+            raise ValueError("mcp_actions must not repeat an action_id")
         if HandoffDestination.EMAIL in destinations and (
             self.handoff_email is None and self.signoff.hr_contact is None
         ):
@@ -285,7 +398,7 @@ class ClientDefaults(ContractModel):
                 "handoff_email": hr_contact,
                 "approval_rules": [r.model_dump(mode="json") for r in self.approval_rules],
                 "enabled_tools": list(self.enabled_tools.get(country, [])),
-                "allowed_mcp_tools": [],
+                "mcp_actions": [],
                 "audit_sample_rate": self.audit_sample_rate,
                 "policy_documents": [],
             }
@@ -525,12 +638,18 @@ def load_rule_sets(data: object, *, source: str) -> list[RuleSet]:
 
 
 __all__ = [
+    "SENSITIVE_DOCUMENT_FIELDS",
     "ApprovalMode",
     "ApprovalRule",
+    "CaseField",
     "ClientDefaults",
     "ClientSettings",
     "HandoffDestination",
-    "McpToolGrant",
+    "McpAction",
+    "McpActionTrigger",
+    "McpInputMapping",
+    "McpInputName",
+    "McpInputSource",
     "McpToolName",
     "PolicyDocumentRef",
     "Requirement",

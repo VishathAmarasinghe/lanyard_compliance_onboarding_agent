@@ -191,6 +191,9 @@ export const CaseChatStepKindSchema = z.enum(["case", "trail", "values", "rules"
 /** What an answer's citation points at. */
 export const CaseCitationKindSchema = z.enum(["reason", "rule", "policy", "check", "document", "trail", "what_if"]) satisfies z.ZodType<T.CaseCitationKind>;
 
+/** A value of the case an MCP tool's input can be filled from (SPEC-32 section 7). */
+export const CaseFieldSchema = z.enum(["candidate_name", "candidate_first_name", "candidate_email", "role", "start_date", "end_date", "contract_type", "country", "location", "case_id", "client_name", "placement_ref"]) satisfies z.ZodType<T.CaseField>;
+
 /** The seven case states (architecture section 8). Only the workflow changes state. */
 export const CaseStateSchema = z.enum(["received", "checking", "waiting_on_candidate", "needs_review", "client_signoff", "ready", "closed"]) satisfies z.ZodType<T.CaseState>;
 
@@ -314,7 +317,7 @@ export const FieldStatusSchema = z.enum(["found", "not_found", "unreadable"]) sa
 export const FileSourceSchema = z.enum(["attachment", "inline_image", "archive_member", "forwarded_attachment", "manual_upload"]) satisfies z.ZodType<T.FileSource>;
 
 /** Where a Ready case is handed off (PRD F23). */
-export const HandoffDestinationSchema = z.enum(["sheet", "mcp_ticket", "email", "slack"]) satisfies z.ZodType<T.HandoffDestination>;
+export const HandoffDestinationSchema = z.enum(["sheet", "email", "slack"]) satisfies z.ZodType<T.HandoffDestination>;
 
 /** `GET /healthz`. */
 export const HealthResponseSchema = z.strictObject({
@@ -437,24 +440,188 @@ export const MailboxConnectResponseSchema = z.strictObject({
 /** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
 export const MailboxStatusSchema = z.enum(["not_connected", "connected", "needs_reconnect"]) satisfies z.ZodType<T.MailboxStatus>;
 
-/** `POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret. */
-export const McpConnectionCreateSchema = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  credential_ref: z.string().min(1).max(200).nullable().default(null),
-}) satisfies z.ZodType<T.McpConnectionCreate>;
+/** When a mapped MCP write action runs for a case (SPEC-32 section 7). */
+export const McpActionTriggerSchema = z.enum(["ready", "needs_review", "closed", "manual"]) satisfies z.ZodType<T.McpActionTrigger>;
 
-/** State of an MCP connection. */
-export const McpConnectionStatusSchema = z.enum(["registered", "discovered", "disabled"]) satisfies z.ZodType<T.McpConnectionStatus>;
+export const McpAuthApiKeySchema = z.strictObject({
+  kind: z.literal("api_key"),
+  header: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/).default("X-API-Key"),
+  prefix: z.string().max(40).nullable().default(null),
+  value: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthApiKey>;
 
-/** A discovered MCP tool. The description is untrusted data, pinned by its hash. */
-export const McpToolDescriptionSchema = z.strictObject({
-  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  description: z.string().max(10000),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  read_only: z.boolean().nullable().default(null),
-}) satisfies z.ZodType<T.McpToolDescription>;
+export const McpAuthBearerSchema = z.strictObject({
+  kind: z.literal("bearer"),
+  token: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthBearer>;
+
+/** How a connection signs in. */
+export const McpAuthKindSchema = z.enum(["none", "bearer", "api_key", "headers", "oauth", "secret_ref"]) satisfies z.ZodType<T.McpAuthKind>;
+
+export const McpAuthNoneSchema = z.strictObject({
+  kind: z.literal("none"),
+}) satisfies z.ZodType<T.McpAuthNone>;
+
+/**
+ * OAuth per the MCP authorization specification. With no client ID, Lanyard registers
+ * itself with the authorization server when the server allows it.
+ */
+export const McpAuthOAuthSchema = z.strictObject({
+  kind: z.literal("oauth"),
+  client_id: z.string().min(1).max(500).nullable().default(null),
+  client_secret: z.string().min(1).max(8000).nullable().default(null),
+  scopes: z.string().max(1000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthOAuth>;
+
+export const McpAuthSecretRefSchema = z.strictObject({
+  kind: z.literal("secret_ref"),
+  reference: z.string().regex(/^secret:\/\/[a-z0-9][a-z0-9_-]{0,62}$/),
+}) satisfies z.ZodType<T.McpAuthSecretRef>;
+
+export const McpClientTokenSchema = z.strictObject({
+  token_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  created_by: z.string().nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  last_used_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  revoked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.McpClientToken>;
+
+/** `POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client. */
+export const McpClientTokenCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.McpClientTokenCreate>;
+
+/** The token itself, shown once. */
+export const McpClientTokenCreatedSchema = z.strictObject({
+  token_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  created_by: z.string().nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  last_used_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  revoked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  token: z.string().min(20).max(200),
+  endpoint: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+}) satisfies z.ZodType<T.McpClientTokenCreated>;
+
+export const McpConfidenceSchema = z.enum(["high", "medium", "low"]) satisfies z.ZodType<T.McpConfidence>;
+
+/** Where a connection is, in plain words on the screen. */
+export const McpConnectionStateSchema = z.enum(["registered", "connected", "needs_sign_in", "unreachable", "disabled"]) satisfies z.ZodType<T.McpConnectionState>;
+
+/** `POST /admin/mcp/{id}/tools/decline`. */
+export const McpDeclineRequestSchema = z.strictObject({
+  tool_ids: z.array(z.uuid()).min(1).max(200),
+}) satisfies z.ZodType<T.McpDeclineRequest>;
+
+/** Switch one MCP tool, or every approved tool of a server, on or off for a client. */
+export const McpEnablementRequestSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  enabled: z.boolean(),
+}) satisfies z.ZodType<T.McpEnablementRequest>;
+
+/** One custom header. `value` may be left out on an edit to keep the stored one. */
+export const McpHeaderInputSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/),
+  value: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpHeaderInput>;
+
+/** One input of a tool's schema, as a readable line for the admin. */
+export const McpInputFieldSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/),
+  type: z.string().max(100).default("any"),
+  required: z.boolean().default(false),
+  description: z.string().max(1000).nullable().default(null),
+  choices: z.array(z.string().max(200)).max(50).optional(),
+}) satisfies z.ZodType<T.McpInputField>;
+
+/** Where one input of a mapped MCP tool gets its value. */
+export const McpInputSourceSchema = z.enum(["case_field", "document_field", "fixed", "empty"]) satisfies z.ZodType<T.McpInputSource>;
+
+/** RPC `rpc.mcp.oauth` (finish): the callback's code and state. */
+export const McpOAuthFinishSchema = z.strictObject({
+  op: z.literal("finish").default("finish"),
+  state: z.string().min(16).max(200),
+  code: z.string().min(1).max(4000).nullable().default(null),
+  error: z.string().max(500).nullable().default(null),
+  iss: z.string().max(2000).nullable().default(null),
+  user_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthFinish>;
+
+export const McpOAuthResultSchema = z.strictObject({
+  connection_id: z.uuid().nullable().default(null),
+  ok: z.boolean(),
+  error: z.string().max(500).nullable().default(null),
+  authorization_url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/).nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthResult>;
+
+/** RPC `rpc.mcp.oauth` (start), from the API to the workflow. */
+export const McpOAuthStartSchema = z.strictObject({
+  op: z.literal("start").default("start"),
+  connection_id: z.uuid(),
+  redirect_uri: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  user_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthStart>;
+
+/** `POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser. */
+export const McpOAuthStartResponseSchema = z.strictObject({
+  authorization_url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+}) satisfies z.ZodType<T.McpOAuthStartResponse>;
+
+export const McpOAuthSummarySchema = z.strictObject({
+  client_id: z.string().nullable().default(null),
+  registered: z.boolean().default(false),
+  scopes: z.string().nullable().default(null),
+  authorization_server: z.string().nullable().default(null),
+  signed_in_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  expires_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthSummary>;
+
+/**
+ * Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+ * are read from `mcp_tools`, never from the message; an empty list means every tool whose
+ * review is pending.
+ */
+export const McpReviewRequestedSchema = z.strictObject({
+  connection_id: z.uuid(),
+  tool_ids: z.array(z.uuid()).max(200).optional(),
+}) satisfies z.ZodType<T.McpReviewRequested>;
+
+export const McpReviewStatusSchema = z.enum(["none", "pending", "done", "failed"]) satisfies z.ZodType<T.McpReviewStatus>;
+
+export const McpRiskFlagSchema = z.enum(["sends_messages", "deletes_or_cancels", "moves_money", "sends_personal_data", "open_internet"]) satisfies z.ZodType<T.McpRiskFlag>;
+
+export const McpSkippedSchema = z.strictObject({
+  tool_id: z.uuid(),
+  reason: z.string().min(1).max(600),
+}) satisfies z.ZodType<T.McpSkipped>;
+
+export const McpToolClientSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  enabled: z.boolean(),
+}) satisfies z.ZodType<T.McpToolClient>;
+
+/** Where a tool sits on the Tools page. */
+export const McpToolGroupSchema = z.enum(["reading_the_case", "checks", "rules_and_policy", "outcome"]) satisfies z.ZodType<T.McpToolGroup>;
+
+/** The server's own annotations: hints, never trusted on their own. */
+export const McpToolHintsSchema = z.strictObject({
+  title: z.string().nullable().default(null),
+  read_only_hint: z.boolean().nullable().default(null),
+  destructive_hint: z.boolean().nullable().default(null),
+  idempotent_hint: z.boolean().nullable().default(null),
+  open_world_hint: z.boolean().nullable().default(null),
+}) satisfies z.ZodType<T.McpToolHints>;
+
+export const McpToolKindSchema = z.enum(["read", "write"]) satisfies z.ZodType<T.McpToolKind>;
+
+export const McpToolStateSchema = z.enum(["pending", "approved", "changed", "removed", "declined"]) satisfies z.ZodType<T.McpToolState>;
+
+/** How Lanyard talks to the server. */
+export const McpTransportSchema = z.enum(["streamable_http", "sse"]) satisfies z.ZodType<T.McpTransport>;
 
 /** Post a message to a Slack channel. The text is masked before it is sent. */
 export const NotifySlackActionSchema = z.strictObject({
@@ -662,6 +829,16 @@ export const RuleDraftStepKindSchema = z.enum(["rules", "sections", "search", "r
 
 /** The three layers of rules. A higher layer can add requirements, never remove them. */
 export const RuleLayerSchema = z.enum(["country", "agency", "client"]) satisfies z.ZodType<T.RuleLayer>;
+
+/**
+ * Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+ * the case page or a confirmed copilot card. The arguments come from the mapping, never from
+ * a person or a model; the action goes through the outbox and approvals.
+ */
+export const RunClientActionSchema = z.strictObject({
+  kind: z.literal("run_client_action"),
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+}) satisfies z.ZodType<T.RunClientAction>;
 
 /** Write the final case record to the placement. */
 export const SaveRecordActionSchema = z.strictObject({
@@ -992,6 +1169,16 @@ export const CaseCitationSchema = z.strictObject({
   run_id: z.uuid().nullable().default(null),
   seq: z.number().int().gte(0).nullable().default(null),
 }) satisfies z.ZodType<T.CaseCitation>;
+
+/** One of the case's client's mapped MCP actions, for Run now on the case page. */
+export const CaseClientActionSchema = z.strictObject({
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  trigger: McpActionTriggerSchema,
+  approval: z.enum(["automatic", "approval_required"]),
+}) satisfies z.ZodType<T.CaseClientAction>;
 
 /** One entry of the case's append-only history. */
 export const CaseEventSchema = z.strictObject({
@@ -1360,36 +1547,91 @@ export const MailboxConnectionViewSchema = z.strictObject({
   oauth_configured: z.boolean(),
 }) satisfies z.ZodType<T.MailboxConnectionView>;
 
-/** A registered MCP server. */
-export const McpConnectionSchema = z.strictObject({
-  connection_id: z.uuid(),
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  status: McpConnectionStatusSchema,
-  created_at: z.iso.datetime({ offset: true }),
-}) satisfies z.ZodType<T.McpConnection>;
+export const McpApproveResponseSchema = z.strictObject({
+  approved: z.array(z.uuid()).optional(),
+  skipped: z.array(McpSkippedSchema).optional(),
+}) satisfies z.ZodType<T.McpApproveResponse>;
 
-/** `POST /admin/mcp/{id}/discover`. */
+export const McpAuthHeadersSchema = z.strictObject({
+  kind: z.literal("headers"),
+  headers: z.array(McpHeaderInputSchema).min(1).max(20),
+}) satisfies z.ZodType<T.McpAuthHeaders>;
+
+/** What the screen may show about a sign-in: never a secret. */
+export const McpAuthSummarySchema = z.strictObject({
+  kind: McpAuthKindSchema,
+  header: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/).nullable().default(null),
+  prefix: z.string().nullable().default(null),
+  header_names: z.array(z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/)).optional(),
+  reference: z.string().regex(/^secret:\/\/[a-z0-9][a-z0-9_-]{0,62}$/).nullable().default(null),
+  secret_set_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  oauth: McpOAuthSummarySchema.nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthSummary>;
+
+export const McpClientTokenListSchema = z.strictObject({
+  items: z.array(McpClientTokenSchema),
+}) satisfies z.ZodType<T.McpClientTokenList>;
+
+/** `POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review. */
 export const McpDiscoverResponseSchema = z.strictObject({
   connection_id: z.uuid(),
-  tools: z.array(McpToolDescriptionSchema),
+  state: McpConnectionStateSchema,
+  tools_found: z.number().int().default(0),
+  new: z.number().int().default(0),
+  changed: z.number().int().default(0),
+  removed: z.number().int().default(0),
+  review_requested: z.boolean().default(false),
+  error: z.string().nullable().default(null),
 }) satisfies z.ZodType<T.McpDiscoverResponse>;
 
-/** A tool on an MCP connection that a client may use, with its approval rule. */
-export const McpToolGrantSchema = z.strictObject({
-  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  approval: ApprovalModeSchema.default("approval_required"),
-}) satisfies z.ZodType<T.McpToolGrant>;
+/** One input of an MCP tool, filled by code from the case, never by the model (rule 8). */
+export const McpInputMappingSchema = z.strictObject({
+  source: McpInputSourceSchema,
+  field: CaseFieldSchema.nullable().default(null),
+  document_field: z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/).nullable().default(null),
+  value: z.union([z.string().max(500), z.number(), z.boolean()]).nullable().default(null),
+}) satisfies z.ZodType<T.McpInputMapping>;
 
-/** One client's grant of a tool. */
-export const McpToolGrantInfoSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  approval: ApprovalModeSchema,
-  enabled: z.boolean(),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-}) satisfies z.ZodType<T.McpToolGrantInfo>;
+/** Envelope for `mcp.review.requested`. */
+export const McpReviewRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("mcp.review.requested"),
+  payload: McpReviewRequestedSchema,
+}) satisfies z.ZodType<T.McpReviewRequestedEnvelope>;
+
+/**
+ * A tool as the server describes it: what the pin covers (with the server identity).
+ * The schemas travel as JSON text (shown as plain text); `inputs` is the readable list.
+ */
+export const McpToolContractSchema = z.strictObject({
+  title: z.string().nullable().default(null),
+  description: z.string().max(10000).default(""),
+  input_schema_json: z.string().max(200000).default("{}"),
+  output_schema_json: z.string().max(200000).nullable().default(null),
+  inputs: z.array(McpInputFieldSchema).max(200).optional(),
+  hints: McpToolHintsSchema.optional(),
+}) satisfies z.ZodType<T.McpToolContract>;
+
+/** An MCP tool on the Tools page. */
+export const McpToolInfoSchema = z.strictObject({
+  tool_id: z.uuid(),
+  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  title: z.string().nullable().default(null),
+  summary: z.string().nullable().default(null),
+  kind: McpToolKindSchema.nullable().default(null),
+  group: McpToolGroupSchema.nullable().default(null),
+  state: McpToolStateSchema,
+  timeout_s: z.number().nullable().default(null),
+  rate_per_minute: z.number().int().nullable().default(null),
+  clients: z.array(McpToolClientSchema).optional(),
+}) satisfies z.ZodType<T.McpToolInfo>;
 
 /** A file that passed every check; its clean copy is in the clean bucket. */
 export const PassedVerdictSchema = z.strictObject({
@@ -1926,6 +2168,11 @@ export const BoolFieldSchema = z.strictObject({
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.BoolField>;
 
+/** `GET /cases/{id}/client-actions`. */
+export const CaseClientActionListSchema = z.strictObject({
+  items: z.array(CaseClientActionSchema).optional(),
+}) satisfies z.ZodType<T.CaseClientActionList>;
+
 /** A page of the inbox. */
 export const CaseListResponseSchema = z.strictObject({
   items: z.array(CaseSummarySchema),
@@ -1976,35 +2223,6 @@ export const ClientDefaultsSchema = z.strictObject({
 export const ClientListResponseSchema = z.strictObject({
   items: z.array(ClientInfoSchema),
 }) satisfies z.ZodType<T.ClientListResponse>;
-
-/** One client's settings, validated before anything is written (scope A4). */
-export const ClientSettingsSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  name: z.string().min(1).max(200),
-  country: CountrySchema,
-  auto_approval_allowed: z.boolean(),
-  automation_enabled: z.boolean(),
-  default_confidence_threshold: z.number().gte(0).lte(1),
-  confidence_thresholds: z.record(z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/), z.number().gte(0).lte(1)).optional(),
-  signoff: SignoffSettingsSchema,
-  urgent_window_working_days: z.number().int().gte(0).lte(60),
-  reminder_interval_working_days: z.number().int().gte(1).lte(30),
-  chase_limit: z.number().int().gte(0).lte(20),
-  review_time_limit_hours: z.number().int().gte(1).lte(720),
-  escalation_working_days_before_start: z.number().int().gte(0).lte(60),
-  retention: RetentionRuleSchema,
-  tone: ToneSchema,
-  template_set: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  handoff_destinations: z.array(HandoffDestinationSchema).min(1),
-  sheet: SheetSettingsSchema.nullable().default(null),
-  slack_channel: z.string().regex(/^#?[a-z0-9][a-z0-9_-]{0,79}$/).nullable().default(null),
-  handoff_email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  approval_rules: z.array(ApprovalRuleSchema).optional(),
-  enabled_tools: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).optional(),
-  allowed_mcp_tools: z.array(McpToolGrantSchema).optional(),
-  audit_sample_rate: z.number().gte(0).lte(1).default(0),
-  policy_documents: z.array(PolicyDocumentRefSchema).optional(),
-}) satisfies z.ZodType<T.ClientSettings>;
 
 /** `GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders. */
 export const ClientTemplatesResponseSchema = z.strictObject({
@@ -2158,28 +2376,95 @@ export const LoginResponseSchema = z.strictObject({
   csrf_token: z.string().min(16).max(200),
 }) satisfies z.ZodType<T.LoginResponse>;
 
-/** `PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection. */
-export const McpAllowlistRequestSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  tools: z.array(McpToolGrantSchema),
-}) satisfies z.ZodType<T.McpAllowlistRequest>;
+/**
+ * A client's mapped MCP write action: which approved write tool, when, and where each
+ * input comes from. The arguments are built by code from the case (rule 8); the call goes
+ * through the outbox, approvals and the gateway like every outbound action.
+ */
+export const McpActionSchema = z.strictObject({
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  trigger: McpActionTriggerSchema.default("ready"),
+  inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  approval: ApprovalModeSchema.default("approval_required"),
+}) satisfies z.ZodType<T.McpAction>;
 
-/** `GET /admin/mcp`. */
-export const McpConnectionListSchema = z.strictObject({
-  items: z.array(McpConnectionSchema),
-}) satisfies z.ZodType<T.McpConnectionList>;
+/** How an MCP connection signs in, chosen by `kind` (SPEC-32). */
+export const McpAuthInputSchema = z.discriminatedUnion("kind", [McpAuthNoneSchema, McpAuthBearerSchema, McpAuthApiKeySchema, McpAuthHeadersSchema, McpAuthOAuthSchema, McpAuthSecretRefSchema]) satisfies z.ZodType<T.McpAuthInput>;
 
-/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
-export const McpToolReviewSchema = z.strictObject({
-  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  description: z.string().max(10000),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  read_only: z.boolean().nullable().default(null),
-  pinned_description: z.string().max(10000).nullable().default(null),
-  pinned_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
-  changed: z.boolean().default(false),
-  grants: z.array(McpToolGrantInfoSchema).optional(),
-}) satisfies z.ZodType<T.McpToolReview>;
+/** A connection in the list. */
+export const McpConnectionSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  transport: McpTransportSchema,
+  state: McpConnectionStateSchema,
+  last_error: z.string().max(500).nullable().default(null),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  server_name: z.string().nullable().default(null),
+  server_version: z.string().nullable().default(null),
+  protocol_version: z.string().nullable().default(null),
+  auth: McpAuthSummarySchema,
+  tools_total: z.number().int().default(0),
+  tools_pending: z.number().int().default(0),
+  tools_approved: z.number().int().default(0),
+  tools_changed: z.number().int().default(0),
+  clients: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpConnection>;
+
+/** One MCP server as a group on the Tools page. */
+export const McpServerToolsSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  state: McpConnectionStateSchema,
+  needs_review: z.number().int().default(0),
+  tools: z.array(McpToolInfoSchema).optional(),
+}) satisfies z.ZodType<T.McpServerTools>;
+
+export const McpToolApprovalSchema = z.strictObject({
+  kind: McpToolKindSchema,
+  group: McpToolGroupSchema,
+  timeout_s: z.number().lte(120).gt(0),
+  rate_per_minute: z.number().int().gte(1).lte(600),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  approved_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  approved_by: z.string().nullable().default(null),
+  approved_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpToolApproval>;
+
+export const McpToolApproveItemSchema = z.strictObject({
+  tool_id: z.uuid(),
+  kind: McpToolKindSchema,
+  group: McpToolGroupSchema,
+  timeout_s: z.number().lte(120).gt(0).default(15),
+  rate_per_minute: z.number().int().gte(1).lte(600).default(30),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).nullable().default(null),
+  description_read: z.boolean().default(false),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}) satisfies z.ZodType<T.McpToolApproveItem>;
+
+/** The AI review of one tool: a suggestion an admin approves or changes. */
+export const McpToolSuggestionSchema = z.strictObject({
+  summary: z.string().min(1).max(300),
+  kind: McpToolKindSchema,
+  ai_kind: McpToolKindSchema,
+  confidence: McpConfidenceSchema,
+  reason: z.string().min(1).max(600),
+  risk_flags: z.array(McpRiskFlagSchema).optional(),
+  group: McpToolGroupSchema,
+  check_this: z.boolean().default(false),
+  guard_notes: z.array(z.string().min(1).max(600)).optional(),
+  input_mapping: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  trigger: McpActionTriggerSchema.nullable().default(null),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  model: z.string().nullable().default(null),
+  reviewed_at: z.iso.datetime({ offset: true }),
+  for_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}) satisfies z.ZodType<T.McpToolSuggestion>;
 
 /** An extracted pay figure. */
 export const PayFieldSchema = z.strictObject({
@@ -2496,7 +2781,7 @@ export const CandidateRecordSchema = z.strictObject({
 }) satisfies z.ZodType<T.CandidateRecord>;
 
 /** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
-export const CaseActionSchema = z.discriminatedUnion("kind", [RescanCaseSchema, RescanDocumentSchema, SetDocumentTypeSchema, CorrectFieldSchema, DecideReasonCardSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, DecideMessageCardSchema, RtwCheckCardSchema, ReopenCaseSchema]) satisfies z.ZodType<T.CaseAction>;
+export const CaseActionSchema = z.discriminatedUnion("kind", [RescanCaseSchema, RescanDocumentSchema, SetDocumentTypeSchema, CorrectFieldSchema, DecideReasonCardSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, DecideMessageCardSchema, RtwCheckCardSchema, ReopenCaseSchema, RunClientActionSchema]) satisfies z.ZodType<T.CaseAction>;
 
 /** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
 export const ClientRulesUpdateSchema = z.strictObject({
@@ -2506,12 +2791,34 @@ export const ClientRulesUpdateSchema = z.strictObject({
   source_draft_id: z.uuid().nullable().default(null),
 }) satisfies z.ZodType<T.ClientRulesUpdate>;
 
-/** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
-export const ClientSettingsResponseSchema = z.strictObject({
-  version: z.number().int().gte(1),
-  effective_from: z.iso.datetime({ offset: true }),
-  settings: ClientSettingsSchema,
-}) satisfies z.ZodType<T.ClientSettingsResponse>;
+/** One client's settings, validated before anything is written (scope A4). */
+export const ClientSettingsSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  name: z.string().min(1).max(200),
+  country: CountrySchema,
+  auto_approval_allowed: z.boolean(),
+  automation_enabled: z.boolean(),
+  default_confidence_threshold: z.number().gte(0).lte(1),
+  confidence_thresholds: z.record(z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/), z.number().gte(0).lte(1)).optional(),
+  signoff: SignoffSettingsSchema,
+  urgent_window_working_days: z.number().int().gte(0).lte(60),
+  reminder_interval_working_days: z.number().int().gte(1).lte(30),
+  chase_limit: z.number().int().gte(0).lte(20),
+  review_time_limit_hours: z.number().int().gte(1).lte(720),
+  escalation_working_days_before_start: z.number().int().gte(0).lte(60),
+  retention: RetentionRuleSchema,
+  tone: ToneSchema,
+  template_set: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  handoff_destinations: z.array(HandoffDestinationSchema).optional(),
+  sheet: SheetSettingsSchema.nullable().default(null),
+  slack_channel: z.string().regex(/^#?[a-z0-9][a-z0-9_-]{0,79}$/).nullable().default(null),
+  handoff_email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  approval_rules: z.array(ApprovalRuleSchema).optional(),
+  enabled_tools: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).optional(),
+  mcp_actions: z.array(McpActionSchema).max(20).optional(),
+  audit_sample_rate: z.number().gte(0).lte(1).default(0),
+  policy_documents: z.array(PolicyDocumentRefSchema).optional(),
+}) satisfies z.ZodType<T.ClientSettings>;
 
 /** One decision per reason in the review packet. */
 export const DecideReasonsSchema = z.strictObject({
@@ -2577,18 +2884,49 @@ export const KnowledgeChatConversationSchema = z.strictObject({
   turns: z.array(KnowledgeChatTurnSchema),
 }) satisfies z.ZodType<T.KnowledgeChatConversation>;
 
-/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
-export const McpConnectionDetailSchema = z.strictObject({
-  connection_id: z.uuid(),
+/** `POST /admin/mcp/{id}/tools/approve`. */
+export const McpApproveRequestSchema = z.strictObject({
+  tools: z.array(McpToolApproveItemSchema).min(1).max(200),
+}) satisfies z.ZodType<T.McpApproveRequest>;
+
+/** `POST /admin/mcp`: add a server. Secrets are sealed and never returned. */
+export const McpConnectionCreateSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  status: McpConnectionStatusSchema,
-  created_at: z.iso.datetime({ offset: true }),
-  credential_ref: z.string().max(200).nullable().default(null),
-  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
-  tools: z.array(McpToolReviewSchema).optional(),
-}) satisfies z.ZodType<T.McpConnectionDetail>;
+  transport: McpTransportSchema.default("streamable_http"),
+  auth: McpAuthInputSchema.optional(),
+}) satisfies z.ZodType<T.McpConnectionCreate>;
+
+/** `GET /admin/mcp`. */
+export const McpConnectionListSchema = z.strictObject({
+  items: z.array(McpConnectionSchema),
+}) satisfies z.ZodType<T.McpConnectionList>;
+
+/** `PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret. */
+export const McpConnectionUpdateSchema = z.strictObject({
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/).nullable().default(null),
+  transport: McpTransportSchema.nullable().default(null),
+  auth: McpAuthInputSchema.nullable().default(null),
+  enabled: z.boolean().nullable().default(null),
+}) satisfies z.ZodType<T.McpConnectionUpdate>;
+
+/** One discovered tool, as an admin reviews it. */
+export const McpToolSchema = z.strictObject({
+  tool_id: z.uuid(),
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  contract: McpToolContractSchema,
+  contract_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  state: McpToolStateSchema,
+  review_status: McpReviewStatusSchema,
+  review_error: z.string().nullable().default(null),
+  suggestion: McpToolSuggestionSchema.nullable().default(null),
+  approval: McpToolApprovalSchema.nullable().default(null),
+  approved_contract: McpToolContractSchema.nullable().default(null),
+  clients: z.array(McpToolClientSchema).optional(),
+  first_seen_at: z.iso.datetime({ offset: true }),
+  last_seen_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpTool>;
 
 /** A Sri Lankan national identity card (old or new number format). */
 export const NicDataSchema = z.strictObject({
@@ -2768,9 +3106,10 @@ export const SignoffDecidedEnvelopeSchema = z.strictObject({
   payload: SignoffDecidedSchema,
 }) satisfies z.ZodType<T.SignoffDecidedEnvelope>;
 
-/** `GET /admin/tools`. */
+/** `GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32). */
 export const ToolListResponseSchema = z.strictObject({
   items: z.array(ToolInfoSchema),
+  servers: z.array(McpServerToolsSchema).optional(),
 }) satisfies z.ZodType<T.ToolListResponse>;
 
 /** Envelope for `action.requested`. */
@@ -2856,6 +3195,13 @@ export const ClientRulesResponseSchema = z.strictObject({
   provenance: z.array(RuleSetProvenanceSchema).optional(),
 }) satisfies z.ZodType<T.ClientRulesResponse>;
 
+/** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
+export const ClientSettingsResponseSchema = z.strictObject({
+  version: z.number().int().gte(1),
+  effective_from: z.iso.datetime({ offset: true }),
+  settings: ClientSettingsSchema,
+}) satisfies z.ZodType<T.ClientSettingsResponse>;
+
 /** The typed data of one document, chosen by `document_type`. */
 export const DocumentDataSchema = z.discriminatedUnion("document_type", [PassportDataSchema, NicDataSchema, BrpDataSchema, ShareCodeResultDataSchema, RightToWorkEvidenceDataSchema, DegreeCertificateDataSchema, PoliceClearanceDataSchema, SignedNdaDataSchema, BackgroundCheckConsentDataSchema, BankDetailsDataSchema, OfferContractDataSchema, EmergencyContactDataSchema, JoinerRosterDataSchema, UnknownDocumentDataSchema]) satisfies z.ZodType<T.DocumentData>;
 
@@ -2873,8 +3219,31 @@ export const FilesReadyEnvelopeSchema = z.strictObject({
   payload: FilesReadySchema,
 }) satisfies z.ZodType<T.FilesReadyEnvelope>;
 
+/** `GET /admin/mcp/{id}`. */
+export const McpConnectionDetailSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  transport: McpTransportSchema,
+  state: McpConnectionStateSchema,
+  last_error: z.string().max(500).nullable().default(null),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  server_name: z.string().nullable().default(null),
+  server_version: z.string().nullable().default(null),
+  protocol_version: z.string().nullable().default(null),
+  auth: McpAuthSummarySchema,
+  tools_total: z.number().int().default(0),
+  tools_pending: z.number().int().default(0),
+  tools_approved: z.number().int().default(0),
+  tools_changed: z.number().int().default(0),
+  clients: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  tools: z.array(McpToolSchema).optional(),
+}) satisfies z.ZodType<T.McpConnectionDetail>;
+
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema]) satisfies z.ZodType<T.ReviewDecision>;
+export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema, RunClientActionSchema]) satisfies z.ZodType<T.ReviewDecision>;
 
 /**
  * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
@@ -3013,4 +3382,4 @@ export const CaseChatListSchema = z.strictObject({
 }) satisfies z.ZodType<T.CaseChatList>;
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema, RuleDraftRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;
+export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema, RuleDraftRequestedEnvelopeSchema, McpReviewRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;

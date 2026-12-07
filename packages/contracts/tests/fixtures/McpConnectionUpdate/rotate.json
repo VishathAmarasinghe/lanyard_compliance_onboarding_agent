@@ -1,0 +1,9 @@
+{
+  "url": null,
+  "transport": null,
+  "auth": {
+    "kind": "bearer",
+    "token": "specimen-new-token"
+  },
+  "enabled": true
+}
