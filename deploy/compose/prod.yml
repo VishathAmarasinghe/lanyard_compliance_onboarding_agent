@@ -21,9 +21,27 @@
 #   - an internal `admin` network joins Caddy to the UIs it serves (Langfuse, Grafana, pgAdmin,
 #     RabbitMQ, Qdrant, Mailpit) and to SeaweedFS for signed document links, so Caddy itself never
 #     joins `core`;
-#   - pgAdmin (R25-5), and WAL archiving for Postgres (the backups, commit 7).
+#   - pgAdmin (R25-5), and WAL archiving for Postgres (the backups, commit 7);
+#   - a smaller footprint, so another application can share the VM (2026-12-11, SPEC-25
+#     decisions log): every long-running service has a CPU and memory limit, health checks run
+#     every 30 s, Mailpit and the fake Orbit server are parked, and pgAdmin starts on demand.
 
 name: lanyard
+
+# Health checks every 30 s, not 10 to 15 s: each probe starts a process inside the container,
+# and 33 of them were about half a core of Docker overhead on their own. While a service starts
+# (`start_period`), it is probed every 5 s, so deploys and `depends_on` do not wait longer.
+# Fields left out (the test, retries, start_period) keep the base file's or the image's value.
+x-health: &health
+  interval: 30s
+  timeout: 10s
+  start_interval: 5s
+
+# For services whose base file or image sets no start_period: without one, the first probe
+# would wait a whole 30 s interval.
+x-health-start: &health-start
+  <<: *health
+  start_period: 30s
 
 x-egress-proxy-env: &egress-proxy-env
   # Python's httpx (OpenAI, Anthropic, Slack, Langfuse) and urllib read these; NO_PROXY keeps every
@@ -72,11 +90,11 @@ services:
       edge: {}
       admin: {}
     healthcheck:
+      <<: *health
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
-      interval: 15s
-      timeout: 5s
       retries: 4
       start_period: 20s
+    deploy: { resources: { limits: { cpus: "1", memory: 256M } } }
     depends_on:
       api:
         condition: service_healthy
@@ -97,11 +115,11 @@ services:
       egress: {}
       internet: {}
     healthcheck:
+      <<: *health
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128"]
-      interval: 15s
-      timeout: 5s
       retries: 4
       start_period: 15s
+    deploy: { resources: { limits: { cpus: "0.5", memory: 256M } } }
 
   # --------------------------------------------------------------------- Stores and UIs
   postgres:
@@ -118,28 +136,61 @@ services:
       - archive_timeout=900
       - -c
       - archive_command=mkdir -p /var/lib/postgresql/wal-archive && test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
+    healthcheck: *health
+    # Memory here includes the page cache of its files (the nightly pg_dump peaks near 1.1 GB);
+    # the kernel reclaims cache at the limit before it would kill anything.
+    deploy: { resources: { limits: { cpus: "2", memory: 2G } } }
+
+  valkey:
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 256M } } }
 
   qdrant:
     networks:
       admin: {}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "1", memory: 1G } } }
 
   rabbitmq:
     networks:
       admin: {}
+    healthcheck: *health
+    # RabbitMQ blocks publishers at 60% of the memory it sees (4.x default), so 1.5 GB gives
+    # about 900 MB of queue room; it peaked at 420 MB.
+    deploy: { resources: { limits: { cpus: "1", memory: 1536M } } }
 
   seaweedfs:
     networks:
       admin: {}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "1", memory: 768M } } }
 
+  # ClamAV holds two copies of its signatures while it reloads them (peak about 2 GB).
+  clamav:
+    deploy: { resources: { limits: { cpus: "1", memory: 3G } } }
+
+  otel-collector:
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
+
+  # Outbound email goes through the connected Gmail mailbox only (ACTIONS_EMAIL_TRANSPORT=gmail
+  # on the action runner): with no mailbox, email waits rather than landing in a catcher nobody
+  # reads. An overlay cannot delete a service that infra.yml defines, so Mailpit is parked in a
+  # profile production never enables, like the fake Orbit server below.
   mailpit:
+    profiles: [never]
     networks:
       admin: {}
 
   # pgAdmin (R25-5): the database UI. Its own logins; Caddy adds basic auth in front. It reaches
   # Lanyard's Postgres on `core` and Langfuse's on `langfuse`; servers.json pre-registers both as
   # read-only connections (deploy/pgadmin/servers.json). Never on the internet directly.
+  # On demand (2026-12-11): in the `admin` profile, so neither `up` nor deploy.sh starts it.
+  # Start it with `compose.sh up -d pgadmin` and stop it with `compose.sh stop pgadmin`
+  # (deploy/README.md); db.<domain> answers 502 while it is stopped.
   pgadmin:
     <<: *hardening
+    profiles: [admin]
     image: dpage/pgadmin4:9.19.0
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?set PGADMIN_DEFAULT_EMAIL}
@@ -165,38 +216,82 @@ services:
       core: {}
       langfuse: {}
     healthcheck:
+      <<: *health
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/misc/ping"]
-      interval: 15s
-      timeout: 5s
       retries: 8
       start_period: 60s
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
     depends_on:
       postgres:
         condition: service_healthy
 
+  # ------------------------------------------------------------------------- Ops stack
   langfuse-web:
     networks:
       admin: {}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "1", memory: 2560M } } }
+
+  langfuse-worker:
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "1", memory: 1536M } } }
+
+  langfuse-postgres:
+    healthcheck: *health-start
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
+
+  # ClickHouse sizes its own caches to the limit it sees (90% of it for queries).
+  langfuse-clickhouse:
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "1", memory: 3G } } }
+
+  langfuse-valkey:
+    healthcheck: *health-start
+    deploy: { resources: { limits: { cpus: "0.5", memory: 256M } } }
+
+  langfuse-storage:
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
+
+  prometheus:
+    healthcheck: *health-start
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
+
+  tempo:
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
+
+  loki:
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512M } } }
 
   grafana:
     networks:
       admin: {}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 1G } } }
 
   # ClamAV signatures through the egress proxy (deploy/clamav/updater.sh adds HTTPProxyServer).
+  # freshclam loads the new signatures once to test them (peak about 0.9 GB).
   clamav-updater:
     environment:
       CLAMAV_HTTP_PROXY_HOST: egress-proxy
       CLAMAV_HTTP_PROXY_PORT: "3128"
+    deploy: { resources: { limits: { cpus: "0.5", memory: 1536M } } }
     depends_on:
       egress-proxy:
         condition: service_healthy
 
   # ------------------------------------------------------------------ Lanyard services
+  # Limits below sit at about twice each service's peak memory over its first 12 days on the VM
+  # (cgroup memory.peak, 2026-12-11). Health checks come from the images unless shown.
   outbox-relay:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}outbox-relay:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health-start
+    deploy: &small { resources: { limits: { cpus: "0.5", memory: 256M } } }
 
   api:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health-start
+    deploy: &api-limits { resources: { limits: { cpus: "1", memory: 512M } } }
     environment: &api-mcp-env
       # An MCP server's OAuth returns the admin to the web origin (SPEC-32); outside assistants
       # reach Lanyard's own MCP server on the API host.
@@ -214,6 +309,8 @@ services:
       service: api
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}api:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *api-mcp-env
+    healthcheck: *health-start
+    deploy: *api-limits
     networks:
       edge:
         aliases: [api, api-b]
@@ -230,38 +327,74 @@ services:
 
   scan-worker:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}scan-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health-start
+    deploy: { resources: { limits: { cpus: "1", memory: 768M } } }
 
+  # Each workflow worker peaked at 310 to 410 MB.
   workflow-intake:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: &workflow-limits { resources: { limits: { cpus: "1", memory: 1G } } }
   workflow-urgent:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: *workflow-limits
   workflow-normal:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: *workflow-limits
   workflow-bulk:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: *workflow-limits
   workflow-decisions:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: *workflow-limits
   workflow-knowledge:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: *workflow-limits
   scheduler:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health
+    deploy: *small
 
+  # Parsing a policy document peaked at 1.8 GB.
   ingestion-worker:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}ingestion-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "2", memory: 3G } } }
 
+  # The reranker (3.1 GB resident). It keeps its 4 threads and up to 4 cores: a rerank slower
+  # than SEARCH_RERANK_TIMEOUT_S (20 s) drops to the fused order and marks the search degraded.
   model-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}model-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "4", memory: 4G } } }
 
+  # Email leaves only from the connected Gmail mailbox (Mailpit is parked above); while none is
+  # connected, or it needs reconnecting, sends are refused and wait for a person (SPEC-28).
+  # depends_on is replaced whole to drop Mailpit (`!override`, Compose 2.24 and later).
   action-runner:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}action-runner:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
-    environment: *egress-proxy-env
+    environment:
+      <<: *egress-proxy-env
+      ACTIONS_EMAIL_TRANSPORT: gmail
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 768M } } }
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   # The fake Orbit ticket server is for laptops and test stacks only (SPEC-31). An overlay cannot
   # delete a service that app.yml defines, so production parks it in a profile it never enables.
@@ -270,12 +403,18 @@ services:
 
   mcp-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}mcp-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health
+    deploy: { resources: { limits: { cpus: "0.5", memory: 384M } } }
 
   prompt-watchdog:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}prompt-watchdog:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health
+    deploy: *small
 
   web:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}web:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
+    healthcheck: *health-start
+    deploy: *api-limits
 
   # One-off jobs (`deploy/scripts/compose.sh run --rm <job>`), in the `jobs` profile so `up`
   # never starts them. They read the whole decrypted settings file (LANYARD_ENV_FILE, set by

@@ -1,0 +1,26 @@
+<!--
+  Langfuse's ClickHouse: turn off the system log tables Langfuse never reads (2026-12-11).
+  Mounted into /etc/clickhouse-server/config.d/ by deploy/compose/ops.yml.
+
+  On the VM these tables held 3.2 GB (trace_log alone 75 million rows) against 0.5 MB of
+  Langfuse data, and writing and merging them cost about half a core around the clock.
+  The block is Langfuse's own recommendation (langfuse.com/self-hosting/configuration/scaling,
+  "ClickHouse system log tables"). query_log, part_log and error_log stay: Langfuse reads
+  query_log (migration progress) and the other two are small and useful for debugging.
+
+  The server's own log files drop from `trace` (the image's default) to `warning`.
+
+  Existing tables are not dropped by this file. On an instance that already has them, drop
+  them once after the release (deploy/README.md, "ClickHouse system logs").
+-->
+<clickhouse>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <metric_log remove="1"/>
+    <latency_log remove="1"/>
+    <logger>
+        <level>warning</level>
+    </logger>
+</clickhouse>

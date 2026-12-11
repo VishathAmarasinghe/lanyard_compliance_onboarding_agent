@@ -137,6 +137,8 @@ services:
     volumes:
       - langfuse-clickhouse-data:/var/lib/clickhouse
       - langfuse-clickhouse-logs:/var/log/clickhouse-server
+      # The system log tables Langfuse never reads, off (deploy/clickhouse/system-logs.xml).
+      - ../clickhouse/system-logs.xml:/etc/clickhouse-server/config.d/lanyard-system-logs.xml:ro
     networks:
       langfuse: {}
     healthcheck:

@@ -9,10 +9,9 @@ The runbook for the hosted instance (SPEC-25; architecture sections 20, 21 and 2
 | `https://files.<domain>` | Signed, short-lived document links (GET only) | The signature |
 | `https://langfuse.<domain>` | Langfuse: traces, evaluations, prompts | `LANGFUSE_INIT_USER_EMAIL` / `_PASSWORD` |
 | `https://grafana.<domain>` | Grafana: system dashboard and alerts | `admin` / `GRAFANA_ADMIN_PASSWORD` |
-| `https://db.<domain>` | pgAdmin (read-only connections pre-registered) | Gate, then `PGADMIN_DEFAULT_EMAIL` / `_PASSWORD` |
+| `https://db.<domain>` | pgAdmin (read-only connections pre-registered), on demand: see "pgAdmin" below | Gate, then `PGADMIN_DEFAULT_EMAIL` / `_PASSWORD` |
 | `https://rabbitmq.<domain>` | RabbitMQ console | Gate, then `RABBITMQ_ADMIN_USER` / `_PASSWORD` |
 | `https://qdrant.<domain>` | Qdrant dashboard | Gate, then `QDRANT_READ_KEY` (or the write key) |
-| `https://mail.<domain>` | Mailpit: every email Lanyard sends while Gmail is not connected | Gate |
 
 "Gate" means Caddy's basic auth (`ADMIN_BASIC_AUTH_USER` / `ADMIN_BASIC_AUTH_PASSWORD`), plus `ADMIN_ALLOWED_IPS` when you narrow it. Every value lives in `deploy/env/production.sops.env`. To read them:
 
@@ -45,7 +44,7 @@ sudo -u deploy $C run --rm seed --profile bootstrap
 
 ## A fresh VM, start to finish
 
-1. **DNS.** Add A records to the VM for `<domain>` and for `api`, `files`, `langfuse`, `grafana`, `db`, `rabbitmq`, `qdrant` and `mail` under it. Add no AAAA unless the VM's IPv6 works end to end.
+1. **DNS.** Add A records to the VM for `<domain>` and for `api`, `files`, `langfuse`, `grafana`, `db`, `rabbitmq` and `qdrant` under it. Add no AAAA unless the VM's IPv6 works end to end.
 2. **Your SSH key.** `ssh-copy-id -i ~/.ssh/<key>.pub <admin>@<vm>`. Check that the key logs in before step 3, which turns passwords off.
 3. **Bootstrap and harden.** `scp deploy/scripts/bootstrap-vm.sh <admin>@<vm>:/tmp/`, then `sudo ADMIN_USER=<admin> bash /tmp/bootstrap-vm.sh`. It is idempotent. It installs Docker, sops, age, ufw (22 rate-limited, 80, 443), keys-only SSH, fail2ban and unattended upgrades. It also turns IPv6 off (`LANYARD_IPV6=1` keeps it), adds swap, creates the `deploy` user and creates `/opt/lanyard`.
 4. **The age key.** Copy the operator's key to `/opt/lanyard/age/keys.txt` (owner `deploy:deploy`, mode `0640`). It decrypts the settings and the backups.
@@ -106,7 +105,7 @@ GMAIL_PUSH_SERVICE_ACCOUNT=lanyard-push@<project>.iam.gserviceaccount.com
 ACTIONS_EMAIL_TRANSPORT=auto
 ```
 
-- `ACTIONS_EMAIL_TRANSPORT=auto` sends from the connected mailbox when there is one, and through Mailpit when there is none. `gmail` holds email until a mailbox is connected.
+- Production sends with `ACTIONS_EMAIL_TRANSPORT=gmail`, set in `prod.yml` whatever the settings file says: email goes only from the connected mailbox, and waits while none is connected or it needs reconnecting. Mailpit does not run in production (see "Resource limits"). On a laptop, `auto` sends through Mailpit when no mailbox is connected.
 - A settings file generated before SPEC-28 lacks `LANYARD_SECRET_MAILBOX_TOKEN_KEY`. Add one. In production, with `GOOGLE_OAUTH_CLIENT_ID` set, the API refuses to start with `.env.example`'s dummy key.
 - Changing the key makes the stored sign-in unreadable. The mailbox then shows "Needs reconnecting" and an admin reconnects it. No email is lost.
 - Remove the old `GMAIL_READ_CREDENTIALS` and `GMAIL_SEND_CREDENTIALS` lines if they are still there. Nothing reads them now.
@@ -129,19 +128,31 @@ Commit, then release. To apply now, copy the file into the current release and r
 
 ## Releases
 
-`release.yml` (see the comment at its top):
+`release.yml` (see the comment at its top) deploys a release tag's commit, or the newest commit of `dev` or `main`.
 
-1. Merge to main. `main.yml` builds and pushes one image per service, tagged with the commit SHA.
+**From `dev`** (or `main`):
+
+1. Push to `dev`. `main.yml` builds and pushes one image per service, tagged with the commit SHA. Wait for that run to finish (Actions > main).
+2. **Approve:** Actions > release > Run workflow. Under "Use workflow from" pick `dev`, and set `ref` to `dev`. From a terminal: `gh workflow run release.yml --ref dev -f ref=dev`.
+   Until `main` has this version of `release.yml`, "Use workflow from" must be `dev`: `main`'s copy only takes a tag.
+
+**From a tag:**
+
+1. Push the commit (to `main` or `dev`), so `main.yml` builds its images.
 2. `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`. The `check` job confirms the images exist.
-3. **Approve:** Actions > release > Run workflow, with tag `vX.Y.Z`. The `deploy` job copies the release's deploy files to the VM and runs `deploy.sh <sha> --pull`:
+3. **Approve:** Actions > release > Run workflow, with `ref` set to `vX.Y.Z`.
+
+Either way, the `deploy` job copies the release's deploy files to the VM and runs `deploy.sh <sha> --pull`:
    - pull images;
    - start the stores, then the set-up jobs;
    - migrate (expand-and-contract only);
    - restart the services one at a time, the two API replicas in turn;
    - check `/readyz` and every public host;
    - run the smoke test;
-   - **roll back automatically** to the previous release if any step after the migration fails.
-4. **Manual rollback:** `sudo -u deploy /opt/lanyard/current/deploy/scripts/deploy.sh --rollback`.
+   - **roll back automatically** to the previous release if any step after the migration fails;
+   - once the release is live, remove the parked services (Mailpit, the fake Orbit server, pgAdmin).
+
+**Manual rollback:** `sudo -u deploy /opt/lanyard/current/deploy/scripts/deploy.sh --rollback`.
 
 ### Release key
 
@@ -153,12 +164,39 @@ restrict,command="/usr/local/sbin/lanyard-ssh-gate" ssh-ed25519 AAAA... lanyard-
 
 The gate allows an rsync upload into `/opt/lanyard/releases/<sha>/` and `deploy <sha>`, nothing else. Refusals go to the journal: `journalctl -t lanyard-ssh-gate`. To rotate the key, generate a new pair, replace that line, and run `gh secret set DEPLOY_SSH_KEY --env "Lanyard - Production" < key`.
 
+## Resource limits
+
+The VM is shared with another application (2026-12-11, SPEC-25 decisions log), so Lanyard keeps to a fixed footprint. `prod.yml` sets:
+
+- **A CPU and memory limit on every long-running service**, at about twice the memory each one peaked at over its first 12 days. A service that reaches its memory limit is restarted by Docker (`restart: unless-stopped`); `docker inspect -f '{{.State.OOMKilled}}' <container>` tells you if that happened. Raise its limit in `prod.yml` and release. Current use: `docker stats --no-stream`.
+- **Health checks every 30 s** (every 5 s while a service starts).
+- **Parked services:** Mailpit and the fake Orbit server never run in production, and pgAdmin runs on demand.
+
+### pgAdmin
+
+```sh
+sudo -u deploy $C up -d pgadmin     # then https://db.<domain>
+sudo -u deploy $C stop pgadmin      # when done; a deploy also removes it
+```
+
+### ClickHouse system logs
+
+Langfuse's ClickHouse no longer writes the system log tables Langfuse never reads (`deploy/clickhouse/system-logs.xml`). On an instance that already has them, drop them once after the first release that carries the file. They do not come back:
+
+```sh
+for t in trace_log text_log opentelemetry_span_log asynchronous_metric_log metric_log latency_log; do
+  sudo -u deploy $C exec -T langfuse-clickhouse clickhouse-client -q "DROP TABLE IF EXISTS system.$t SYNC"
+done
+```
+
+Older numbered copies (`system.trace_log_0` and so on) can exist after an upgrade. List what is left with `SHOW TABLES FROM system LIKE '%_log%'`.
+
 ## Network rules
 
 | Network | Members | Rule |
 | --- | --- | --- |
 | `edge` | Caddy, the API replicas, web, the MCP server | Only Caddy publishes ports (80, 443) |
-| `admin` (internal) | Caddy and the UIs it fronts: Langfuse, Grafana, pgAdmin, RabbitMQ, Qdrant, Mailpit, SeaweedFS | Caddy never joins `core` |
+| `admin` (internal) | Caddy and the UIs it fronts: Langfuse, Grafana, pgAdmin, RabbitMQ, Qdrant, SeaweedFS | Caddy never joins `core` |
 | `core` (internal) | Workers and every store | No route out |
 | `scan` (internal) | Scan worker, ClamAV, RabbitMQ, SeaweedFS, collector | No route out |
 | `egress` (internal) | Workflow, ingestion and action workers, freshclam, the proxy | Out only through `egress-proxy` |

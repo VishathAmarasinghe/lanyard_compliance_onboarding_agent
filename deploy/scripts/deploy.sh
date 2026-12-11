@@ -12,7 +12,7 @@
 #   2. stores and the ops stack up (no-op when unchanged), one-shot set-up jobs (idempotent);
 #   3. migrations, expand-and-contract only, so the previous release still runs on the new schema;
 #   4. app services restarted one at a time, each waited on until healthy; the two API replicas
-#      in turn, so one always answers;
+#      in turn, so one always answers; then the parked services removed (4b);
 #   5. /readyz on both API replicas, then every public host through Caddy;
 #   6. the smoke test: one synthetic email from intake to a route (deploy/scripts/smoke.sh);
 #   7. on any failure after step 3: the previous release's images and files, restarted the same
@@ -29,9 +29,13 @@ KEEP_RELEASES=${KEEP_RELEASES:-5}
 # Started in this order, one at a time (step 4). api and api-2 are the two replicas.
 APP_SERVICES=(model-server outbox-relay scan-worker workflow-intake workflow-urgent
   workflow-normal workflow-bulk workflow-decisions workflow-knowledge scheduler ingestion-worker
-  action-runner mcp-server prompt-watchdog api api-2 web pgadmin caddy)
-STORES=(postgres valkey qdrant rabbitmq seaweedfs mailpit otel-collector egress-proxy
+  action-runner mcp-server prompt-watchdog api api-2 web caddy)
+STORES=(postgres valkey qdrant rabbitmq seaweedfs otel-collector egress-proxy
   clamav-updater clamav)
+# Parked in prod.yml (profiles `never` and `admin`): never started here, since naming a service
+# on the command line starts it whatever its profile. A live release removes them (step 4b), so
+# an older release's copies stop too; pgAdmin is started again by hand when needed.
+PARKED=(mailpit fake-orbit-mcp pgadmin)
 OPS=(langfuse-postgres langfuse-clickhouse langfuse-valkey langfuse-storage langfuse-web
   langfuse-worker prometheus tempo loki grafana)
 
@@ -95,6 +99,17 @@ restart_app() {  # <sha>: step 4
     log "restart $service"
     compose "$sha" up -d --no-deps --force-recreate "$service" >/dev/null
     wait_healthy "$sha" "$service" 300 || return 1
+  done
+}
+
+remove_parked() {  # step 4b, best effort: a parked service with no container is fine
+  local service id
+  for service in "${PARKED[@]}"; do
+    for id in $(docker ps -aq --filter label=com.docker.compose.project=lanyard \
+      --filter "label=com.docker.compose.service=$service"); do
+      log "remove parked $service"
+      docker rm -f "$id" >/dev/null || true
+    done
   done
 }
 
@@ -186,6 +201,7 @@ if restart_app "$SHA" && readiness "$SHA" && { [ "$SMOKE" = 0 ] || "$RELEASE_DIR
   [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$SHA" ] && echo "$PREVIOUS" > "$STATE/previous"
   echo "$SHA" > "$STATE/current"
   ln -sfn "$RELEASE_DIR" "$LANYARD_HOME/current"
+  remove_parked
   printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$SHA" "$MODE" >> "$STATE/history"
   # Keep the last few releases (their files back the running containers' bind mounts).
   ls -1t "$RELEASES" | tail -n +"$((KEEP_RELEASES + 1))" | while read -r old; do
