@@ -31,14 +31,16 @@ name: lanyard
 # Health checks every 30 s, not 10 to 15 s: each probe starts a process inside the container,
 # and 33 of them were about half a core of Docker overhead on their own. While a service starts
 # (`start_period`), it is probed every 5 s, so deploys and `depends_on` do not wait longer.
-# Fields left out (the test, retries, start_period) keep the base file's or the image's value.
+# Fields left out (the test, retries) keep the base file's or the image's value. Compose 2.30+
+# refuses `start_interval` unless the compose file itself sets `start_period` (the image's
+# HEALTHCHECK --start-period does not count), so every service below that uses these anchors
+# has one from its base file or sets its own.
 x-health: &health
   interval: 30s
   timeout: 10s
   start_interval: 5s
 
-# For services whose base file or image sets no start_period: without one, the first probe
-# would wait a whole 30 s interval.
+# For services whose base file sets no start_period (the images' values are mirrored here).
 x-health-start: &health-start
   <<: *health
   start_period: 30s
@@ -334,50 +336,50 @@ services:
   workflow-intake:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: &workflow-limits { resources: { limits: { cpus: "1", memory: 1G } } }
   workflow-urgent:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *workflow-limits
   workflow-normal:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *workflow-limits
   workflow-bulk:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *workflow-limits
   workflow-decisions:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *workflow-limits
   workflow-knowledge:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *workflow-limits
   scheduler:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}workflow:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: *small
 
   # Parsing a policy document peaked at 1.8 GB.
   ingestion-worker:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}ingestion-worker:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     environment: *egress-proxy-env
-    healthcheck: *health
+    healthcheck: { <<: *health, start_period: 60s }
     deploy: { resources: { limits: { cpus: "2", memory: 3G } } }
 
   # The reranker (3.1 GB resident). It keeps its 4 threads and up to 4 cores: a rerank slower
   # than SEARCH_RERANK_TIMEOUT_S (20 s) drops to the fused order and marks the search degraded.
   model-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}model-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
-    healthcheck: *health
+    healthcheck: { <<: *health, start_period: 120s }
     deploy: { resources: { limits: { cpus: "4", memory: 4G } } }
 
   # Email leaves only from the connected Gmail mailbox (Mailpit is parked above); while none is
@@ -388,7 +390,7 @@ services:
     environment:
       <<: *egress-proxy-env
       ACTIONS_EMAIL_TRANSPORT: gmail
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: { resources: { limits: { cpus: "0.5", memory: 768M } } }
     depends_on: !override
       postgres:
@@ -403,7 +405,7 @@ services:
 
   mcp-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}mcp-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
-    healthcheck: *health
+    healthcheck: *health-start
     deploy: { resources: { limits: { cpus: "0.5", memory: 384M } } }
 
   prompt-watchdog:

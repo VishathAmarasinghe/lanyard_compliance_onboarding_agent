@@ -97,7 +97,7 @@ restart_app() {  # <sha>: step 4
   local sha=$1 service
   for service in "${APP_SERVICES[@]}"; do
     log "restart $service"
-    compose "$sha" up -d --no-deps --force-recreate "$service" >/dev/null
+    compose "$sha" up -d --no-deps --force-recreate "$service" >/dev/null || return 1
     wait_healthy "$sha" "$service" 300 || return 1
   done
 }
