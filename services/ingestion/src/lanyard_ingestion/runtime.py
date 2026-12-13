@@ -67,6 +67,8 @@ async def open_runtime(settings: IngestionSettings | None = None) -> AsyncIterat
                     prompts_dir=settings.prompts_dir,
                     concurrency=settings.header_concurrency,
                     max_document_tokens=settings.max_document_tokens,
+                    window_tokens=settings.header_window_tokens,
+                    max_wait_s=settings.header_max_wait_s,
                 ),
                 dense=dense,
                 sparse=sparse,

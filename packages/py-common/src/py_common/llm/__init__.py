@@ -25,7 +25,7 @@ from py_common.llm.errors import (
 )
 from py_common.llm.factory import HttpClients, ModelLayer, ProviderKeys, open_model_layer
 from py_common.llm.ledger import ModelCall, RunLedger, current_run, mark_degraded, model_run
-from py_common.llm.limiter import urgent_priority
+from py_common.llm.limiter import patient, urgent_priority
 
 __all__ = [
     "EmbeddingModelMismatch",
@@ -53,5 +53,6 @@ __all__ = [
     "model_run",
     "open_model_layer",
     "parse_models_config",
+    "patient",
     "urgent_priority",
 ]

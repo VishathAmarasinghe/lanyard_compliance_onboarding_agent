@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 from llm_testkit import fast_config
-from py_common.llm import ModelLayer, RateLimitWaitExceeded, model_run, urgent_priority
+from py_common.llm import (
+    ModelLayer,
+    RateLimitWaitExceeded,
+    model_run,
+    patient,
+    urgent_priority,
+)
 from py_common.llm.breaker import MemoryCircuitBreaker
 from py_common.llm.config import CircuitBreakerConfig, RateLimit, RateLimitOverride, RateLimits
 from py_common.llm.fake import ScriptedFakeChatModel, answer, provider_error
@@ -77,6 +83,26 @@ async def test_a_wait_longer_than_the_limit_raises_rate_limit_wait_exceeded() ->
     limiter = _limiter(clock, max_wait_s=5)
     await limiter.acquire("openai", "m", 600)
     with pytest.raises(RateLimitWaitExceeded):
+        await limiter.acquire("openai", "m", 600)
+
+
+async def test_a_patient_caller_waits_past_the_models_limit() -> None:
+    """Background work (indexing a long policy) waits minutes rather than failing (SPEC-12)."""
+    clock = Clock()
+    limiter = _limiter(clock, max_wait_s=5)  # 10 tokens a second
+    await limiter.acquire("openai", "m", 600)
+    with patient(120):
+        await limiter.acquire("openai", "m", 600)  # needs 60 seconds, over the model's 5
+    assert clock.slept == [pytest.approx(60.0)]
+    with pytest.raises(RateLimitWaitExceeded):  # outside the block, the model's limit applies
+        await limiter.acquire("openai", "m", 600)
+
+
+async def test_patience_has_a_limit_too() -> None:
+    clock = Clock()
+    limiter = _limiter(clock, max_wait_s=5)
+    await limiter.acquire("openai", "m", 600)
+    with patient(30), pytest.raises(RateLimitWaitExceeded):
         await limiter.acquire("openai", "m", 600)
 
 

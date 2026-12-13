@@ -80,6 +80,26 @@ class Outcome(enum.StrEnum):
     HELD = "held"
 
 
+def gives_up(
+    error: BaseException,
+    attempt: int,
+    occurred_at: datetime | None = None,
+    *,
+    retry_limit: int = RETRY_LIMIT,
+) -> bool:
+    """True when this failure dead-letters the message: no retry and no hold follows it.
+
+    A handler uses it to leave a clean final state (for example, mark its work failed) only
+    when nothing will run it again.
+    """
+    held = (
+        isinstance(error, DependencyUnavailable)
+        and occurred_at is not None
+        and (datetime.now(UTC) - occurred_at).total_seconds() < error.hold_s
+    )
+    return not held and (is_permanent(error) or attempt >= retry_limit)
+
+
 @dataclass(frozen=True)
 class MessageContext:
     """What a handler gets: the envelope and the open, tenant-scoped transaction."""
@@ -257,7 +277,7 @@ class BaseConsumer(abc.ABC):
                     mask(str(error)),
                 )
                 return Outcome.HELD
-        if is_permanent(error) or attempt >= self._retry_limit:
+        if gives_up(error, attempt, retry_limit=self._retry_limit):
             await self._dead_letter(message, error, attempt)
             return Outcome.DEAD_LETTERED
         next_attempt = attempt + 1

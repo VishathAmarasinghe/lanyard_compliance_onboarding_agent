@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from lanyard_contracts.events import AnyEnvelope, FilesReady, build_envelope
-from py_common.messaging.consumer import Outcome, StatelessConsumer, StatelessContext
-from py_common.messaging.errors import DependencyUnavailable
+from py_common.messaging.consumer import Outcome, StatelessConsumer, StatelessContext, gives_up
+from py_common.messaging.errors import DependencyUnavailable, PermanentError
 from py_common.messaging.topology import ATTEMPT_HEADER, RETRY_LIMIT, retry_queue
 
 QUEUE = "scan.requested"
@@ -99,3 +99,16 @@ async def test_other_errors_are_never_held() -> None:
     message = FakeMessage(_envelope(timedelta(seconds=1)))
     assert await consumer.process(message) is Outcome.RETRIED  # type: ignore[arg-type]
     assert channel.default_exchange.published[-1][0] == retry_queue(QUEUE, 1)
+
+
+def test_gives_up_matches_what_the_consumer_does_with_the_failure() -> None:
+    """A handler asks this before leaving a final state (SPEC-12: ingestion marks its versions
+    failed only when no retry follows)."""
+    now = datetime.now(UTC)
+    assert not gives_up(RuntimeError("x"), 0, now), "a retry follows"
+    assert gives_up(RuntimeError("x"), RETRY_LIMIT, now), "the last retry failed"
+    assert gives_up(PermanentError("bad"), 0, now), "a permanent error is never retried"
+    held = DependencyUnavailable("valkey", hold_s=600)
+    assert not gives_up(held, RETRY_LIMIT, now), "still inside its hold: deferred, not dropped"
+    long_ago = now - timedelta(seconds=601)
+    assert gives_up(held, RETRY_LIMIT, long_ago), "past its hold, the usual limit applies"

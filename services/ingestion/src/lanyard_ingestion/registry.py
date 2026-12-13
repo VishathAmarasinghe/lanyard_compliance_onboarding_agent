@@ -184,6 +184,19 @@ async def mark_failed(connection: AsyncConnection, document_id: UUID) -> None:
     )
 
 
+async def fail_unfinished(connection: AsyncConnection, upload_id: UUID) -> int:
+    """Mark the upload's versions still `ingesting` as failed, when the job was given up. A live
+    version (re-sent and kept `ready` and active) is never touched, so search is unchanged."""
+    result = await connection.execute(
+        text(
+            "UPDATE knowledge_documents SET status = 'failed', updated_at = now() "
+            "WHERE upload_id = :upload AND status = 'ingesting' AND NOT active"
+        ),
+        {"upload": upload_id},
+    )
+    return int(result.rowcount or 0)
+
+
 async def active_documents(connection: AsyncConnection, scope: str) -> list[DocumentRow]:
     """The versions now searchable for a scope, with the collection that holds them."""
     result = await connection.execute(

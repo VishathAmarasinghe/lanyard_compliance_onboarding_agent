@@ -14,16 +14,22 @@ redelivery sets the same values, so committing early is safe.
 The consumer's inbox makes a redelivered message a no-op once handled; a job that failed midway
 is safe to run again, because it builds a fresh collection version and moves the alias only when
 that version is complete.
+
+When a failure is the last one (the consumer dead-letters the message: `gives_up`), the handler
+first leaves a final state the knowledge screen can show, in its own transaction since the
+consumer's rolls back: the upload's versions still `ingesting` become `failed`, and each file
+gets an `ingest_failure_reason`. Without it they showed "Ingesting" forever.
 """
 
 from __future__ import annotations
 
 import logging
+from uuid import UUID
 
 from lanyard_contracts.events import FailedVerdict, IngestRequestedEnvelope, PassedVerdict
 from py_common.db import Database
 from py_common.log import log_context
-from py_common.messaging.consumer import MessageContext
+from py_common.messaging.consumer import MessageContext, gives_up
 from py_common.messaging.errors import PermanentError
 from py_common.storage import ObjectStore
 
@@ -74,7 +80,12 @@ class IngestWorker:
                         stated_effective_date=stated_effective,
                     )
                 )
-            result = await self._ingestor.ingest(envelope.tenant_id, request.client_id, sources)
+            try:
+                result = await self._ingestor.ingest(envelope.tenant_id, request.client_id, sources)
+            except Exception as error:
+                if gives_up(error, context.attempt, envelope.occurred_at):
+                    await self._give_up(envelope.tenant_id, request.upload_id, sources, error)
+                raise
             for failed in result.failed:
                 if failed.file_id is not None and not failed.registered:
                     await registry.record_ingest_failure(
@@ -85,3 +96,19 @@ class IngestWorker:
                     "no policy file of the upload could be ingested",
                     extra={"failed": [f.reason for f in result.failed]},
                 )
+
+    async def _give_up(
+        self, tenant_id: str, upload_id: UUID, sources: list[PolicySource], error: Exception
+    ) -> None:
+        reason = f"indexing stopped after its last retry ({type(error).__name__}); upload it again"
+        async with self._db.transaction(tenant_id) as connection:
+            failed = await registry.fail_unfinished(connection, upload_id)
+            for source in sources:
+                if source.file_id is not None:
+                    await registry.record_ingest_failure(
+                        connection, upload_id, source.file_id, reason
+                    )
+        log.warning(
+            "ingestion given up; its versions are marked failed",
+            extra={"versions": failed, "error": type(error).__name__},
+        )

@@ -35,6 +35,13 @@ class IngestionSettings(BaseSettings):
     max_document_tokens: int = Field(default=60_000, ge=1000, le=400_000)
     """Longest document the header step sends whole; longer ones fail instead of truncating."""
 
+    header_window_tokens: int = Field(default=8_000, ge=0, le=400_000)
+    """A document longer than this gets its chunk headers from its outline and the part around
+    each chunk, not the whole document with every chunk (0 always sends the whole document)."""
+
+    header_max_wait_s: float = Field(default=900.0, ge=0, le=3_600)
+    """How long a chunk-header call waits for room in the shared rate limit before failing."""
+
     upsert_batch_size: int = Field(default=64, ge=1, le=1024)
     """Points per Qdrant upsert."""
 
