@@ -307,19 +307,21 @@ jobs:
         run: |
           cp .env.example .env
           # The settings the SPEC-23 laptop runs used: one case at a time, and timeouts that
-          # fit a CPU reranker (each report's Environment section shows them).
-          cat >> .env <<'EOF'
-          SEARCH_RERANK_TIMEOUT_S=120
-          SEARCH_POLICY_TOOL_TIMEOUT_S=150
-          SEARCH_FUSED_LIMIT=10
-          EVAL_CONCURRENCY=1
-          EVAL_JUDGE=false
-          EOF
+          # fit a CPU reranker (each report's Environment section shows them). Each line is
+          # replaced, not appended: `uv run --env-file` keeps the first value of a repeated key.
+          for setting in SEARCH_RERANK_TIMEOUT_S=120 SEARCH_POLICY_TOOL_TIMEOUT_S=150 \
+            SEARCH_FUSED_LIMIT=10 EVAL_CONCURRENCY=1 EVAL_JUDGE=false; do
+            sed -i "/^${setting%%=*}=/d" .env
+            printf '%s\n' "$setting" >> .env
+          done
       - name: Model key for the stack
         if: env.RUN_EVAL == 'true'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" >> .env
+        # Replaces .env.example's dummy key (a repeated key keeps its first value).
+        run: |
+          sed -i '/^OPENAI_API_KEY=/d' .env
+          printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" >> .env
       - name: Day for the signature cache
         id: day
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"

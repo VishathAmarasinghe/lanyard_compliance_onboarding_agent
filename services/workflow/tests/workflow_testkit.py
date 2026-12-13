@@ -188,8 +188,13 @@ def add_upload(
     placement_id: uuid.UUID | None = None,
     uploaded_by: uuid.UUID | None = None,
     thread_id: str | None = None,
+    sender_verified: bool = True,
 ) -> Upload:
-    """An email (or a manual upload when `sender` is None) with its files, as the API stores it."""
+    """An email (or a manual upload when `sender` is None) with its files, as the API stores it.
+
+    `sender_verified` stands for SPF or DKIM passing aligned to the From domain: the API then
+    stores that domain in `auth_domain`, and only then is the sender trusted to match (SPEC-30).
+    """
     upload_id, email_id = uuid.uuid4(), uuid.uuid4() if sender else None
     message_id = f"<{uuid.uuid4()}@example.test>" if sender else None
     verdicts: list[PassedVerdict | FailedVerdict] = []
@@ -201,10 +206,11 @@ def add_upload(
                     """
                     INSERT INTO inbound_emails (id, tenant_id, message_id, in_reply_to,
                         provider_thread_id, from_address, to_addresses, subject, body_text,
-                        received_at, spf, dkim, links_found, is_forward, forwarded_from)
+                        received_at, spf, dkim, links_found, is_forward, forwarded_from,
+                        auth_domain)
                     VALUES (:id, :t, :mid, :irt, :thread, :sender, ARRAY['compliance@example.test'],
-                            :subject, 'hello', now(), 'pass', 'pass', CAST(:links AS jsonb),
-                            :forward, :forwarded)
+                            :subject, 'hello', now(), :auth, :auth, CAST(:links AS jsonb),
+                            :forward, :forwarded, :domain)
                     """
                 ),
                 {
@@ -218,6 +224,8 @@ def add_upload(
                     "links": json.dumps(links or []),
                     "forward": forwarded_from is not None,
                     "forwarded": forwarded_from,
+                    "auth": "pass" if sender_verified else "fail",
+                    "domain": sender.rsplit("@", 1)[-1].lower() if sender_verified else None,
                 },
             )
         scanned = [f for f in files if not f.rejected_at_intake]
