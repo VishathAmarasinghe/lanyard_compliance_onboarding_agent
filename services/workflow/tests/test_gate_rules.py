@@ -3,6 +3,7 @@ and the one promise: a route is made safer, never riskier."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 
@@ -24,7 +25,7 @@ from gate_kit import (
 from lanyard_contracts.case import CaseState, ItemState, ItemStatus, Reason, Route
 from lanyard_contracts.events import FailureReason
 from lanyard_workflow.gate import GateInputs, decide, safer
-from lanyard_workflow.gate.rules import SAFETY, required_checks
+from lanyard_workflow.gate.rules import SAFETY, item_status, required_checks
 
 ROUTES = list(Route)
 
@@ -56,6 +57,16 @@ def test_orbit_may_be_ready_with_the_nda_pending_and_a_deadline() -> None:
     nda = next(i for i in decision.items if i.requirement_id == "orbit.nda")
     assert nda.status is ItemState.MISSING and nda.pending_until == date(2026, 9, 15)
     assert decision.pending_deadlines == (("orbit.nda", date(2026, 9, 15)),)
+
+
+@pytest.mark.parametrize("case", [lumio, northbank, orbit], ids=["lumio", "northbank", "orbit"])
+def test_item_status_matches_the_gates_own_item_statuses(case: Callable[[], GateInputs]) -> None:
+    """The rule-draft backtest (SPEC-36) judges one item with `item_status`: it must agree with
+    the status `decide` gives the same item."""
+    inputs = case()
+    decided = {i.requirement_id: i.status for i in decide(inputs).items}
+    alone = {r.requirement_id: item_status(r, inputs).status for r in inputs.requirements}
+    assert alone == decided
 
 
 # ---------------------------------------------------------------------- never riskier

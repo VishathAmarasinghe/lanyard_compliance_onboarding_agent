@@ -233,6 +233,15 @@ def test_every_tenant_table_has_forced_row_level_security(connect: Callable[...,
         assert enabled and forced and has_policy, f"{name} is missing row-level security"
 
 
+def _is_enum_check(definition: str, column: str) -> bool:
+    """True for a `check_in` constraint on `column`: `column IN (...)`, optionally after
+    `column IS NULL OR`. A rule that only mentions the column's values among other conditions
+    (`ck_approvals_decided_by`: `status IN (...) OR approver_id IS NOT NULL`) is not one."""
+    body = definition.replace(f"({column} IS NULL) OR ", "")
+    combined = " OR " in body or " AND " in body
+    return bool(re.search(rf"\b{column}\b = ANY", body)) and not combined
+
+
 def test_enum_checks_match_the_contract_enums(connect: Callable[..., Engine]) -> None:
     with connect().connect() as connection:
         definitions = connection.execute(
@@ -248,7 +257,7 @@ def test_enum_checks_match_the_contract_enums(connect: Callable[..., Engine]) ->
         matching = [
             definition
             for name, definition in definitions
-            if name == table and re.search(rf"\b{column}\b = ANY", definition)
+            if name == table and _is_enum_check(definition, column)
         ]
         assert len(matching) == 1, f"no single enum CHECK on {table}.{column}"
         allowed = set(re.findall(r"'([^']*)'::text", matching[0]))

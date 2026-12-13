@@ -165,7 +165,16 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: mypy (strict)
-        run: uv run mypy packages/*/src services/*/src tools eval scripts
+        # The Makefile's PY_DIRS: only folders with Python in them. packages/ts-common/src holds
+        # TypeScript, and mypy exits 2 on a folder with no .py files.
+        run: |
+          dirs=()
+          for d in packages/*/src services/*/src tools eval scripts; do
+            if [ -n "$(find "$d" -name '*.py' -not -path '*/node_modules/*' -print -quit)" ]; then
+              dirs+=("$d")
+            fi
+          done
+          uv run mypy "${dirs[@]}"
       - name: Unit tests
         run: uv run pytest -m "not integration"
       - name: Gate branch coverage (100%, SPEC-15)
@@ -248,9 +257,15 @@ jobs:
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
       - uses: ./.github/actions/setup
       - name: pip-audit (every locked Python package)
+        # Ignored until orjson ships a fix, reviewed by 2027-01-15 (Renovate opens the upgrade):
+        # PYSEC-2026-4403 to 4406 in orjson 3.13.0, the latest release, which has no fixed version
+        # yet. orjson comes in through langgraph-checkpoint-postgres, langgraph-sdk and langsmith;
+        # Lanyard does not call it, and the checkpoints it serialises hold IDs only.
         run: |
           uv export --frozen --all-packages --no-emit-workspace --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uvx --from "pip-audit==2.10.1" pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip --progress-spinner off
+          uvx --from "pip-audit==2.10.1" pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       - name: Bandit (high severity fails; ruff's S rules review the rest at lint time)
         run: uvx --from "bandit==1.9.4" bandit -q -r packages/*/src services/*/src tools/*/src -lll
       - name: npm audit (high and critical)
