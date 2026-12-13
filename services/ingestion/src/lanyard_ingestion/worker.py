@@ -2,11 +2,18 @@
 
 The scan worker publishes `ingest.requested` once a policy upload settles, with the files that
 passed (REVIEW C12) and the ones it refused. The handler first records every verdict on the
-upload, in the consumer's transaction, so a refused policy shows as refused on the knowledge
-screen; then it reads each passed file's clean copy and runs one ingestion job for the
-message's scope. The consumer's inbox makes a redelivered message a no-op once handled; a job
-that failed midway is safe to run again, because it builds a fresh collection version and moves
-the alias only when that version is complete.
+upload, so the knowledge screen shows a refused policy as refused and a passed one as being
+indexed; then it reads each passed file's clean copy and runs one ingestion job for the
+message's scope.
+
+The verdicts are written in a short transaction of their own, committed before the job starts,
+not in the consumer's transaction: that one commits only when the handler returns, so the screen
+would show "Scanning" for the whole job, minutes for a long PDF. Writing them again on a
+redelivery sets the same values, so committing early is safe.
+
+The consumer's inbox makes a redelivered message a no-op once handled; a job that failed midway
+is safe to run again, because it builds a fresh collection version and moves the alias only when
+that version is complete.
 """
 
 from __future__ import annotations
@@ -14,6 +21,7 @@ from __future__ import annotations
 import logging
 
 from lanyard_contracts.events import FailedVerdict, IngestRequestedEnvelope, PassedVerdict
+from py_common.db import Database
 from py_common.log import log_context
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError
@@ -26,9 +34,10 @@ log = logging.getLogger(__name__)
 
 
 class IngestWorker:
-    def __init__(self, ingestor: PolicyIngestor, store: ObjectStore) -> None:
+    def __init__(self, ingestor: PolicyIngestor, store: ObjectStore, db: Database) -> None:
         self._ingestor = ingestor
         self._store = store
+        self._db = db
 
     async def handle(self, context: MessageContext) -> None:
         envelope = context.envelope
@@ -37,8 +46,9 @@ class IngestWorker:
         request = envelope.payload
         with log_context(upload_id=str(request.upload_id), scope=request.client_id):
             verdicts: list[PassedVerdict | FailedVerdict] = [*request.files, *request.refused]
-            for verdict in verdicts:
-                await registry.record_scan_verdict(context.connection, request.upload_id, verdict)
+            async with self._db.transaction(envelope.tenant_id) as connection:
+                for verdict in verdicts:
+                    await registry.record_scan_verdict(connection, request.upload_id, verdict)
             if request.refused:
                 log.warning(
                     "policy files refused by the scan",

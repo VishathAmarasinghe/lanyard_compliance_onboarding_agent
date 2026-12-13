@@ -304,6 +304,18 @@
       "vhost": "lanyard"
     }
   ],
+  "policies": [
+    {
+      "apply-to": "quorum_queues",
+      "definition": {
+        "consumer-timeout": 5400000
+      },
+      "name": "consumer-timeout.ingest.requested",
+      "pattern": "^ingest\\.requested$",
+      "priority": 0,
+      "vhost": "lanyard"
+    }
+  ],
   "queues": [
     {
       "arguments": {

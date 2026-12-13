@@ -18,6 +18,8 @@ dependencies = [
     "langchain-core>=1.8.5,<2",
     "pydantic>=2.14.3,<3",
     "pydantic-settings>=2.16.2,<3",
+    # The PDF text layer, read before Docling to refuse a policy with no version or date fast.
+    "pypdfium2>=5.15.2,<6",
     "pyyaml>=6.0.2,<7",
     "qdrant-client>=1.20.0,<1.21",
     "sqlalchemy[asyncio]>=2.1.8,<2.2",

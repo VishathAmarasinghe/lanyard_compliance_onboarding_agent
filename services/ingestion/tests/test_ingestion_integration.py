@@ -401,7 +401,7 @@ async def test_ingest_requested_indexes_the_clean_copies_of_the_upload(
     )
     assert envelope.type is EventType.INGEST_REQUESTED
     _uploaded(pg, upload_id, [(file_id, "orbit-policy.md")])
-    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({key: NORTHBANK_V1}))  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({key: NORTHBANK_V1}), pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     assert await _alias(qdrant, "policies__orbit") == "policies__orbit__v1"
@@ -440,6 +440,47 @@ def _file_rows(pg: PgEnv) -> list[Any]:
     )
 
 
+class _Peeking:
+    """An ingestor that records what another connection sees while the job runs."""
+
+    def __init__(self, inner: PolicyIngestor, pg: PgEnv) -> None:
+        self._inner = inner
+        self._pg = pg
+        self.seen: list[Any] = []
+
+    async def ingest(self, *args: Any, **kwargs: Any) -> Any:
+        self.seen = _file_rows(self._pg)
+        return await self._inner.ingest(*args, **kwargs)
+
+
+async def test_the_scan_verdict_is_visible_while_the_policy_is_being_indexed(
+    pg: PgEnv, qdrant: AsyncQdrantClient
+) -> None:
+    """The knowledge screen reads the upload from another connection: during a long job it must
+    already see the file as passed ("Ingesting"), not pending ("Scanning")."""
+    upload_id, file_id = uuid.uuid4(), uuid.uuid4()
+    key = f"clean/{TENANT}/{upload_id}/policy.md"
+    verdict = PassedVerdict(
+        file_id=file_id,
+        filename="orbit-policy.md",
+        sha256="0" * 64,
+        source="manual_upload",
+        clean_key=key,
+        true_type="text/markdown",
+    )
+    envelope = build_envelope(
+        IngestRequested(upload_id=upload_id, client_id="orbit", files=[verdict]),
+        tenant_id=TENANT,
+        idempotency_key=f"ingest.requested:{upload_id}",
+    )
+    _uploaded(pg, upload_id, [(file_id, "orbit-policy.md")])
+    ingestor = _Peeking(_ingestor(pg, qdrant), pg)
+    worker = IngestWorker(ingestor, MemoryStore({key: NORTHBANK_V1}), pg.db)  # type: ignore[arg-type]
+    async with pg.db.transaction(TENANT) as connection:
+        await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
+    assert ingestor.seen == [("orbit-policy.md", "passed", None, key, None)]
+
+
 async def test_a_policy_refused_by_the_scan_is_recorded_as_refused(
     pg: PgEnv, qdrant: AsyncQdrantClient
 ) -> None:
@@ -458,7 +499,7 @@ async def test_a_policy_refused_by_the_scan_is_recorded_as_refused(
         idempotency_key=f"ingest.requested:{upload_id}",
     )
     _uploaded(pg, upload_id, [(file_id, "notes.txt")])
-    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({}))  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({}), pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     assert _file_rows(pg) == [("notes.txt", "failed", "unsupported", None, None)]
@@ -493,7 +534,7 @@ async def test_a_markdown_policy_without_a_control_block_is_recorded_as_unreadab
     )
     _uploaded(pg, upload_id, [(good_id, "northbank.md"), (bad_id, "notes.md")])
     store = MemoryStore({good_key: NORTHBANK_V1, bad_key: b"# Notes\n\nNo control block.\n"})
-    worker = IngestWorker(_ingestor(pg, qdrant), store)  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), store, pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     (good, bad) = _file_rows(pg)

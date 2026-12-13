@@ -129,6 +129,36 @@ def parse_date(text: str) -> date | None:
     return None
 
 
+def _missing_message(missing: list[str]) -> str:
+    return (
+        f"the policy states no {' or '.join(missing)}: type it in the upload form, or add "
+        "'Version: 1.0' and 'Effective date: YYYY-MM-DD' lines near the top"
+    )
+
+
+_WORD_VERSION = re.compile(r"(?i)\bversion\b")
+_WORD_EFFECTIVE = re.compile(r"(?i)\beffective\b")
+
+
+def precheck_control(
+    head: str, *, stated_version: str | None, stated_effective_date: date | None
+) -> None:
+    """Refuse, before the slow parse, a policy that cannot state its version or effective date.
+
+    `head` is the PDF's raw text layer of its first pages. Every way `read_control` finds a
+    version needs the word "version", and every way it finds the date needs "effective", so a
+    head without the word, with nothing typed in the form, can only fail later. Any other case
+    goes on to the parse, which still decides.
+    """
+    missing = []
+    if not stated_version and not _WORD_VERSION.search(head):
+        missing.append("version")
+    if stated_effective_date is None and not _WORD_EFFECTIVE.search(head):
+        missing.append("effective date")
+    if missing:
+        raise PolicyMetadataError(_missing_message(missing))
+
+
 def read_control(
     parsed: ParsedDocument,
     *,
@@ -170,10 +200,7 @@ def read_control(
         if absent
     ]
     if missing or effective is None:
-        raise PolicyMetadataError(
-            f"the policy states no {' or '.join(missing)}: type it in the upload form, or add "
-            "'Version: 1.0' and 'Effective date: YYYY-MM-DD' lines near the top"
-        )
+        raise PolicyMetadataError(_missing_message(missing))
     raw_type = found.get("document_type", KnowledgeDocumentKind.ONBOARDING_POLICY.value)
     try:
         kind = KnowledgeDocumentKind(raw_type.strip().lower().replace(" ", "_").replace("-", "_"))

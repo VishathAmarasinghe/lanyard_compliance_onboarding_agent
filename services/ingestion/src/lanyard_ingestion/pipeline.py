@@ -17,6 +17,7 @@ collection name and every payload is checked against it before anything is writt
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections import defaultdict
@@ -40,10 +41,22 @@ from lanyard_ingestion.collections import (
     ScopedCollections,
 )
 from lanyard_ingestion.context import ChunkHeaderWriter, DocumentTooLong
-from lanyard_ingestion.parse import DoclingParser, UnsupportedPolicyFile
+from lanyard_ingestion.parse import (
+    DoclingParser,
+    UnsupportedPolicyFile,
+    pdf_head_text,
+    policy_format,
+)
 from lanyard_ingestion.registry import DocumentRow
 from lanyard_ingestion.settings import IngestionSettings
-from lanyard_ingestion.split import Chunk, DocumentControl, PolicyMetadataError, read_control, split
+from lanyard_ingestion.split import (
+    Chunk,
+    DocumentControl,
+    PolicyMetadataError,
+    precheck_control,
+    read_control,
+    split,
+)
 from lanyard_ingestion.vectors import DenseEncoder, SparseEncoder, encode
 
 log = logging.getLogger(__name__)
@@ -247,6 +260,7 @@ class PolicyIngestor:
         try:
             if len(source.data) > self._settings.max_file_bytes:
                 raise UnsupportedPolicyFile(f"{source.filename}: over the size limit")
+            await self._precheck(source)
             parsed = await self._parser.parse(
                 source.data, filename=source.filename, mime=source.mime
             )
@@ -285,6 +299,20 @@ class PolicyIngestor:
                     await registry.mark_failed(connection, row.id)
             return None
         return PreparedDocument(row, control, chunks, headers, source.filename)
+
+    @staticmethod
+    async def _precheck(source: PolicySource) -> None:
+        """A PDF's slow parse takes minutes on the shared CPU; one that can state no version or
+        effective date is refused from its text layer first, in well under a second."""
+        if policy_format(source.filename, source.mime) != "pdf":
+            return
+        head = await asyncio.to_thread(pdf_head_text, source.data)
+        if head.strip():
+            precheck_control(
+                head,
+                stated_version=source.stated_version,
+                stated_effective_date=source.stated_effective_date,
+            )
 
     # ----------------------------------------------------------------------------- the build
 

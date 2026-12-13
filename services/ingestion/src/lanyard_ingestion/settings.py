@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -57,6 +58,10 @@ class IngestionSettings(BaseSettings):
         default=None,
         description="Docling layout and table models (baked into the image).",
     )
+    docling_table_mode: Literal["fast", "accurate"] = "fast"
+    """Docling's table-structure model: fast reads a page with tables about a third faster on
+    the shared CPU and found the same tables in the dry-run policies; accurate is the fallback."""
+
     prompts_dir: Path = Field(
         default_factory=default_prompts_dir,
         validation_alias=AliasChoices("PROMPTS_DIR"),

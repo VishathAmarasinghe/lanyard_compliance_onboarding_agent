@@ -14,6 +14,9 @@ Topology (architecture section 17):
   `lanyard.dlx`, which routes it to `<queue>.dlq`. Any message there raises an alert (SPEC-21).
 - Every queue is a durable quorum queue; dead-lettering is at-least-once.
 - `rpc.*` request queues have a short TTL and no retries or dead letters (ADR-0040).
+- A queue whose job can outlast RabbitMQ's 30-minute delivery acknowledgement timeout gets a
+  longer one through a `consumer-timeout` policy (quorum queues only), not a queue argument:
+  changing an existing queue's arguments fails the import, a policy applies in place.
 - Users and passwords are not in this file. The init job creates them from the environment.
 """
 
@@ -66,6 +69,11 @@ RETRY_DELAYS_MS: tuple[int, ...] = (5_000, 30_000, 120_000)
 
 # Broker-side safety net for poison messages; the consumer's own retry chain normally ends first.
 DELIVERY_LIMIT = 10
+
+# Queues whose one message can take longer than the broker's default 30 minutes to acknowledge.
+# Ingestion reads a long PDF on the shared CPU: 65 pages took 20 minutes in the 2026-12-13 dry
+# run. Past the timeout RabbitMQ cancels the consumer and redelivers, so the job starts over.
+CONSUMER_TIMEOUTS_MS: dict[str, int] = {"ingest.requested": 90 * 60_000}
 
 OUTPUT = Path(__file__).with_name("definitions.json")
 
@@ -177,11 +185,24 @@ def build() -> dict[str, Any]:
         },
     ]
 
+    policies = [
+        {
+            "vhost": VHOST,
+            "name": f"consumer-timeout.{name}",
+            "pattern": "^" + name.replace(".", "\\.") + "$",
+            "apply-to": "quorum_queues",
+            "definition": {"consumer-timeout": timeout_ms},
+            "priority": 0,
+        }
+        for name, timeout_ms in CONSUMER_TIMEOUTS_MS.items()
+    ]
+
     return {
         "vhosts": [{"name": VHOST, "metadata": {"default_queue_type": "quorum"}}],
         "exchanges": exchanges,
         "queues": queues,
         "bindings": bindings,
+        "policies": policies,
     }
 
 

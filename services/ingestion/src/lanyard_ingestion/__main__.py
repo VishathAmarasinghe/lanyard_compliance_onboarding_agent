@@ -19,6 +19,7 @@ import contextlib
 import logging
 import signal
 import sys
+import time
 from pathlib import Path
 
 from py_common.llm.errors import EmbeddingModelMismatch
@@ -90,8 +91,15 @@ async def serve(tenant_id: str) -> None:
             sync.cancel()
             return
         try:
+            # Load Docling before taking a message: the first upload after a start would
+            # otherwise wait for the import and the PDF models (about 1.5 minutes on the VPS).
+            started = time.monotonic()
+            await asyncio.to_thread(runtime.parser.warm)
+            log.info("docling ready", extra={"seconds": round(time.monotonic() - started, 1)})
             channel = await connection.channel()
-            worker = IngestWorker(runtime.ingestor, ObjectStore.from_settings("INGESTION"))
+            worker = IngestWorker(
+                runtime.ingestor, ObjectStore.from_settings("INGESTION"), runtime.db
+            )
             consumer = Consumer(
                 name="ingestion.ingest_requested",
                 queue=QUEUE,
