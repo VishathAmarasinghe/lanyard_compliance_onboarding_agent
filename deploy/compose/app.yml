@@ -386,6 +386,8 @@ services:
       <<: *workflow-env
       WORKFLOW_ROLE: knowledge
       LANYARD_SERVICE_NAME: workflow-knowledge
+      # The Test knowledge drawer skips the reranker (SPEC-31 decisions log, 2026-12-13).
+      KNOWLEDGE_CHAT_RERANK: ${KNOWLEDGE_CHAT_RERANK:-false}
       # The case copilot's budgets and card lifetime (SPEC-35, ADR-0054).
       CASE_CHAT_MAX_TOOL_CALLS: ${CASE_CHAT_MAX_TOOL_CALLS:-10}
       CASE_CHAT_MAX_MODEL_CALLS: ${CASE_CHAT_MAX_MODEL_CALLS:-8}

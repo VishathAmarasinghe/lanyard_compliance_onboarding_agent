@@ -10,7 +10,8 @@ Tools (every scope argument comes from the stored turn, never from the model):
 - `get_rules_for_context`: the country, agency and client layers in effect on the date, the
   same data as the case agent's `get_client_rules`, without a case;
 - `search_policy`: the case agent's retrieval (`lanyard_search_policy`), limited to the selected
-  document versions, the client, country, contract type and date;
+  document versions, the client, country, contract type and date; without the reranker unless
+  `KNOWLEDGE_CHAT_RERANK` is on, so hits keep their fused order and no threshold applies;
 - `read_passage`: the full text of a passage this turn found, with its neighbours.
 
 Budgets per turn: at most `KNOWLEDGE_CHAT_MAX_TOOL_CALLS` tool calls (further calls are refused
@@ -77,6 +78,10 @@ class KnowledgeChatSettings(BaseSettings):
     max_model_calls: int = Field(default=8, ge=2, le=30)
     timeout_s: float = Field(default=60.0, gt=0, le=300)
     max_passage_chars: int = Field(default=4000, ge=500, le=20_000)
+    rerank: bool = False
+    """Rescore search hits with the cross-encoder. Off: the drawer keeps the fused order, so a
+    question answers in seconds instead of timing out after two or three 20-second searches. The
+    case agent and the case copilot always rerank."""
 
 
 # ------------------------------------------------------------------------------- tool inputs
@@ -155,7 +160,11 @@ class KnowledgeAgent:
         self.prompt = prompt
         self.settings = settings or KnowledgeChatSettings()
         self.policy = PolicyToolkit(
-            search=search, qdrant=qdrant, db=db, max_passage_chars=self.settings.max_passage_chars
+            search=search,
+            qdrant=qdrant,
+            db=db,
+            max_passage_chars=self.settings.max_passage_chars,
+            rerank=self.settings.rerank,
         )
 
     # ----------------------------------------------------------------------------- tools

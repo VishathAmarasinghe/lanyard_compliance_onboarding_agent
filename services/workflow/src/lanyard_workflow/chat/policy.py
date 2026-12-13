@@ -117,7 +117,13 @@ def citation_of(hit: SearchHit) -> KnowledgeCitation:
 
 
 class PolicyToolkit:
-    """The three policy tools, over the process's search, Qdrant read client and database."""
+    """The three policy tools, over the process's search, Qdrant read client and database.
+
+    `rerank=False` keeps the fused (dense + BM25) order and skips the cross-encoder, which takes
+    over 20 seconds a search on the production CPU. Only the knowledge test drawer turns it off;
+    without it there is no relevance threshold, so a search never returns no_rule_found and the
+    citation check is what keeps an answer grounded.
+    """
 
     def __init__(
         self,
@@ -126,11 +132,13 @@ class PolicyToolkit:
         qdrant: AsyncQdrantClient,
         db: Database,
         max_passage_chars: int = 4000,
+        rerank: bool = True,
     ) -> None:
         self.search_engine = search
         self.qdrant = qdrant
         self.db = db
         self.max_passage_chars = max_passage_chars
+        self.rerank = rerank
 
     async def rules(self, scope: PolicyScope, state: PolicyState, step: StepWriter) -> str:
         async with self.db.transaction(scope.tenant_id) as conn:
@@ -194,7 +202,7 @@ class PolicyToolkit:
             document_ids=scope.document_ids,
         )
         try:
-            result = await self.search_engine.search(search_scope, query)
+            result = await self.search_engine.search(search_scope, query, rerank=self.rerank)
         except (InvalidQuery, ScopeError) as error:
             return f"The search was refused: {error}"
         except SearchUnavailable:
