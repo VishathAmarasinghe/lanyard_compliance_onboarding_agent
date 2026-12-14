@@ -19,7 +19,7 @@ from lanyard_contracts.settings import (
     McpInputMapping,
 )
 from lanyard_workflow.actions.client_actions import ActionTarget, ClientActionFacts, plan_one
-from lanyard_workflow.mcp import sealing
+from lanyard_workflow.mcp import sealing, urlguard
 from lanyard_workflow.mcp.agent_tools import (
     fenced,
     hidden_inputs,
@@ -121,6 +121,48 @@ def test_the_url_shape_is_refused(url: str, production: bool) -> None:
 async def test_private_addresses_are_refused_after_resolution(url: str) -> None:
     with pytest.raises(UrlRefused):
         await check_url(url, production=True, private_hosts=())
+
+
+async def test_through_the_proxy_a_public_name_passes_without_dns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Production workers have no outside DNS; Squid resolves and checks the address instead.
+    async def no_dns(*_: object, **__: object) -> list[object]:
+        raise AssertionError("the guard must not resolve when the proxy carries the call")
+
+    monkeypatch.setattr(urlguard, "resolve", no_dns)
+    await check_url("https://mcp.notion.com/mcp", production=True, private_hosts=(), proxied=True)
+    await check_url("https://93.184.216.34/mcp", production=True, private_hosts=(), proxied=True)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://10.0.0.5/mcp",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/mcp",
+        "https://[::ffff:10.0.0.1]/mcp",
+        "https://localhost/mcp",
+        "https://postgres/mcp",
+        "https://api.internal/mcp",
+        "https://printer.local/mcp",
+        "http://mcp.example.com/mcp",
+    ],
+)
+async def test_through_the_proxy_internal_names_and_addresses_are_still_refused(url: str) -> None:
+    with pytest.raises(UrlRefused):
+        await check_url(url, production=True, private_hosts=(), proxied=True)
+
+
+async def test_without_the_proxy_the_name_is_still_resolved_and_checked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def private(*_: object, **__: object) -> list[ipaddress.IPv4Address]:
+        return [ipaddress.ip_address("10.0.0.7")]  # type: ignore[list-item]
+
+    monkeypatch.setattr(urlguard, "resolve", private)
+    with pytest.raises(UrlRefused, match="private or internal"):
+        await check_url("https://mcp.notion.com/mcp", production=True, private_hosts=())
 
 
 async def test_named_internal_hosts_are_allowed_only_where_listed() -> None:

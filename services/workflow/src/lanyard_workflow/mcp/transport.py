@@ -188,7 +188,10 @@ async def open_client(target: Target, settings: McpSettings) -> AsyncIterator[Cl
     """A connected client; the URL guard runs first, every time."""
     try:
         await check_url(
-            target.url, production=settings.production, private_hosts=settings.private_hosts
+            target.url,
+            production=settings.production,
+            private_hosts=settings.private_hosts,
+            proxied=bool(settings.https_proxy),
         )
     except UrlRefused as error:
         raise ServerUnreachable(str(error)) from None

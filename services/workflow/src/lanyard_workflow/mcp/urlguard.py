@@ -16,7 +16,8 @@ connection. Without a proxy, `GuardedBackend` resolves once, checks the addresse
 **that** address; TLS still uses the original host name (SNI) and the `Host` header stays the
 URL's. With Squid's MCP port (`MCP_HTTPS_PROXY`, production) the proxy resolves and refuses
 private destinations by IP after its own resolution, so the check it applies is on the address
-it connects to; the guard's check here is the second layer.
+it connects to. The MCP-calling containers have no outside DNS there, so the guard does not
+resolve: it refuses literal private addresses and internal-only names (`check_proxied_host`).
 
 Redirects: the MCP SDK's transports follow a redirect only within the endpoint's origin, so a
 redirect to another host is never followed; a same-origin redirect reconnects through the same
@@ -120,10 +121,44 @@ async def vetted_addresses(host: str, port: int, *, private_hosts: Iterable[str]
     return [str(a) for a in addresses]
 
 
-async def check_url(url: str, *, production: bool, private_hosts: Iterable[str]) -> None:
-    """The full check: shape, then every resolved address."""
+_INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
+
+
+def check_proxied_host(host: str, *, private_hosts: Iterable[str]) -> None:
+    """The host check when Squid's MCP port carries the call: no DNS here.
+
+    The MCP-calling containers sit on internal networks with no outside DNS, so a lookup here
+    can never succeed; Squid resolves the name itself and refuses a private destination by the
+    address it connects to (`deploy/egress/squid.conf`, `to_private`). What can be judged from
+    the name alone is still refused here: a literal private address, and names that can only be
+    internal (one label, `localhost`, the reserved internal suffixes).
+    """
+    name = host.lower().rstrip(".")
+    if name in set(private_hosts):
+        return
+    literal = _literal(name)
+    if literal is not None:
+        if not address_allowed(literal):
+            raise UrlRefused(
+                f"{host} is a private or internal address; only public servers can be connected."
+            )
+        return
+    if "." not in name or name == "localhost" or name.endswith(_INTERNAL_SUFFIXES):
+        raise UrlRefused(f"{host} is an internal name; only public servers can be connected.")
+
+
+async def check_url(
+    url: str, *, production: bool, private_hosts: Iterable[str], proxied: bool = False
+) -> None:
+    """The full check: shape, then the host.
+
+    Direct (no proxy): every resolved address must be public. Proxied (`MCP_HTTPS_PROXY`):
+    the name is checked without DNS and Squid checks the address it resolves (ADR-0050)."""
     check_url_shape(url, production=production)
     parts = urlsplit(url)
+    if proxied:
+        check_proxied_host(parts.hostname or "", private_hosts=private_hosts)
+        return
     port = parts.port or (443 if parts.scheme == "https" else 80)
     await vetted_addresses(parts.hostname or "", port, private_hosts=private_hosts)
 
@@ -199,6 +234,7 @@ __all__ = [
     "GuardedBackend",
     "UrlRefused",
     "address_allowed",
+    "check_proxied_host",
     "check_url",
     "check_url_shape",
     "guarded_transport",

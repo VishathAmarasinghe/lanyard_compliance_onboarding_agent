@@ -231,6 +231,7 @@ class CredentialStore:
                 url,
                 production=self.settings.production,
                 private_hosts=self.settings.private_hosts,
+                proxied=bool(self.settings.https_proxy),
             )
         except UrlRefused as error:
             raise ServerUnreachable(str(error)) from None

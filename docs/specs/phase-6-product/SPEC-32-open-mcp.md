@@ -328,6 +328,7 @@ The AI review and its code guard, the agent's and copilot's use of third-party r
 | 2026-12-06 | The copilot's outside results | Fenced data with a step in *What I did*, not citable tags (a new citation kind would change the contract and the web for little) | Claude |
 | 2026-12-06 | Case page | A *Hand-off* tab lists the client's actions with *Run now*, read from the new `GET /cases/{id}/client-actions` (coordinators cannot read admin settings) | Claude |
 | 2026-12-06 | Evaluation package | `eval` depends on `lanyard-workflow` to run the reviewer and guard exactly as production does | Claude |
+| 2026-12-14 | The URL guard in production | Production refused every outside server ("The server name mcp.notion.com does not resolve"): the workflow containers have no outside DNS by design, and the guard resolved the name even when Squid's MCP port carries the call. With `MCP_HTTPS_PROXY` set, the guard now checks the name without DNS (literal private addresses and internal-only names refused, `check_proxied_host`) and Squid's `to_private` check on the resolved address is the address check; without a proxy nothing changes. ADR-0050 updated | Owner approved, 2026-12-14 |
 
 ## Out-of-path changes (2026-12-06)
 
