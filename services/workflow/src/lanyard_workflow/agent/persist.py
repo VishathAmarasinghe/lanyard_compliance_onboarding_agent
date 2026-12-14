@@ -259,7 +259,40 @@ async def _store_readings(
                 ),
                 {"id": placeholder},
             )
+        await _retire_earlier_split(conn, facts.case_id, sorted(covered), new_ids)
     return read_files
+
+
+async def _retire_earlier_split(
+    conn: AsyncConnection, case_id: str, files: list[uuid.UUID], kept: list[uuid.UUID]
+) -> None:
+    """Retire what an earlier reading of these files found that this reading does not.
+
+    A reading covers its files whole, so its documents replace the files' earlier split
+    (SPEC-37): a merged PDF read again as transcript pp. 7-8 drops the old degree p. 7 and
+    unknown p. 8, and a photo now read with its other side drops its single-photo document.
+    The rows stay for the record (`deleted_at`, superseded readings); placeholders without a
+    reading are left to the placeholder rule above.
+    """
+    if not files:
+        return
+    params = {"case": case_id, "files": files, "kept": kept}
+    stale = (
+        "SELECT d.id FROM documents d WHERE d.case_id = :case AND d.deleted_at IS NULL "
+        "AND d.file_id = ANY(:files) AND NOT (d.id = ANY(:kept)) "
+        "AND EXISTS (SELECT 1 FROM extractions x WHERE x.document_id = d.id)"
+    )
+    await conn.execute(
+        text(
+            "UPDATE extractions SET superseded_at = now() "  # noqa: S608 - constant SQL
+            f"WHERE superseded_at IS NULL AND document_id IN ({stale})"
+        ),
+        params,
+    )
+    await conn.execute(
+        text(f"UPDATE documents SET deleted_at = now() WHERE id IN ({stale})"),  # noqa: S608
+        params,
+    )
 
 
 async def persist_pass(
