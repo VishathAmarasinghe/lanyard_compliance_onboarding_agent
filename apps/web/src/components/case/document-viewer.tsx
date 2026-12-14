@@ -13,6 +13,13 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api/client";
+import {
+  DOCUMENT_TYPE_LABEL,
+  documentLabel,
+  firstPage,
+  groupByFile,
+  pageRange,
+} from "@/lib/documents";
 import type { BBox } from "@/lib/fields";
 
 export interface Highlight {
@@ -158,7 +165,7 @@ export function DocumentViewer({
   highlight: Highlight | null;
 }) {
   const document = documents.find((d) => d.document_id === selected) ?? documents[0] ?? null;
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(document ? firstPage(document) : 1);
   const [pages, setPages] = useState(1);
   const link = useQuery({
     queryKey: ["document-url", caseId, document?.document_id],
@@ -169,8 +176,9 @@ export function DocumentViewer({
     refetchInterval: 4 * 60_000,
   });
 
-  // Another document starts on page 1; a new highlight jumps to its page. Adjusted while
-  // rendering (React's "adjusting state when a prop changes"), not in an effect.
+  // Another document opens on its own first page (a document split from a merged PDF starts
+  // part-way through the file); a new highlight jumps to its page. Adjusted while rendering
+  // (React's "adjusting state when a prop changes"), not in an effect.
   const documentId = document?.document_id ?? null;
   const [seen, setSeen] = useState<{ documentId: string | null; highlight: Highlight | null }>({
     documentId,
@@ -179,7 +187,7 @@ export function DocumentViewer({
   if (seen.documentId !== documentId || seen.highlight !== highlight) {
     setSeen({ documentId, highlight });
     if (highlight && highlight.documentId === documentId && highlight.page) setPage(highlight.page);
-    else if (seen.documentId !== documentId) setPage(1);
+    else if (seen.documentId !== documentId) setPage(document ? firstPage(document) : 1);
   }
 
   if (!document) {
@@ -200,20 +208,49 @@ export function DocumentViewer({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {documents.map((d) => (
-          <Button
-            key={d.document_id}
-            size="sm"
-            variant={d.document_id === document.document_id ? "default" : "outline"}
-            onClick={() => onSelect(d.document_id)}
-          >
-            {d.filename}
-          </Button>
-        ))}
+        {groupByFile(documents).map((file) =>
+          file.documents.length === 1 ? (
+            <Button
+              key={file.fileId}
+              size="sm"
+              variant={
+                file.documents[0]?.document_id === document.document_id ? "default" : "outline"
+              }
+              onClick={() => onSelect(file.documents[0]?.document_id ?? "")}
+            >
+              {file.filename}
+            </Button>
+          ) : (
+            // One uploaded file split into several documents: the file once, then each document.
+            <div
+              key={file.fileId}
+              role="group"
+              aria-label={`${file.filename}: ${file.documents.length} documents`}
+              className="flex flex-wrap items-center gap-1 rounded-lg border border-dashed p-1"
+            >
+              <span className="px-1 text-xs text-muted-foreground">
+                {file.filename} · {file.documents.length} documents
+              </span>
+              {file.documents.map((d) => (
+                <Button
+                  key={d.document_id}
+                  size="sm"
+                  variant={d.document_id === document.document_id ? "default" : "outline"}
+                  onClick={() => onSelect(d.document_id)}
+                >
+                  {documentLabel(d)}
+                </Button>
+              ))}
+            </div>
+          ),
+        )}
       </div>
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>
-          {document.document_type.replaceAll("_", " ")}
+          {DOCUMENT_TYPE_LABEL[document.document_type]}
+          {documents.filter((d) => d.file_id === document.file_id).length > 1
+            ? ` · pages ${pageRange(document.pages)} of the file`
+            : ""}
           {document.quality_notes?.length ? ` · ${document.quality_notes.join(", ")}` : ""}
           {document.name_mismatch ? " · file name does not match the content" : ""}
         </span>

@@ -377,6 +377,8 @@ services:
 
   # The reranker (3.1 GB resident). It keeps its 4 threads and up to 4 cores: a rerank slower
   # than SEARCH_RERANK_TIMEOUT_S (20 s) drops to the fused order and marks the search degraded.
+  # It took 23 to 26 s a search here (2026-12-13), so SOPS sets SEARCH_RERANK_ENABLED=false
+  # until reranking is faster; the server keeps running so it can be switched back on.
   model-server:
     image: ${LANYARD_IMAGE_PREFIX:-lanyard/}model-server:${LANYARD_IMAGE_TAG:?set LANYARD_IMAGE_TAG}
     healthcheck: { <<: *health, start_period: 120s }

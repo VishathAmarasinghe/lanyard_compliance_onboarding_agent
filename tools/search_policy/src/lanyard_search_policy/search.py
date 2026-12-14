@@ -104,7 +104,8 @@ class PolicySearch:
         sparse: bool = True,
     ) -> SearchResult:
         """Search the scope's client collection and the shared rules. `rerank`, `dense` and
-        `sparse` are switched off only by the retrieval benchmark, to compare configurations."""
+        `sparse` are switched off only by the retrieval benchmark, to compare configurations;
+        `SEARCH_RERANK_ENABLED=false` switches the reranker off for every search."""
         if not (dense or sparse):
             raise ValueError("a search needs the dense or the sparse vectors")
         text = " ".join(query.split())
@@ -112,7 +113,13 @@ class PolicySearch:
             raise InvalidQuery("the query is empty")
         if len(text) > MAX_QUERY_CHARS:
             raise InvalidQuery(f"the query is longer than {MAX_QUERY_CHARS} characters")
-        return await self._search(scope, text, rerank=rerank, use_dense=dense, use_sparse=sparse)
+        return await self._search(
+            scope,
+            text,
+            rerank=rerank and self.settings.rerank_enabled,
+            use_dense=dense,
+            use_sparse=sparse,
+        )
 
     # ----------------------------------------------------------------------------- steps
 
@@ -184,6 +191,7 @@ class PolicySearch:
                 "hits": len(hits),
                 "no_rule_found": result.no_rule_found,
                 "degraded": result.degraded,
+                "reranked": rerank,
             },
         )
         return result
