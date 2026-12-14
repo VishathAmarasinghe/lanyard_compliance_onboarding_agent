@@ -8,6 +8,7 @@ retrieved or computed), and the gate and the run's accounting read it after the 
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -71,7 +72,11 @@ MUST_LAND_TOOLS = frozenset({"request_human_review"})
 class RunRecorder:
     tool_calls: list[ToolCall] = field(default_factory=list)
     readings: dict[UUID, FileReading] = field(default_factory=dict)
-    """File ID (or email ID) to its reading."""
+    """File ID (or email ID) to its reading. The photos of one upload share one reading, kept
+    under each photo's file ID (SPEC-37); `unique_readings` gives each reading once."""
+    in_flight: dict[UUID, asyncio.Future[FileReading]] = field(default_factory=dict)
+    """A photo set being read, by each photo's file ID: parallel calls for photos of one set
+    wait for the same read, so the model is never called twice for it."""
     extractions: dict[UUID, Extraction] = field(default_factory=dict)
     """Reader document ID to its extraction, across every file read."""
     document_file: dict[UUID, UUID] = field(default_factory=dict)
@@ -85,6 +90,8 @@ class RunRecorder:
     """Each `propose_route` input the guard accepted (the last one ends the run)."""
     rejections: list[list[str]] = field(default_factory=list)
     """Problems the citation guard found in rejected proposals."""
+    suggestions_refused: list[str] = field(default_factory=list)
+    """Document suggestions code did not keep from the accepted proposal (SPEC-37)."""
     tool_errors: list[str] = field(default_factory=list)
     """Outages: a timeout, a service down behind a tool, or a crash. Each forces review."""
     tool_mistakes: list[str] = field(default_factory=list)
@@ -136,12 +143,36 @@ class RunRecorder:
         for check in checks:
             self.checks[check.check_id] = check
 
+    def unique_readings(self) -> list[FileReading]:
+        """Each reading once, in the order first recorded."""
+        seen: dict[int, FileReading] = {}
+        for reading in self.readings.values():
+            seen.setdefault(id(reading), reading)
+        return list(seen.values())
+
+    def documents_of_file(self, file_id: UUID) -> list[Extraction]:
+        """The documents this run read that span the file: one file can hold several, and a
+        document across photos belongs to each of its photos."""
+        reading = self.readings.get(file_id)
+        if reading is None:
+            return []
+        return [
+            d.extraction
+            for d in reading.documents
+            if file_id in d.extraction.file_ids or reading.file_ids == (file_id,)
+        ]
+
     def record_reading(self, key: UUID, reading: FileReading) -> None:
+        for file_id in reading.file_ids:
+            if file_id != key:
+                self.readings[file_id] = reading
         self.readings[key] = reading
         for document in reading.documents:
             extraction = document.extraction
             self.extractions[extraction.document_id] = extraction
-            self.document_file[extraction.document_id] = key
+            self.document_file[extraction.document_id] = (
+                extraction.file_id if extraction.file_id in reading.file_ids else key
+            )
             self.add_checks(list(document.checks))
             for name in type(extraction.data).model_fields:
                 value = getattr(extraction.data, name, None)

@@ -7,6 +7,7 @@ import type { z } from "zod";
 import type { Tx } from "../db/database.js";
 import type {
   ApiCaseDetail,
+  ApiCaseDocumentSuggestions,
   ApiCaseDocuments,
   ApiCaseEvents,
   ApiCaseExtractions,
@@ -31,6 +32,8 @@ export interface CaseDetailRows {
   rtwChecks: Selectable<ApiCaseRtwChecks>[];
   runs: Selectable<ApiCaseRuns>[];
   triageOptions: Selectable<ApiCaseTriageOptions>[];
+  /** The agent's suggestions for unknown documents from the latest pass (SPEC-37). */
+  suggestions?: Selectable<ApiCaseDocumentSuggestions> | null;
   /** The latest email's sender was authenticated (SPEC-30); null without an email. */
   senderVerified?: boolean | null;
 }
@@ -123,8 +126,8 @@ export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetail
     .where("case_id", "=", caseId)
     .executeTakeFirst();
   if (!detail) return null;
-  const [events, documents, files, extractions, rtwChecks, runs, triageOptions] = await Promise.all(
-    [
+  const [events, documents, files, extractions, rtwChecks, runs, triageOptions, suggestions] =
+    await Promise.all([
       trx
         .selectFrom("api_case_events")
         .selectAll()
@@ -167,8 +170,12 @@ export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetail
         .where("case_id", "=", caseId)
         .orderBy("start_date")
         .execute(),
-    ],
-  );
+      trx
+        .selectFrom("api_case_document_suggestions")
+        .selectAll()
+        .where("case_id", "=", caseId)
+        .executeTakeFirst(),
+    ]);
   // The latest email that brought files to the case: was its sender authenticated (SPEC-30)?
   const email = await trx
     .selectFrom("uploads as u")
@@ -188,6 +195,7 @@ export async function getCaseDetail(trx: Tx, caseId: string): Promise<CaseDetail
     rtwChecks,
     runs,
     triageOptions,
+    suggestions: suggestions ?? null,
     senderVerified,
   };
 }

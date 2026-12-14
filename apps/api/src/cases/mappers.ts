@@ -3,13 +3,15 @@
 import {
   CaseDetailSchema,
   CaseSummarySchema,
+  DocumentPartSummarySchema,
+  DocumentSuggestionSchema,
   ExtractionSchema,
   ItemStatusSchema,
   ReasonSchema,
   VersionsUsedSchema,
 } from "@lanyard/ts-common/contracts";
 import type { FastifyBaseLogger } from "fastify";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { CaseDetailRows, CaseListRow } from "./repository.js";
 import { isoDate, workingDaysBetween } from "./working-days.js";
@@ -80,6 +82,40 @@ const humanise = (type: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+type DocumentRow = CaseDetailRows["documents"][number];
+
+/** What a document's current reading says about it beyond its type (SPEC-37): a supporting
+ * document's kind and label, a degree's award status. */
+export function readingFacts(extraction: Extraction | undefined): {
+  supporting_kind: string | null;
+  supporting_label: string | null;
+  award_status: string | null;
+} {
+  const data = (extraction?.data ?? {}) as Record<string, unknown>;
+  const award = data["award_status"] as { status?: string; value?: unknown } | undefined;
+  return {
+    supporting_kind: typeof data["kind"] === "string" ? data["kind"] : null,
+    supporting_label: typeof data["label"] === "string" ? data["label"] : null,
+    award_status: award?.status === "found" && typeof award.value === "string" ? award.value : null,
+  };
+}
+
+const ViewPartSchema = DocumentPartSummarySchema.extend({ clean_key: z.string().nullable() });
+
+/** A document across photos (SPEC-37): each photo with its file name, in page order. The view
+ * also carries each photo's clean key, which never leaves the API. */
+export function documentParts(
+  d: DocumentRow,
+  log: FastifyBaseLogger,
+): { file_id: string; filename: string; pages: number[] }[] | undefined {
+  if (d.parts == null) return undefined;
+  return parseList(ViewPartSchema, d.parts, log, "document part").map((p) => ({
+    file_id: p.file_id,
+    filename: p.filename,
+    pages: p.pages,
+  }));
+}
+
 export interface DetailParts {
   detail: CaseDetail;
   reasons: Reason[];
@@ -108,6 +144,12 @@ export function toCaseDetail(
     rows.extractions.map((x) => x.data),
     log,
     "extraction",
+  );
+  const byDocument = new Map(extractions.map((x) => [x.document_id, x]));
+  const unknownIds = new Set(
+    rows.documents.flatMap((d) =>
+      d.document_type === "unknown" && d.document_id ? [d.document_id] : [],
+    ),
   );
   const versionsParsed = row.versions ? VersionsUsedSchema.safeParse(row.versions) : null;
   const versions = versionsParsed?.success ? versionsParsed.data : null;
@@ -145,7 +187,16 @@ export function toCaseDetail(
       pages: d.pages,
       quality_notes: d.quality_notes ?? [],
       name_mismatch: d.name_mismatch ?? false,
+      ...readingFacts(byDocument.get(d.document_id ?? "")),
+      parts: documentParts(d, log),
     })),
+    // Only for documents still unknown: a filed page's suggestion is answered.
+    document_suggestions: parseList(
+      DocumentSuggestionSchema,
+      rows.suggestions?.suggestions,
+      log,
+      "document suggestion",
+    ).filter((s) => unknownIds.has(s.document_id)),
     failed_files: rows.files
       .filter((f) => f.failure_reason != null)
       .map((f) => ({ file_id: f.file_id, filename: f.filename, reason: f.failure_reason })),

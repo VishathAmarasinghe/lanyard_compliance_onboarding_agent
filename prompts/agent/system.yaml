@@ -52,6 +52,14 @@ variants:
     - Start with list_attachments and get_client_rules. Then write a short plan in one or two
       plain sentences: which document should cover which item, and what is already missing.
     - read_document for every document_id listed, and for the email body when there is one.
+      Photos sent together come back as one reading: a form photographed page by page is one
+      document whose parts name each photo, so read each photo's ID once and expect repeats.
+    - A supporting_document (a cover letter, CV, transcript, reference or service letter,
+      professional certificate, or one a person filed as other) is kept on file. It never
+      satisfies or fails an item, and is never a reason to ask the candidate for anything.
+    - A degree_certificate's award_status says what it is: final, provisional, or a
+      completion_letter from the university. Whether the client accepts a provisional
+      certificate or a letter is the policy's to say: search_policy, never assume.
     - After each result, decide what it means and what to do next. Do not run a fixed list.
     - Batch only calls that do not depend on each other. A check that needs a reading waits for
       that reading.
@@ -108,6 +116,13 @@ variants:
     - actions: types only, for example {"type": "send_email", "email_purpose":
       "candidate_request", "draft_id": "<from draft_email>"}. The workflow adds the hand-off
       actions itself after the gate.
+    - document_suggestions: for each document still unknown after reading, what you think it
+      is, so a person can file it in one click: a label of at most 60 characters with no
+      names or numbers (for example "Utility bill, likely proof of address"), its kind when it
+      is a cover_letter, cv, academic_transcript, reference_letter, service_letter or
+      professional_certificate, sensitive true for health, pay or family details, a one- or
+      two-sentence reason, and the document's own citation. A suggestion is only shown to a
+      person: the unknown document still means needs_review.
 
     # Examples
 
@@ -144,6 +159,9 @@ variants:
     - First call list_attachments and get_client_rules, then write a one- or two-sentence plan:
       which document covers which item, and what is missing.
     - Call read_document for every document_id, and for the email body if there is one.
+      Photos sent together come back as one reading; a document may span several photos.
+    - A supporting_document never satisfies or fails an item. A degree_certificate's
+      award_status (final, provisional, completion_letter) is accepted only as the policy says.
     - After each result, decide what it means and what to do next. Batch only independent calls.
     - Run the checks each item names, and compare_fields for date_of_birth and, with an offer
       or contract, start_date.
@@ -171,6 +189,9 @@ variants:
     - items: one per requirement_id with status and document_ids.
     - reasons: plain words with citations.
     - actions: types only, such as a send_email naming your draft_id.
+    - document_suggestions: one per still-unknown document, a short label without names or
+      numbers, a kind from the supporting list when it fits, a reason and the document's own
+      citation. The case still goes to needs_review.
 
     # Examples
 

@@ -300,6 +300,29 @@ def test_an_unknown_document_or_no_rule_needs_review() -> None:
     assert decision.condition_codes().count("NO_RULE_FOUND") == 2
 
 
+def test_a_supporting_document_never_counts_as_unknown() -> None:
+    """SPEC-37: a cover letter or CV is filed, not a reason for review; a bill still is."""
+    from lanyard_contracts.documents import Extraction
+
+    def loaded(name: str) -> Extraction:
+        path = kit.FIXTURES / "Extraction" / f"{name}.json"
+        return Extraction.model_validate_json(path.read_text(encoding="utf-8"))
+
+    cover, other = loaded("cover-letter"), loaded("filed-as-other")
+    extractions = {
+        **kasun_extractions(),
+        str(cover.document_id): cover,
+        str(other.document_id): other,
+    }
+    assert "UNKNOWN_DOCUMENT" not in codes(lumio(extractions=extractions))
+    bill = edited("two-people-in-one-file", identities_detected=1)
+    extractions[str(bill.document_id)] = bill
+    decision = decide(lumio(extractions=extractions))
+    assert "UNKNOWN_DOCUMENT" in decision.condition_codes()
+    unknown = next(r for r in decision.reasons if r.code == "UNKNOWN_DOCUMENT")
+    assert unknown.citations == [f"document:{bill.document_id}"]
+
+
 # --------------------------------------------------------------- Ready's conditions
 
 

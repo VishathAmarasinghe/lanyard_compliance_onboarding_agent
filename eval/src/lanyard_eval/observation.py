@@ -58,6 +58,10 @@ class PassView(_Model):
     verifier: dict[str, Any] | None = Field(
         default=None, description="The second check before Ready (SPEC-34), when it ran."
     )
+    document_suggestions: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="The agent's suggestions for unknown documents, as kept by code (SPEC-37).",
+    )
 
 
 class FieldView(_Model):

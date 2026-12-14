@@ -32,10 +32,26 @@ class FieldSummary(BaseModel):
     checks: list[CheckSummary] = Field(default_factory=list)
 
 
+class PartSummary(BaseModel):
+    file_id: str
+    pages: list[int]
+
+
 class DocumentReadSummary(BaseModel):
     document_id: str
     document_type: str
+    supporting_kind: str | None = Field(
+        default=None,
+        description="For a supporting_document: cover_letter, cv, academic_transcript, "
+        "reference_letter, service_letter, professional_certificate, or other (filed by a "
+        "person). It never satisfies or fails a required item.",
+    )
+    supporting_label: str | None = None
     pages: list[int]
+    parts: list[PartSummary] = Field(
+        default_factory=list,
+        description="Set when the document spans several photos: each photo and its pages.",
+    )
     fields: list[FieldSummary]
     checks: list[CheckSummary] = Field(default_factory=list)
     identities_detected: int = 1
@@ -86,10 +102,14 @@ def summarise_extraction(
                 checks=[summarise_check(c) for c in field.checks],
             )
         )
+    kind = getattr(data, "kind", None)
     return DocumentReadSummary(
         document_id=str(extraction.document_id),
         document_type=data.document_type.value,
+        supporting_kind=kind.value if kind is not None else None,
+        supporting_label=getattr(data, "label", None),
         pages=list(extraction.pages),
+        parts=[PartSummary(file_id=str(p.file_id), pages=list(p.pages)) for p in extraction.parts],
         fields=fields,
         checks=[summarise_check(c) for c in checks],
         identities_detected=extraction.identities_detected,

@@ -327,6 +327,7 @@ export function CaseView({ caseId, role }: { caseId: string; role: UserRole }) {
                       onClick={() =>
                         setHighlight({
                           documentId: field.documentId,
+                          fileId: field.fileId,
                           page: field.page,
                           bbox: field.bbox,
                           label: field.label,

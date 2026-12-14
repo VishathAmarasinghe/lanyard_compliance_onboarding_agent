@@ -9,7 +9,6 @@ injection flag like a document would (R14-4).
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Sequence
 from typing import Any
 
@@ -24,7 +23,7 @@ from lanyard_workflow.mcp.mapping import CaseValues, case_fields, document_value
 
 def values_of(facts: CaseFacts, recorder: RunRecorder | None) -> CaseValues:
     placement, candidate = facts.placement, facts.candidate
-    stored = itertools.chain.from_iterable(facts.stored_extractions.values())
+    stored = facts.stored_documents
     read_now = recorder.extractions.values() if recorder is not None else ()
     return CaseValues(
         fields=case_fields(

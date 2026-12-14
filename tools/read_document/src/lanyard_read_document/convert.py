@@ -16,7 +16,7 @@ Rules that keep values honest (architecture section 11, PRD C13):
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -25,10 +25,12 @@ from uuid import UUID
 from lanyard_checks.dates import DateParseError, ParsedDate, parse_date
 from lanyard_contracts.common import ContractType
 from lanyard_contracts.documents import (
+    AwardStatus,
     ClearanceResult,
     Evidence,
     EvidenceSource,
     FieldStatus,
+    NicSides,
     Pay,
     PayPeriod,
     RtwEvidenceKind,
@@ -54,6 +56,9 @@ class EvidenceScope:
     pages: Sequence[Page] = ()
     email_body: str | None = None
     text_pages: frozenset[int] = frozenset()  # pages whose text layer the reader saw
+    origin: Mapping[int, tuple[UUID, int]] | None = None
+    """Where each page really is when a reading spans several photos (SPEC-37): the page
+    numbers the model saw run across the set, and evidence points at each photo's own file."""
 
     @property
     def is_email(self) -> bool:
@@ -139,6 +144,61 @@ def _clearance(text: str) -> ClearanceResult:
     raise ValueError("not a clearance result")
 
 
+_NUMBER_WORDS = {
+    word: number
+    for number, word in enumerate(
+        [
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+        ]
+    )
+}
+
+
+def _int(text: str) -> int:
+    """'6', '6 pages', 'six' or 'all 6 pages' as 6."""
+    word = text.strip().casefold()
+    if match := re.search(r"\d+", word):
+        return int(match.group(0))
+    for name, number in _NUMBER_WORDS.items():
+        if re.search(rf"\b{name}\b", word):
+            return number
+    raise ValueError("not a whole number")
+
+
+def _nic_sides(text: str) -> NicSides:
+    word = text.strip().casefold()
+    if word in {"both", "front and back", "back and front", "both sides"}:
+        return NicSides.BOTH
+    if word in {"front", "front only", "front side"}:
+        return NicSides.FRONT
+    if word in {"back", "back only", "back side", "reverse"}:
+        return NicSides.BACK
+    raise ValueError("not a side of the card")
+
+
+def _award_status(text: str) -> AwardStatus:
+    word = re.sub(r"[\s_-]+", " ", text.strip().casefold())
+    if word in {"final", "final certificate", "degree certificate", "awarded"}:
+        return AwardStatus.FINAL
+    if word in {"provisional", "provisional certificate"}:
+        return AwardStatus.PROVISIONAL
+    if word in {"completion letter", "registrar's letter", "registrar letter", "letter"}:
+        return AwardStatus.COMPLETION_LETTER
+    raise ValueError("not an award status")
+
+
 _CURRENCIES = {"rs": "LKR", "rs.": "LKR", "£": "GBP", "$": "USD", "€": "EUR"}
 _PERIODS = {
     "hour": PayPeriod.HOUR,
@@ -214,6 +274,12 @@ def parse_value(
         return _rtw_kind(text), None
     if kind is FieldKind.CLEARANCE:
         return _clearance(text), None
+    if kind is FieldKind.INT:
+        return _int(text), None
+    if kind is FieldKind.NIC_SIDES:
+        return _nic_sides(text), None
+    if kind is FieldKind.AWARD_STATUS:
+        return _award_status(text), None
     return _pay(text), None
 
 
@@ -275,9 +341,12 @@ def _evidence(
             bbox = locate(hit, quote)
         elif page is not None and page.number in scope.text_pages:
             verified = False
+    file_id = scope.file_id
+    if scope.origin is not None and page_number in scope.origin:
+        file_id, page_number = scope.origin[page_number]
     evidence = Evidence(
         source=EvidenceSource.FILE,
-        file_id=str(scope.file_id),
+        file_id=str(file_id),
         page=page_number,
         quote=quote,
         bbox=bbox,

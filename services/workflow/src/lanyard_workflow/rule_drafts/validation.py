@@ -25,7 +25,7 @@ from typing import Literal
 
 from lanyard_agent_tools import REGISTRY
 from lanyard_contracts.api import ToolRisk
-from lanyard_contracts.common import ContractType, DocumentType
+from lanyard_contracts.common import NOT_REQUIREMENT_TYPES, ContractType, DocumentType
 from lanyard_contracts.rule_drafts import (
     AgeConversion,
     DiffEntry,
@@ -61,7 +61,7 @@ AGE_TYPES: frozenset[DocumentType] = frozenset(
 )
 """The document types the gate can date: an age limit counts from the issue date."""
 
-NOT_DOCUMENTS = frozenset({DocumentType.UNKNOWN, DocumentType.JOINER_ROSTER})
+NOT_DOCUMENTS = NOT_REQUIREMENT_TYPES  # unknown, joiner roster, supporting (SPEC-37)
 
 _NORMAL = re.compile(r"[^\w]+")
 

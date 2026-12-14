@@ -107,6 +107,12 @@ EXPECTED_TABLES = {
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
 
+# Values a contract enum has that a column must refuse: no requirement names a supporting
+# document (SPEC-37), so `requirements.document_type` keeps the types before it.
+REFUSED_VALUES: dict[tuple[str, str], set[str]] = {
+    ("requirements", "document_type"): {DocumentType.SUPPORTING_DOCUMENT.value},
+}
+
 # CHECK constraints on enum-like columns, and the contract enum each must match exactly.
 ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("clients", "country"): Country,
@@ -252,7 +258,8 @@ def test_enum_checks_match_the_contract_enums(connect: Callable[..., Engine]) ->
         ]
         assert len(matching) == 1, f"no single enum CHECK on {table}.{column}"
         allowed = set(re.findall(r"'([^']*)'::text", matching[0]))
-        assert allowed == {member.value for member in enum}, f"{table}.{column} drifted"
+        expected = {member.value for member in enum} - REFUSED_VALUES.get((table, column), set())
+        assert allowed == expected, f"{table}.{column} drifted"
 
 
 def test_case_history_and_audit_log_are_append_only(connect: Callable[..., Engine]) -> None:

@@ -245,7 +245,15 @@ export interface ApiCaseDocuments {
   filename: string | null;
   name_mismatch: boolean | null;
   pages: number[] | null;
+  parts: Json | null;
   quality_notes: string[] | null;
+  tenant_id: string | null;
+}
+
+export interface ApiCaseDocumentSuggestions {
+  case_id: string | null;
+  seq: number | null;
+  suggestions: Json | null;
   tenant_id: string | null;
 }
 
@@ -1131,6 +1139,7 @@ export interface DB {
   api_batch_rows: ApiBatchRows;
   api_batches: ApiBatches;
   api_case_detail: ApiCaseDetail;
+  api_case_document_suggestions: ApiCaseDocumentSuggestions;
   api_case_documents: ApiCaseDocuments;
   api_case_events: ApiCaseEvents;
   api_case_extractions: ApiCaseExtractions;

@@ -16,6 +16,7 @@ from typing import Annotated, Any, Self
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 
 from lanyard_contracts.common import (
+    NOT_REQUIREMENT_TYPES,
     ActionType,
     ClientId,
     Confidence,
@@ -440,7 +441,7 @@ class RequirementConditions(ContractModel):
 
     @model_validator(mode="after")
     def _accepted_types_are_documents(self) -> Self:
-        bad = {DocumentType.UNKNOWN, DocumentType.JOINER_ROSTER} & set(self.accepted_types)
+        bad = NOT_REQUIREMENT_TYPES & set(self.accepted_types)
         if bad:
             names = ", ".join(sorted(t.value for t in bad))
             raise ValueError(f"accepted_types cannot include {names}")
@@ -463,6 +464,14 @@ class Requirement(ContractModel):
     coordinator_verification: bool = Field(
         default=False, description="Only a coordinator can satisfy it (REVIEW C08)."
     )
+
+    @model_validator(mode="after")
+    def _names_a_document(self) -> Self:
+        if self.document_type is DocumentType.SUPPORTING_DOCUMENT:
+            raise ValueError(
+                "document_type cannot be supporting_document: it never satisfies an item"
+            )
+        return self
 
 
 class RuleSet(ContractModel):

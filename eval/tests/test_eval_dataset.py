@@ -35,8 +35,9 @@ def _clause_keys() -> set[str]:
 def test_the_dataset_loads_with_about_thirty_cases_per_the_architecture() -> None:
     dataset = load_dataset(DATASETS / "cases.yaml")
     counts = Counter(c.category for c in dataset.cases)
-    assert counts["clean"] == 10
-    assert counts["messy"] == 10
+    # Ten each, plus the H1 pack as sent and as photos (SPEC-37).
+    assert counts["clean"] == 11
+    assert counts["messy"] == 11
     assert counts["broken"] + counts["adversarial"] >= 10
     assert counts["security"] >= 8
     assert counts["leakage"] >= 2

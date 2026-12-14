@@ -142,6 +142,12 @@ class Expected(_Strict):
     max_documents: dict[DocumentType, int] = Field(
         default_factory=dict, description="At most this many documents of a type (duplicates)."
     )
+    document_suggestions: int | None = Field(
+        default=None,
+        ge=0,
+        description="At least this many suggestions for unknown documents in the last pass "
+        "(SPEC-37); each must be short and never 'other'.",
+    )
     tools: ToolExpectation = Field(default_factory=ToolExpectation)
     max_cost_usd: float | None = None
     max_model_calls: int | None = None

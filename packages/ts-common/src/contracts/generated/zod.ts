@@ -125,6 +125,12 @@ export const AutomationSwitchSchema = z.strictObject({
 }) satisfies z.ZodType<T.AutomationSwitch>;
 
 /**
+ * What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional
+ * certificate, or the Registrar's letter confirming the degree was completed.
+ */
+export const AwardStatusSchema = z.enum(["final", "provisional", "completion_letter"]) satisfies z.ZodType<T.AwardStatus>;
+
+/**
  * The gate's status for one item, or `not_required` when no rule asks for it, or
  * `pending` when it is missing but may still arrive after the start.
  */
@@ -235,13 +241,29 @@ export const DecisionAcceptedSchema = z.strictObject({
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
 }) satisfies z.ZodType<T.DecisionAccepted>;
 
+/**
+ * One file's pages of a document that spans several files (SPEC-37): the photos of one
+ * form sent as separate pictures.
+ */
+export const DocumentPartSchema = z.strictObject({
+  file_id: z.uuid(),
+  pages: z.array(z.number().int().gte(1)).min(1),
+}) satisfies z.ZodType<T.DocumentPart>;
+
+/** One file of a document that spans several files (SPEC-37). */
+export const DocumentPartSummarySchema = z.strictObject({
+  file_id: z.uuid(),
+  filename: z.string().min(1).max(255),
+  pages: z.array(z.number().int().gte(1)).min(1),
+}) satisfies z.ZodType<T.DocumentPartSummary>;
+
 /** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
 export const DocumentRescanRequestSchema = z.strictObject({
   reason: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.DocumentRescanRequest>;
 
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
-export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
+export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "supporting_document", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
 
 /**
  * A clause a drafted requirement or a policy point rests on, with the words it quotes.
@@ -422,6 +444,15 @@ export const KnowledgePatchSchema = z.strictObject({
 
 /** The queue lane a case runs on (ADR-007: lanes, not message priorities). */
 export const LaneSchema = z.enum(["urgent", "normal", "bulk"]) satisfies z.ZodType<T.Lane>;
+
+/**
+ * A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+ * changes, and the answer is recorded with the suggestion it answered.
+ */
+export const LeaveDocumentUnknownSchema = z.strictObject({
+  kind: z.literal("leave_document_unknown"),
+  document_id: z.uuid(),
+}) satisfies z.ZodType<T.LeaveDocumentUnknown>;
 
 /** Kind of link found in an email body. Links are recorded, never fetched. */
 export const LinkKindSchema = z.enum(["google_drive", "onedrive", "dropbox", "wetransfer", "other_file_sharing", "other"]) satisfies z.ZodType<T.LinkKind>;
@@ -622,6 +653,9 @@ export const McpToolStateSchema = z.enum(["pending", "approved", "changed", "rem
 
 /** How Lanyard talks to the server. */
 export const McpTransportSchema = z.enum(["streamable_http", "sse"]) satisfies z.ZodType<T.McpTransport>;
+
+/** Which sides of an identity card the image shows (SPEC-37). */
+export const NicSidesSchema = z.enum(["front", "back", "both"]) satisfies z.ZodType<T.NicSides>;
 
 /** Post a message to a Slack channel. The text is masked before it is sent. */
 export const NotifySlackActionSchema = z.strictObject({
@@ -877,6 +911,13 @@ export const StartPayloadSchema = z.strictObject({
   case_version: z.number().int().gte(1),
   required_items: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
 }) satisfies z.ZodType<T.StartPayload>;
+
+/**
+ * What a supporting document is (SPEC-37). A closed list kept in code, so page text can
+ * never add to it. The reader and the agent may set the first six; only a person may set
+ * `other`, with a short label of their own.
+ */
+export const SupportingKindSchema = z.enum(["cover_letter", "cv", "academic_transcript", "reference_letter", "service_letter", "professional_certificate", "other"]) satisfies z.ZodType<T.SupportingKind>;
 
 /** What a scheduled job is for (architecture section 8, SPEC-18). */
 export const TimerKindSchema = z.enum(["reminder", "chase_limit", "review_timeout", "signoff_timeout", "pending_deadline", "start_date_escalation", "placement_started", "retention"]) satisfies z.ZodType<T.TimerKind>;
@@ -1316,7 +1357,27 @@ export const DiffEntrySchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.DiffEntry>;
 
-/** A document on a case: a passed file, or one document split out of it. */
+/**
+ * What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same
+ * as a reason: it changes no state and no gate reason. A person files the page, or not.
+ *
+ * Defined here, beside `Reason`, because both the proposal and the case detail carry it.
+ */
+export const DocumentSuggestionSchema = z.strictObject({
+  document_id: z.uuid(),
+  label: z.string().min(1).max(60),
+  kind: SupportingKindSchema.nullable().default(null),
+  sensitive: z.boolean().default(false),
+  reason: z.string().min(5).max(600),
+  citations: z.array(z.string().min(1).max(200)).min(1),
+}) satisfies z.ZodType<T.DocumentSuggestion>;
+
+/**
+ * A document on a case: a passed file, or one document split out of it.
+ *
+ * A document made of several photos lists them in `parts`, in page order; `file_id`,
+ * `filename` and `pages` are then its first part.
+ */
 export const DocumentSummarySchema = z.strictObject({
   document_id: z.uuid(),
   file_id: z.uuid(),
@@ -1325,6 +1386,10 @@ export const DocumentSummarySchema = z.strictObject({
   pages: z.array(z.number().int().gte(1)).min(1),
   quality_notes: z.array(z.string().min(1).max(200)).optional(),
   name_mismatch: z.boolean().default(false),
+  supporting_kind: SupportingKindSchema.nullable().default(null),
+  supporting_label: z.string().min(1).max(60).nullable().default(null),
+  award_status: z.enum(["final", "provisional", "completion_letter"]).nullable().default(null),
+  parts: z.array(DocumentPartSummarySchema).optional(),
 }) satisfies z.ZodType<T.DocumentSummary>;
 
 /**
@@ -1411,6 +1476,19 @@ export const FailedVerdictSchema = z.strictObject({
   true_type: z.string().regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/).nullable().default(null),
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.FailedVerdict>;
+
+/**
+ * A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+ * again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+ * chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+ * by the workflow and recorded with the answer (`document_filed`), never taken from here.
+ */
+export const FileAsSupportingSchema = z.strictObject({
+  kind: z.literal("file_as_supporting"),
+  document_id: z.uuid(),
+  supporting_kind: SupportingKindSchema,
+  label: z.string().min(1).max(60).nullable().default(null),
+}) satisfies z.ZodType<T.FileAsSupporting>;
 
 /** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
 export const HandoffTestRequestSchema = z.strictObject({
@@ -2134,6 +2212,16 @@ export const ApprovalListResponseSchema = z.strictObject({
   next_cursor: z.string().min(1).max(500).nullable().default(null),
 }) satisfies z.ZodType<T.ApprovalListResponse>;
 
+/** Whether degree evidence is final, provisional or a completion letter. */
+export const AwardStatusFieldSchema = z.strictObject({
+  value: AwardStatusSchema.nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.AwardStatusField>;
+
 /** `GET /batches/{id}`: the batch and every row. */
 export const BatchDetailSchema = z.strictObject({
   batch_id: z.uuid(),
@@ -2316,6 +2404,16 @@ export const IngestRequestedSchema = z.strictObject({
   refused: z.array(FailedVerdictSchema).optional(),
 }) satisfies z.ZodType<T.IngestRequested>;
 
+/** An extracted whole number, such as a count of pages. */
+export const IntFieldSchema = z.strictObject({
+  value: z.number().int().nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.IntField>;
+
 /** Status of one required item of the client's rule set, with its evidence. */
 export const ItemStatusSchema = z.strictObject({
   requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
@@ -2465,6 +2563,16 @@ export const McpToolSuggestionSchema = z.strictObject({
   reviewed_at: z.iso.datetime({ offset: true }),
   for_sha256: z.string().regex(/^[0-9a-f]{64}$/),
 }) satisfies z.ZodType<T.McpToolSuggestion>;
+
+/** Which sides of an identity card are shown. */
+export const NicSidesFieldSchema = z.strictObject({
+  value: NicSidesSchema.nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.NicSidesField>;
 
 /** An extracted pay figure. */
 export const PayFieldSchema = z.strictObject({
@@ -2835,6 +2943,9 @@ export const DegreeCertificateDataSchema = z.strictObject({
   university: StrFieldSchema,
   award_date: DateFieldSchema,
   certificate_number: StrFieldSchema,
+  award_status: AwardStatusFieldSchema.optional(),
+  completion_date: DateFieldSchema.optional(),
+  final_certificate_expected: StrFieldSchema.optional(),
 }) satisfies z.ZodType<T.DegreeCertificateData>;
 
 /** One drafted requirement with the clauses it rests on. */
@@ -2852,6 +2963,10 @@ export const EmergencyContactDataSchema = z.strictObject({
   name: StrFieldSchema,
   relationship: StrFieldSchema,
   phone: StrFieldSchema,
+  form_reference: StrFieldSchema.optional(),
+  agreed_to_be_named: BoolFieldSchema.optional(),
+  signed: BoolFieldSchema.optional(),
+  signed_date: DateFieldSchema.optional(),
 }) satisfies z.ZodType<T.EmergencyContactData>;
 
 /** Every file of a case upload is settled. Valid with no files (an email with no attachment). */
@@ -2937,6 +3052,8 @@ export const NicDataSchema = z.strictObject({
   sex: SexFieldSchema,
   address: StrFieldSchema,
   issue_date: DateFieldSchema,
+  sides_shown: NicSidesFieldSchema.optional(),
+  photo_visible: BoolFieldSchema.optional(),
 }) satisfies z.ZodType<T.NicData>;
 
 /** An offer letter or contract (REVIEW G04). */
@@ -2952,6 +3069,10 @@ export const OfferContractDataSchema = z.strictObject({
   signed: BoolFieldSchema,
   signed_date: DateFieldSchema,
   pay: PayFieldSchema,
+  pages_initialled: IntFieldSchema.optional(),
+  pages_total: IntFieldSchema.optional(),
+  initialled_every_page: BoolFieldSchema.optional(),
+  esign_certificate: BoolFieldSchema.optional(),
 }) satisfies z.ZodType<T.OfferContractData>;
 
 /** A passport's data page, including the machine-readable lines. */
@@ -3000,6 +3121,7 @@ export const ProposedRouteSchema = z.strictObject({
   items: z.array(ItemStatusSchema),
   reasons: z.array(ReasonSchema).min(1),
   actions: z.array(ProposedActionSchema).optional(),
+  document_suggestions: z.array(DocumentSuggestionSchema).optional(),
 }) satisfies z.ZodType<T.ProposedRoute>;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
@@ -3106,6 +3228,22 @@ export const SignoffDecidedEnvelopeSchema = z.strictObject({
   payload: SignoffDecidedSchema,
 }) satisfies z.ZodType<T.SignoffDecidedEnvelope>;
 
+/**
+ * A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):
+ * a cover letter, CV, transcript, reference or service letter, or a professional certificate.
+ * Nothing but the holder's name is read: a CV's work history is not data Lanyard needs.
+ *
+ * `kind` comes from code (the page's classification) or from a person, never from what the
+ * page says about itself. `other` carries a person's label and is for people only: the reader
+ * and the agent can never set it.
+ */
+export const SupportingDocumentDataSchema = z.strictObject({
+  document_type: z.literal("supporting_document"),
+  holder_name: StrFieldSchema,
+  kind: SupportingKindSchema,
+  label: z.string().min(1).max(60).nullable().default(null),
+}) satisfies z.ZodType<T.SupportingDocumentData>;
+
 /** `GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32). */
 export const ToolListResponseSchema = z.strictObject({
   items: z.array(ToolInfoSchema),
@@ -3186,7 +3324,7 @@ export const CaseRecordSchema = z.strictObject({
 }) satisfies z.ZodType<T.CaseRecord>;
 
 /** Body of `POST /cases/{id}/review`. */
-export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
+export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, FileAsSupportingSchema, LeaveDocumentUnknownSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
 
 /** `GET /admin/clients/{id}/rules`: the client's rule sets, newest version first. */
 export const ClientRulesResponseSchema = z.strictObject({
@@ -3203,7 +3341,7 @@ export const ClientSettingsResponseSchema = z.strictObject({
 }) satisfies z.ZodType<T.ClientSettingsResponse>;
 
 /** The typed data of one document, chosen by `document_type`. */
-export const DocumentDataSchema = z.discriminatedUnion("document_type", [PassportDataSchema, NicDataSchema, BrpDataSchema, ShareCodeResultDataSchema, RightToWorkEvidenceDataSchema, DegreeCertificateDataSchema, PoliceClearanceDataSchema, SignedNdaDataSchema, BackgroundCheckConsentDataSchema, BankDetailsDataSchema, OfferContractDataSchema, EmergencyContactDataSchema, JoinerRosterDataSchema, UnknownDocumentDataSchema]) satisfies z.ZodType<T.DocumentData>;
+export const DocumentDataSchema = z.discriminatedUnion("document_type", [PassportDataSchema, NicDataSchema, BrpDataSchema, ShareCodeResultDataSchema, RightToWorkEvidenceDataSchema, DegreeCertificateDataSchema, PoliceClearanceDataSchema, SignedNdaDataSchema, BackgroundCheckConsentDataSchema, BankDetailsDataSchema, OfferContractDataSchema, EmergencyContactDataSchema, SupportingDocumentDataSchema, JoinerRosterDataSchema, UnknownDocumentDataSchema]) satisfies z.ZodType<T.DocumentData>;
 
 /** Envelope for `case.files_ready`; `case_id` is set when a manual upload names a case. */
 export const FilesReadyEnvelopeSchema = z.strictObject({
@@ -3243,7 +3381,7 @@ export const McpConnectionDetailSchema = z.strictObject({
 }) satisfies z.ZodType<T.McpConnectionDetail>;
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema, RunClientActionSchema]) satisfies z.ZodType<T.ReviewDecision>;
+export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, FileAsSupportingSchema, LeaveDocumentUnknownSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema, RunClientActionSchema]) satisfies z.ZodType<T.ReviewDecision>;
 
 /**
  * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
@@ -3284,7 +3422,13 @@ export const CaseChatTurnSchema = z.strictObject({
   finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
 }) satisfies z.ZodType<T.CaseChatTurn>;
 
-/** One document read from a file: its pages, its typed data and any security flags. */
+/**
+ * One document read from a file: its pages, its typed data and any security flags.
+ *
+ * A document made of several photos of one upload has `parts`, in page order; `file_id` and
+ * `pages` are then its first part, so every reader of those two still works. Evidence carries
+ * its own `file_id`, so a signature found on the second photo cites that photo.
+ */
 export const ExtractionSchema = z.strictObject({
   document_id: z.uuid(),
   file_id: z.uuid(),
@@ -3293,6 +3437,7 @@ export const ExtractionSchema = z.strictObject({
   data: DocumentDataSchema,
   identities_detected: z.number().int().gte(1).default(1),
   security_flags: z.array(SecurityFlagSchema).optional(),
+  parts: z.array(DocumentPartSchema).optional(),
 }) satisfies z.ZodType<T.Extraction>;
 
 /** A person decided something on a case; the workflow resumes the paused thread with it. */
@@ -3360,6 +3505,7 @@ export const CaseDetailSchema = z.strictObject({
   closed_reason: z.string().min(1).max(2000).nullable().default(null),
   rule_set_version: z.number().int().gte(1).nullable().default(null),
   sender_verified: z.boolean().nullable().default(null),
+  document_suggestions: z.array(DocumentSuggestionSchema).optional(),
 }) satisfies z.ZodType<T.CaseDetail>;
 
 /** Envelope for `case.review_decided`. */

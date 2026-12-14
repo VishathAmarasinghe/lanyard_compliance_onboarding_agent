@@ -167,7 +167,8 @@ def forced_reasons(recorder: RunRecorder) -> list[Reason]:
             reasons.append(reason)
             codes.add(code)
 
-    for key, reading in recorder.readings.items():
+    for reading in recorder.unique_readings():
+        key = reading.file_id
         for note in reading.all_notes:
             if note.code is NoteCode.SECURITY:
                 add(
@@ -502,7 +503,7 @@ class AgentHarness:
             prompts[used.fallback.name] = used.fallback.version
         for name, version in ledger.prompt_versions.items():
             prompts[name] = version
-        for reading in recorder.readings.values():
+        for reading in recorder.unique_readings():
             for document in reading.documents:
                 for ref in document.prompts:
                     prompt_name, _, prompt_version = ref.rpartition("@")

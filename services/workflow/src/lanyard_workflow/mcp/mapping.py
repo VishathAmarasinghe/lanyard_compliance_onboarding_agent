@@ -166,7 +166,9 @@ async def load_case_values(conn: Any, case_id: str) -> CaseValues | None:
             location=row.location,
             placement_ref=row.external_ref,
         ),
-        documents=document_values(x for group in stored.values() for x in group),
+        documents=document_values(
+            {x.document_id: x for group in stored.values() for x in group}.values()
+        ),
     )
 
 

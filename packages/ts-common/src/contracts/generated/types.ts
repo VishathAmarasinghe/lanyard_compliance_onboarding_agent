@@ -323,6 +323,24 @@ export interface AutomationSwitch {
   note?: string | null;
 }
 
+/**
+ * What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional
+ * certificate, or the Registrar's letter confirming the degree was completed.
+ */
+export type AwardStatus = "final" | "provisional" | "completion_letter";
+
+/** Whether degree evidence is final, provisional or a completion letter. */
+export interface AwardStatusField {
+  value?: AwardStatus | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
+}
+
 /** A background-check consent form. */
 export interface BackgroundCheckConsentData {
   document_type: "background_check_consent";
@@ -749,6 +767,8 @@ export interface CaseDetail {
   rule_set_version?: number | null;
   /** Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email. */
   sender_verified?: boolean | null;
+  /** What the agent thinks each still-unknown document is (SPEC-37). */
+  document_suggestions?: Array<DocumentSuggestion>;
 }
 
 /** One entry of the case's append-only history. */
@@ -811,7 +831,7 @@ export interface CaseRecord {
 }
 
 /** Body of `POST /cases/{id}/review`. */
-export type CaseReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType;
+export type CaseReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | FileAsSupporting | LeaveDocumentUnknown;
 
 /** The seven case states (architecture section 8). Only the workflow changes state. */
 export type CaseState = "received" | "checking" | "waiting_on_candidate" | "needs_review" | "client_signoff" | "ready" | "closed";
@@ -1155,6 +1175,12 @@ export interface DegreeCertificateData {
   university: StrField;
   award_date: DateField;
   certificate_number: StrField;
+  /** final, provisional, or completion_letter for the Registrar's letter confirming the degree was completed (SPEC-37). */
+  award_status?: AwardStatusField;
+  /** The date the degree took effect or was completed. */
+  completion_date?: DateField;
+  /** When the final certificate is due, as printed, e.g. 'March 2027 convocation'. */
+  final_certificate_expected?: StrField;
 }
 
 /** One line of the diff against the rules in force. */
@@ -1170,14 +1196,55 @@ export interface DiffEntry {
 }
 
 /** The typed data of one document, chosen by `document_type`. */
-export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | JoinerRosterData | UnknownDocumentData;
+export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | SupportingDocumentData | JoinerRosterData | UnknownDocumentData;
+
+/**
+ * One file's pages of a document that spans several files (SPEC-37): the photos of one
+ * form sent as separate pictures.
+ */
+export interface DocumentPart {
+  file_id: string;
+  pages: Array<number>;
+}
+
+/** One file of a document that spans several files (SPEC-37). */
+export interface DocumentPartSummary {
+  file_id: string;
+  filename: string;
+  pages: Array<number>;
+}
 
 /** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
 export interface DocumentRescanRequest {
   reason: string;
 }
 
-/** A document on a case: a passed file, or one document split out of it. */
+/**
+ * What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same
+ * as a reason: it changes no state and no gate reason. A person files the page, or not.
+ *
+ * Defined here, beside `Reason`, because both the proposal and the case detail carry it.
+ */
+export interface DocumentSuggestion {
+  /** The document still `unknown` at the end of the run. */
+  document_id: string;
+  /** What the agent thinks it is, with no personal details, at most 60 characters. */
+  label: string;
+  /** The matching supporting kind, or none when it fits no kind. */
+  kind?: SupportingKind | null;
+  /** The page holds health, pay or family details. */
+  sensitive?: boolean;
+  /** One or two sentences citing what on the page shows it. */
+  reason: string;
+  citations: Array<string>;
+}
+
+/**
+ * A document on a case: a passed file, or one document split out of it.
+ *
+ * A document made of several photos lists them in `parts`, in page order; `file_id`,
+ * `filename` and `pages` are then its first part.
+ */
 export interface DocumentSummary {
   document_id: string;
   file_id: string;
@@ -1187,10 +1254,18 @@ export interface DocumentSummary {
   /** For example 'rotated', 'glare', 'low light'. */
   quality_notes?: Array<string>;
   name_mismatch?: boolean;
+  /** For a supporting document: what kind it is. */
+  supporting_kind?: SupportingKind | null;
+  /** A person's label for a supporting document of kind 'other'. */
+  supporting_label?: string | null;
+  /** For degree evidence: final, provisional or completion letter. */
+  award_status?: "final" | "provisional" | "completion_letter" | null;
+  /** Set only when the document spans several files. */
+  parts?: Array<DocumentPartSummary>;
 }
 
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
-export type DocumentType = "passport" | "nic" | "brp" | "share_code_result" | "right_to_work_evidence" | "degree_certificate" | "police_clearance" | "signed_nda" | "background_check_consent" | "bank_details" | "offer_contract" | "emergency_contact" | "joiner_roster" | "unknown";
+export type DocumentType = "passport" | "nic" | "brp" | "share_code_result" | "right_to_work_evidence" | "degree_certificate" | "police_clearance" | "signed_nda" | "background_check_consent" | "bank_details" | "offer_contract" | "emergency_contact" | "supporting_document" | "joiner_roster" | "unknown";
 
 /**
  * A clause a drafted requirement or a policy point rests on, with the words it quotes.
@@ -1278,6 +1353,14 @@ export interface EmergencyContactData {
   relationship: StrField;
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   phone: StrField;
+  /** The form's reference, for example 'TB-F-03'. */
+  form_reference?: StrField;
+  /** The contact agreed to be named, as the form says. */
+  agreed_to_be_named?: BoolField;
+  /** The candidate signed the form's declaration. */
+  signed?: BoolField;
+  /** The date beside the declaration's signature. */
+  signed_date?: DateField;
 }
 
 export interface EndPayload {
@@ -1331,7 +1414,13 @@ export interface Evidence {
 /** What the evidence points at: a file, or the body of the email (REVIEW G05). */
 export type EvidenceSource = "file" | "email_body";
 
-/** One document read from a file: its pages, its typed data and any security flags. */
+/**
+ * One document read from a file: its pages, its typed data and any security flags.
+ *
+ * A document made of several photos of one upload has `parts`, in page order; `file_id` and
+ * `pages` are then its first part, so every reader of those two still works. Evidence carries
+ * its own `file_id`, so a signature found on the second photo cites that photo.
+ */
 export interface Extraction {
   document_id: string;
   file_id: string;
@@ -1341,6 +1430,8 @@ export interface Extraction {
   /** More than one means several people's documents in one file. */
   identities_detected?: number;
   security_flags?: Array<SecurityFlag>;
+  /** Set only when the document spans several files; the first is `file_id`. */
+  parts?: Array<DocumentPart>;
 }
 
 /** A file that did not pass the scan, with its reason. */
@@ -1394,6 +1485,20 @@ export interface FieldProblem {
 
 /** Whether a value was read. The PRD's "missing" is `not_found` (REVIEW C02). */
 export type FieldStatus = "found" | "not_found" | "unreadable";
+
+/**
+ * A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+ * again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+ * chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+ * by the workflow and recorded with the answer (`document_filed`), never taken from here.
+ */
+export interface FileAsSupporting {
+  kind: "file_as_supporting";
+  document_id: string;
+  supporting_kind: SupportingKind;
+  /** Required for 'other'. */
+  label?: string | null;
+}
 
 /** Where a file came from inside an email or upload. */
 export type FileSource = "attachment" | "inline_image" | "archive_member" | "forwarded_attachment" | "manual_upload";
@@ -1543,6 +1648,18 @@ export interface InheritedItem {
   layer: "country" | "agency";
   version: number;
   title: string;
+}
+
+/** An extracted whole number, such as a count of pages. */
+export interface IntField {
+  value?: number | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
 }
 
 /** One file of a manual upload or an email. */
@@ -1790,6 +1907,15 @@ export interface KnowledgeUploadResponse {
 
 /** The queue lane a case runs on (ADR-007: lanes, not message priorities). */
 export type Lane = "urgent" | "normal" | "bulk";
+
+/**
+ * A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+ * changes, and the answer is recorded with the suggestion it answered.
+ */
+export interface LeaveDocumentUnknown {
+  kind: "leave_document_unknown";
+  document_id: string;
+}
 
 /** A link in an email body: only its host and kind are kept, never the full URL. */
 export interface LinkFound {
@@ -2312,6 +2438,25 @@ export interface NicData {
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   address: StrField;
   issue_date: DateField;
+  /** front, back or both: the name and number are on the front, the address and issue date on the back (SPEC-37). */
+  sides_shown?: NicSidesField;
+  /** The holder's photo is shown and not obscured. */
+  photo_visible?: BoolField;
+}
+
+/** Which sides of an identity card the image shows (SPEC-37). */
+export type NicSides = "front" | "back" | "both";
+
+/** Which sides of an identity card are shown. */
+export interface NicSidesField {
+  value?: NicSides | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
 }
 
 /** Post a message to a Slack channel. The text is masked before it is sent. */
@@ -2335,6 +2480,14 @@ export interface OfferContractData {
   signed_date: DateField;
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   pay: PayField;
+  /** How many pages carry the candidate's initials. */
+  pages_initialled?: IntField;
+  /** How many pages the contract has. */
+  pages_total?: IntField;
+  /** Derived by code from the initials marks, never asked of the model. */
+  initialled_every_page?: BoolField;
+  /** An e-signature certificate of completion is part of the document. */
+  esign_certificate?: BoolField;
 }
 
 /** A file that passed every check; its clean copy is in the clean bucket. */
@@ -2680,6 +2833,8 @@ export interface ProposedRoute {
   items: Array<ItemStatus>;
   reasons: Array<Reason>;
   actions?: Array<ProposedAction>;
+  /** What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason. */
+  document_suggestions?: Array<DocumentSuggestion>;
 }
 
 /** `GET /readyz`: the API is ready only when every dependency is. */
@@ -2923,7 +3078,7 @@ export interface ReviewDecidedEnvelope {
 }
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument | RunClientAction;
+export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | FileAsSupporting | LeaveDocumentUnknown | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument | RunClientAction;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export interface RightToWorkEvidenceData {
@@ -3448,6 +3603,30 @@ export interface StrField {
   /** Computed by code from the checks; the gate uses it. */
   confidence: number;
 }
+
+/**
+ * A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):
+ * a cover letter, CV, transcript, reference or service letter, or a professional certificate.
+ * Nothing but the holder's name is read: a CV's work history is not data Lanyard needs.
+ *
+ * `kind` comes from code (the page's classification) or from a person, never from what the
+ * page says about itself. `other` carries a person's label and is for people only: the reader
+ * and the agent can never set it.
+ */
+export interface SupportingDocumentData {
+  document_type: "supporting_document";
+  holder_name: StrField;
+  kind: SupportingKind;
+  /** Only with kind 'other'. */
+  label?: string | null;
+}
+
+/**
+ * What a supporting document is (SPEC-37). A closed list kept in code, so page text can
+ * never add to it. The reader and the agent may set the first six; only a person may set
+ * `other`, with a short label of their own.
+ */
+export type SupportingKind = "cover_letter" | "cv" | "academic_transcript" | "reference_letter" | "service_letter" | "professional_certificate" | "other";
 
 /** A scheduled job is due; it resumes the case's thread. */
 export interface TimerFired {

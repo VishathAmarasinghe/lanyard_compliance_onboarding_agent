@@ -182,8 +182,12 @@ export const api = {
   case: (id: string, signal?: AbortSignal) =>
     request(`/cases/${enc(id)}`, CaseDetailSchema, { signal }),
   caseRecord: (id: string) => request(`/cases/${enc(id)}/record`, CaseRecordSchema),
-  documentUrl: (caseId: string, documentId: string) =>
-    request(`/cases/${enc(caseId)}/documents/${enc(documentId)}/url`, SignedUrlResponseSchema),
+  documentUrl: (caseId: string, documentId: string, partFileId?: string) =>
+    request(
+      `/cases/${enc(caseId)}/documents/${enc(documentId)}/url` +
+        (partFileId ? `?part=${enc(partFileId)}` : ""),
+      SignedUrlResponseSchema,
+    ),
   review: (caseId: string, decision: CaseReviewDecision) =>
     request(`/cases/${enc(caseId)}/review`, DecisionAcceptedSchema, {
       method: "POST",

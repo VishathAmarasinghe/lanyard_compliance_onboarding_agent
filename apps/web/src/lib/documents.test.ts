@@ -1,7 +1,7 @@
 import type { DocumentSummary } from "@lanyard/ts-common/contracts";
 import { describe, expect, it } from "vitest";
 
-import { documentLabel, firstPage, groupByFile, pageRange } from "./documents";
+import { documentLabel, documentName, firstPage, groupByFile, pageRange } from "./documents";
 
 function doc(
   id: string,
@@ -37,6 +37,53 @@ describe("a case's documents on screen", () => {
     expect(documentLabel({ document_type: "unknown", pages: [2, 3] })).toBe(
       "Unidentified · pp. 2–3",
     );
+  });
+
+  it("names supporting documents by kind and degrees by award status (SPEC-37)", () => {
+    const supporting = { document_type: "supporting_document" as const, pages: [1] };
+    expect(documentLabel({ ...supporting, supporting_kind: "cover_letter" })).toBe(
+      "Cover letter · p. 1",
+    );
+    expect(documentLabel({ ...supporting, pages: [2, 3], supporting_kind: "cv" })).toBe(
+      "CV · pp. 2–3",
+    );
+    expect(
+      documentLabel({
+        ...supporting,
+        supporting_kind: "other",
+        supporting_label: "Proof of address",
+      }),
+    ).toBe("Proof of address · p. 1");
+    expect(
+      documentLabel({
+        document_type: "degree_certificate",
+        pages: [5],
+        award_status: "provisional",
+      }),
+    ).toBe("Degree certificate (provisional) · p. 5");
+    expect(
+      documentLabel({
+        document_type: "degree_certificate",
+        pages: [6],
+        award_status: "completion_letter",
+      }),
+    ).toBe("Registrar's letter · p. 6");
+    expect(documentName({ document_type: "degree_certificate", pages: [5] })).toBe(
+      "Degree certificate",
+    );
+  });
+
+  it("names a document across photos by its number of photos", () => {
+    expect(
+      documentLabel({
+        document_type: "emergency_contact",
+        pages: [1],
+        parts: [
+          { file_id: "a", filename: "IMG_4419.HEIC", pages: [1] },
+          { file_id: "b", filename: "IMG_4420.HEIC", pages: [1] },
+        ],
+      }),
+    ).toBe("Emergency contact · 2 photos");
   });
 
   it("groups documents under the file they came from, in page order", () => {

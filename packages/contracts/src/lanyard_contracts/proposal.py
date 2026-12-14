@@ -12,7 +12,7 @@ from typing import Annotated, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from lanyard_contracts.case import ItemState, ItemStatus, Reason, Route
+from lanyard_contracts.case import DocumentSuggestion, ItemState, ItemStatus, Reason, Route
 from lanyard_contracts.common import (
     ActionType,
     CitationId,
@@ -230,6 +230,11 @@ class ProposedRoute(ContractModel):
     items: list[ItemStatus]
     reasons: list[Reason] = Field(min_length=1)
     actions: list[ProposedAction] = Field(default_factory=list)
+    document_suggestions: list[DocumentSuggestion] = Field(
+        default_factory=list,
+        description="What the agent thinks each still-unknown document is; people decide "
+        "(SPEC-37). Never changes the route or a reason.",
+    )
 
     @model_validator(mode="after")
     def _items_are_unique(self) -> Self:
@@ -244,6 +249,7 @@ __all__ = [
     "VERIFIER_OBJECTION",
     "VERIFIER_UNAVAILABLE",
     "AgentReasonCode",
+    "DocumentSuggestion",
     "ItemState",
     "ItemStatus",
     "ProposedAction",

@@ -52,13 +52,13 @@ def extraction_for(ctx: ToolContext, raw_id: str) -> tuple[UUID, Extraction]:
     if key in recorder.extractions:
         return key, recorder.extractions[key]
     document = services_of(ctx).facts.document(key)
-    reading = recorder.readings.get(document.file_id) if document is not None else None
-    if reading is None:
+    if document is None or document.file_id not in recorder.readings:
         raise ToolError("read the document with read_document before checking it")
-    if len(reading.documents) != 1:
-        ids = ", ".join(str(d.extraction.document_id) for d in reading.documents) or "none"
+    documents = recorder.documents_of_file(document.file_id)
+    if len(documents) != 1:
+        ids = ", ".join(str(d.document_id) for d in documents) or "none"
         raise ToolError(f"that file holds several documents; use one of: {ids}")
-    extraction = reading.documents[0].extraction
+    extraction = documents[0]
     return extraction.document_id, extraction
 
 

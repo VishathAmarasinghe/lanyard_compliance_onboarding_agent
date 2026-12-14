@@ -177,7 +177,11 @@ export async function decideCase(
       if (!placement) throw new HttpProblem(422, "That placement does not exist or is not yours.");
       break;
     }
-    case "set_document_type": {
+    case "set_document_type":
+    case "file_as_supporting":
+    case "leave_document_unknown": {
+      // Naming, filing as supporting (SPEC-37) or leaving unknown: any decider, on an unknown
+      // document of an open case. The workflow checks again when it applies the decision.
       requireState(row, OPEN, "Naming a document");
       const document = await trx
         .selectFrom("api_case_documents")

@@ -11,10 +11,14 @@
 import type {
   CaseActionProposal,
   CaseDetail,
+  CaseReviewDecision,
+  DocumentSuggestion,
+  DocumentSummary,
   DocumentType,
   Reason,
   RtwMethod,
   RtwResult,
+  SupportingKind,
   UserRole,
 } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,13 +41,16 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
+import { DOCUMENT_TYPE_LABEL, documentLabel, SUPPORTING_KIND_LABEL } from "@/lib/documents";
 import { ApiError } from "@/lib/api/errors";
 import { confidenceText, confidenceTone, fieldsOf, type FieldView } from "@/lib/fields";
 import {
@@ -72,6 +79,16 @@ const DOCUMENT_TYPES: DocumentType[] = [
   "bank_details",
   "offer_contract",
   "emergency_contact",
+];
+
+const SUPPORTING_KINDS: SupportingKind[] = [
+  "cover_letter",
+  "cv",
+  "academic_transcript",
+  "reference_letter",
+  "service_letter",
+  "professional_certificate",
+  "other",
 ];
 
 function problemText(error: unknown): string {
@@ -451,21 +468,147 @@ function Triage({ detail }: { detail: CaseDetail }) {
   );
 }
 
+/** A choice in the type picker: a required-document type (read again with that schema), or a
+ * supporting kind (filed, never read again; `other` takes a person's label). SPEC-37. */
+type Choice = { type: DocumentType } | { kind: SupportingKind };
+
+function choiceOf(value: string): Choice | null {
+  const [what, name] = value.split(":");
+  if (what === "type" && name) return { type: name as DocumentType };
+  if (what === "kind" && name) return { kind: name as SupportingKind };
+  return null;
+}
+
+function UnknownDocument({
+  caseId,
+  document,
+  suggestion,
+}: {
+  caseId: string;
+  document: DocumentSummary;
+  suggestion: DocumentSuggestion | undefined;
+}) {
+  const [value, setValue] = useState("");
+  const [label, setLabel] = useState("");
+  const choice = choiceOf(value);
+  const needsLabel = choice !== null && "kind" in choice && choice.kind === "other";
+  const trimmed = label.trim();
+  const mutation = useMutation({
+    mutationFn: (decision: CaseReviewDecision) => api.review(caseId, decision),
+    ...useDecision(caseId, () => toast.success("Your answer was sent; the case moves on.")),
+  });
+  const file = (kind: SupportingKind, text: string | null) =>
+    mutation.mutate({
+      kind: "file_as_supporting",
+      document_id: document.document_id,
+      supporting_kind: kind,
+      label: kind === "other" ? text : null,
+    });
+  const submit = () => {
+    if (!choice) return;
+    if ("type" in choice) {
+      mutation.mutate({
+        kind: "set_document_type",
+        document_id: document.document_id,
+        document_type: choice.type,
+      });
+    } else {
+      file(choice.kind, trimmed);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-2" data-testid="unknown-document">
+      <span className="text-xs text-muted-foreground">
+        {document.filename} · {documentLabel(document)}
+      </span>
+      {suggestion && (
+        <div className="flex flex-col gap-1 rounded-md bg-muted/40 p-2" data-testid="suggestion">
+          <span className="flex flex-wrap items-center gap-2">
+            <Sparkles className="size-3.5" />
+            <span>
+              Suggested: <strong>{suggestion.label}</strong>
+            </span>
+            {suggestion.sensitive && <ToneBadge tone="warning">Sensitive</ToneBadge>}
+          </span>
+          <span className="text-xs text-muted-foreground">{suggestion.reason}</span>
+          <span className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={mutation.isPending}
+              onClick={() =>
+                file(suggestion.kind ?? "other", suggestion.kind ? null : suggestion.label)
+              }
+            >
+              File as {suggestion.kind ? SUPPORTING_KIND_LABEL[suggestion.kind] : "supporting"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={mutation.isPending}
+              onClick={() =>
+                mutation.mutate({
+                  kind: "leave_document_unknown",
+                  document_id: document.document_id,
+                })
+              }
+            >
+              Leave unknown
+            </Button>
+          </span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={value} onValueChange={setValue}>
+          <SelectTrigger className="w-64" aria-label="Set type">
+            <SelectValue placeholder="Set type…" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectLabel>Required documents (read again)</SelectLabel>
+              {DOCUMENT_TYPES.map((t) => (
+                <SelectItem key={t} value={`type:${t}`}>
+                  {DOCUMENT_TYPE_LABEL[t]}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectGroup>
+              <SelectLabel>Supporting documents (kept on file)</SelectLabel>
+              {SUPPORTING_KINDS.map((k) => (
+                <SelectItem key={k} value={`kind:${k}`}>
+                  {SUPPORTING_KIND_LABEL[k]}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        {needsLabel && (
+          <Input
+            className="w-56"
+            maxLength={60}
+            aria-label="What it is"
+            placeholder="What it is, e.g. Proof of address"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        )}
+        <Button
+          size="sm"
+          disabled={!choice || (needsLabel && !trimmed) || mutation.isPending}
+          onClick={submit}
+        >
+          {choice && "kind" in choice ? "File as supporting" : "Read as this type"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function UnknownDocuments({ detail }: { detail: CaseDetail }) {
   const unknown = (detail.documents ?? []).filter((d) => d.document_type === "unknown");
-  const [types, setTypes] = useState<Record<string, DocumentType>>({});
-  const mutation = useMutation({
-    mutationFn: (documentId: string) =>
-      api.review(detail.case_id, {
-        kind: "set_document_type",
-        document_id: documentId,
-        document_type: types[documentId] ?? "passport",
-      }),
-    ...useDecision(detail.case_id, () =>
-      toast.success("Document named; it is read again with that schema."),
-    ),
-  });
   if (unknown.length === 0) return null;
+  const suggestions = new Map(
+    (detail.document_suggestions ?? []).map((s) => [s.document_id, s] as const),
+  );
   return (
     <Card data-testid="unknown-documents">
       <CardHeader className="pb-2">
@@ -473,31 +616,12 @@ function UnknownDocuments({ detail }: { detail: CaseDetail }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         {unknown.map((d) => (
-          <div key={d.document_id} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-40">{d.filename}</span>
-            <Select
-              value={types[d.document_id] ?? ""}
-              onValueChange={(v) => setTypes({ ...types, [d.document_id]: v as DocumentType })}
-            >
-              <SelectTrigger className="w-60">
-                <SelectValue placeholder="Document type" />
-              </SelectTrigger>
-              <SelectContent>
-                {DOCUMENT_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {t.replaceAll("_", " ")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              disabled={!types[d.document_id] || mutation.isPending}
-              onClick={() => mutation.mutate(d.document_id)}
-            >
-              Read as this type
-            </Button>
-          </div>
+          <UnknownDocument
+            key={d.document_id}
+            caseId={detail.case_id}
+            document={d}
+            suggestion={suggestions.get(d.document_id)}
+          />
         ))}
       </CardContent>
     </Card>
@@ -726,6 +850,7 @@ export function ReviewView({ caseId, role }: { caseId: string; role: UserRole })
                             setSelected(field.documentId);
                             setHighlight({
                               documentId: field.documentId,
+                              fileId: field.fileId,
                               page: field.page,
                               bbox: field.bbox,
                               label: field.label,

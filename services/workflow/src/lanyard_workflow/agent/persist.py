@@ -155,8 +155,10 @@ async def _store_readings(
     recorder: RunRecorder = run.recorder
     by_file = {d.file_id: d for d in facts.documents}
     read_files: list[str] = []
-    for key, reading in recorder.readings.items():
-        if key in facts.stored_extractions:
+    # The photos of one set share one reading (SPEC-37): each reading is stored once.
+    for reading in recorder.unique_readings():
+        key = reading.file_id
+        if all(f in facts.stored_extractions for f in reading.file_ids):
             continue  # read in an earlier pass; nothing new to store
         document = by_file.get(key)
         if document is None:
@@ -175,31 +177,44 @@ async def _store_readings(
                     },
                 )
             continue
-        read_files.append(str(key))
+        read_files.extend(str(f) for f in reading.file_ids)
         new_ids = []
+        covered: set[uuid.UUID] = set()
         for doc in reading.documents:
             extraction = doc.extraction
             new_ids.append(extraction.document_id)
+            covered.update(extraction.file_ids)
+            # A document across photos is stored on its first photo, with every photo in
+            # `parts` (SPEC-37); `file_id` and `pages` are the first part's.
+            owner = by_file.get(extraction.file_id, document)
+            parts = (
+                json.dumps([json.loads(p.model_dump_json()) for p in extraction.parts])
+                if extraction.parts
+                else None
+            )
             await conn.execute(
                 text(
                     """
                     INSERT INTO documents (id, tenant_id, case_id, file_id, sha256, document_type,
-                                           pages, clean_key, quality_notes)
-                    VALUES (:id, :tenant, :case, :file, :sha, :type, :pages, :key, :notes)
+                                           pages, clean_key, quality_notes, parts)
+                    VALUES (:id, :tenant, :case, :file, :sha, :type, :pages, :key, :notes,
+                            CAST(:parts AS jsonb))
                     ON CONFLICT (id) DO UPDATE SET document_type = EXCLUDED.document_type,
-                                                   pages = EXCLUDED.pages
+                                                   pages = EXCLUDED.pages,
+                                                   parts = EXCLUDED.parts
                     """
                 ),
                 {
                     "id": extraction.document_id,
                     "tenant": facts.tenant_id,
                     "case": facts.case_id,
-                    "file": key,
-                    "sha": document.sha256,
+                    "file": owner.file_id,
+                    "sha": owner.sha256,
                     "type": extraction.data.document_type.value,
                     "pages": list(extraction.pages),
-                    "key": document.clean_key,
+                    "key": owner.clean_key,
                     "notes": [n.code.value for n in doc.notes][:20],
+                    "parts": parts,
                 },
             )
             await conn.execute(
@@ -231,9 +246,12 @@ async def _store_readings(
                     "conf": lowest_confidence(extraction),
                 },
             )
-        placeholder = placeholder_document_id(key)
-        if placeholder not in new_ids and new_ids:
-            # The file's single placeholder row is replaced by the documents read from it.
+        for file_id in sorted(covered & set(reading.file_ids)):
+            placeholder = placeholder_document_id(file_id)
+            if placeholder in new_ids:
+                continue
+            # A file's single placeholder row is replaced by the documents read from it (a
+            # photo no document covers keeps its placeholder, and is read again next pass).
             await conn.execute(
                 text(
                     "DELETE FROM documents d WHERE d.id = :id AND NOT EXISTS "
@@ -262,7 +280,7 @@ async def persist_pass(
 
     pages = {
         d.extraction.document_id: (d.extraction.file_id, tuple(d.extraction.pages))
-        for reading in run.recorder.readings.values()
+        for reading in run.recorder.unique_readings()
         for d in reading.documents
     }
     moved = await split_people(conn, case, summary.pass_number)

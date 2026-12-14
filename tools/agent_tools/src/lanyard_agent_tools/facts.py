@@ -187,6 +187,36 @@ class CaseFacts:
                 return doc
         return None
 
+    def photo_set(self, document: CaseDocument) -> tuple[CaseDocument, ...]:
+        """The photos read together with this one (SPEC-37): every image of the same upload
+        that a coordinator has not typed and no earlier pass has read, in file order. A photo
+        outside any set (a PDF, a typed or already-read photo, a lone photo) is its own set.
+        Photos of two uploads are never one set."""
+
+        def joinable(doc: CaseDocument) -> bool:
+            return (
+                doc.true_type.startswith("image/")
+                and doc.type_override is None
+                and doc.upload_id is not None
+                and doc.file_id not in self.stored_extractions
+            )
+
+        if not joinable(document):
+            return (document,)
+        members = tuple(
+            d for d in self.documents if joinable(d) and d.upload_id == document.upload_id
+        )
+        return members if len(members) > 1 else (document,)
+
+    @property
+    def stored_documents(self) -> tuple[Extraction, ...]:
+        """Every stored extraction once (one spanning two photos is stored under both)."""
+        seen: dict[UUID, Extraction] = {}
+        for extractions in self.stored_extractions.values():
+            for extraction in extractions:
+                seen.setdefault(extraction.document_id, extraction)
+        return tuple(seen.values())
+
     @property
     def harness_citations(self) -> frozenset[str]:
         """Evidence IDs the harness itself vouches for: refused files, links, the empty case,

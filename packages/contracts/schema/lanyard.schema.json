@@ -1639,6 +1639,72 @@
       "title": "AutomationSwitch",
       "type": "object"
     },
+    "AwardStatus": {
+      "description": "What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional\ncertificate, or the Registrar's letter confirming the degree was completed.",
+      "enum": [
+        "final",
+        "provisional",
+        "completion_letter"
+      ],
+      "title": "AwardStatus",
+      "type": "string"
+    },
+    "AwardStatusField": {
+      "additionalProperties": false,
+      "description": "Whether degree evidence is final, provisional or a completion letter.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AwardStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "AwardStatusField",
+      "type": "object"
+    },
     "BackgroundCheckConsentData": {
       "additionalProperties": false,
       "description": "A background-check consent form.",
@@ -3696,6 +3762,13 @@
           ],
           "default": null,
           "description": "Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email."
+        },
+        "document_suggestions": {
+          "description": "What the agent thinks each still-unknown document is (SPEC-37).",
+          "items": {
+            "$ref": "#/$defs/DocumentSuggestion"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -3978,6 +4051,8 @@
           "ask_for_more": "#/$defs/AskForMore",
           "assign_placement": "#/$defs/AssignPlacement",
           "decide_reasons": "#/$defs/DecideReasons",
+          "file_as_supporting": "#/$defs/FileAsSupporting",
+          "leave_document_unknown": "#/$defs/LeaveDocumentUnknown",
           "reject": "#/$defs/RejectCase",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
@@ -4002,6 +4077,12 @@
         },
         {
           "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/FileAsSupporting"
+        },
+        {
+          "$ref": "#/$defs/LeaveDocumentUnknown"
         }
       ],
       "title": "CaseReviewDecision"
@@ -5374,6 +5455,18 @@
         },
         "certificate_number": {
           "$ref": "#/$defs/StrField"
+        },
+        "award_status": {
+          "$ref": "#/$defs/AwardStatusField",
+          "description": "final, provisional, or completion_letter for the Registrar's letter confirming the degree was completed (SPEC-37)."
+        },
+        "completion_date": {
+          "$ref": "#/$defs/DateField",
+          "description": "The date the degree took effect or was completed."
+        },
+        "final_certificate_expected": {
+          "$ref": "#/$defs/StrField",
+          "description": "When the final certificate is due, as printed, e.g. 'March 2027 convocation'."
         }
       },
       "required": [
@@ -5462,6 +5555,7 @@
           "right_to_work_evidence": "#/$defs/RightToWorkEvidenceData",
           "share_code_result": "#/$defs/ShareCodeResultData",
           "signed_nda": "#/$defs/SignedNdaData",
+          "supporting_document": "#/$defs/SupportingDocumentData",
           "unknown": "#/$defs/UnknownDocumentData"
         },
         "propertyName": "document_type"
@@ -5504,6 +5598,9 @@
           "$ref": "#/$defs/EmergencyContactData"
         },
         {
+          "$ref": "#/$defs/SupportingDocumentData"
+        },
+        {
           "$ref": "#/$defs/JoinerRosterData"
         },
         {
@@ -5511,6 +5608,62 @@
         }
       ],
       "title": "DocumentData"
+    },
+    "DocumentPart": {
+      "additionalProperties": false,
+      "description": "One file's pages of a document that spans several files (SPEC-37): the photos of one\nform sent as separate pictures.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_id",
+        "pages"
+      ],
+      "title": "DocumentPart",
+      "type": "object"
+    },
+    "DocumentPartSummary": {
+      "additionalProperties": false,
+      "description": "One file of a document that spans several files (SPEC-37).",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "pages"
+      ],
+      "title": "DocumentPartSummary",
+      "type": "object"
     },
     "DocumentRescanRequest": {
       "additionalProperties": false,
@@ -5528,9 +5681,67 @@
       "title": "DocumentRescanRequest",
       "type": "object"
     },
+    "DocumentSuggestion": {
+      "additionalProperties": false,
+      "description": "What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same\nas a reason: it changes no state and no gate reason. A person files the page, or not.\n\nDefined here, beside `Reason`, because both the proposal and the case detail carry it.",
+      "properties": {
+        "document_id": {
+          "description": "The document still `unknown` at the end of the run.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the agent thinks it is, with no personal details, at most 60 characters.",
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SupportingKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The matching supporting kind, or none when it fits no kind."
+        },
+        "sensitive": {
+          "default": false,
+          "description": "The page holds health, pay or family details.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "One or two sentences citing what on the page shows it.",
+          "maxLength": 600,
+          "minLength": 5,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "description": "A retrieved chunk ID or a code-check ID.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "label",
+        "reason",
+        "citations"
+      ],
+      "title": "DocumentSuggestion",
+      "type": "object"
+    },
     "DocumentSummary": {
       "additionalProperties": false,
-      "description": "A document on a case: a passed file, or one document split out of it.",
+      "description": "A document on a case: a passed file, or one document split out of it.\n\nA document made of several photos lists them in `parts`, in page order; `file_id`,\n`filename` and `pages` are then its first part.",
       "properties": {
         "document_id": {
           "format": "uuid",
@@ -5569,6 +5780,57 @@
         "name_mismatch": {
           "default": false,
           "type": "boolean"
+        },
+        "supporting_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SupportingKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For a supporting document: what kind it is."
+        },
+        "supporting_label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A person's label for a supporting document of kind 'other'."
+        },
+        "award_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "final",
+                "provisional",
+                "completion_letter"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For degree evidence: final, provisional or completion letter."
+        },
+        "parts": {
+          "description": "Set only when the document spans several files.",
+          "items": {
+            "$ref": "#/$defs/DocumentPartSummary"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -5596,6 +5858,7 @@
         "bank_details",
         "offer_contract",
         "emergency_contact",
+        "supporting_document",
         "joiner_roster",
         "unknown"
       ],
@@ -6029,6 +6292,22 @@
         "phone": {
           "$ref": "#/$defs/StrField",
           "x-lanyard-sensitive": true
+        },
+        "form_reference": {
+          "$ref": "#/$defs/StrField",
+          "description": "The form's reference, for example 'TB-F-03'."
+        },
+        "agreed_to_be_named": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The contact agreed to be named, as the form says."
+        },
+        "signed": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The candidate signed the form's declaration."
+        },
+        "signed_date": {
+          "$ref": "#/$defs/DateField",
+          "description": "The date beside the declaration's signature."
         }
       },
       "required": [
@@ -6333,7 +6612,7 @@
     },
     "Extraction": {
       "additionalProperties": false,
-      "description": "One document read from a file: its pages, its typed data and any security flags.",
+      "description": "One document read from a file: its pages, its typed data and any security flags.\n\nA document made of several photos of one upload has `parts`, in page order; `file_id` and\n`pages` are then its first part, so every reader of those two still works. Evidence carries\nits own `file_id`, so a signature found on the second photo cites that photo.",
       "properties": {
         "document_id": {
           "format": "uuid",
@@ -6369,6 +6648,13 @@
         "security_flags": {
           "items": {
             "$ref": "#/$defs/SecurityFlag"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "description": "Set only when the document spans several files; the first is `file_id`.",
+          "items": {
+            "$ref": "#/$defs/DocumentPart"
           },
           "type": "array"
         }
@@ -6626,6 +6912,45 @@
       ],
       "title": "FieldStatus",
       "type": "string"
+    },
+    "FileAsSupporting": {
+      "additionalProperties": false,
+      "description": "A person files an `unknown` document as a supporting document (SPEC-37): it is not read\nagain; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be\nchosen, `other` with the person's own label. The agent's suggestion it answers is looked up\nby the workflow and recorded with the answer (`document_filed`), never taken from here.",
+      "properties": {
+        "kind": {
+          "const": "file_as_supporting",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "supporting_kind": {
+          "$ref": "#/$defs/SupportingKind"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for 'other'."
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "supporting_kind"
+      ],
+      "title": "FileAsSupporting",
+      "type": "object"
     },
     "FileSource": {
       "description": "Where a file came from inside an email or upload.",
@@ -7246,6 +7571,62 @@
         "title"
       ],
       "title": "InheritedItem",
+      "type": "object"
+    },
+    "IntField": {
+      "additionalProperties": false,
+      "description": "An extracted whole number, such as a count of pages.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "IntField",
       "type": "object"
     },
     "IntakeFileReceipt": {
@@ -8333,6 +8714,26 @@
       ],
       "title": "Lane",
       "type": "string"
+    },
+    "LeaveDocumentUnknown": {
+      "additionalProperties": false,
+      "description": "A person declines the agent's suggestion for an unknown document (SPEC-37): nothing\nchanges, and the answer is recorded with the suggestion it answered.",
+      "properties": {
+        "kind": {
+          "const": "leave_document_unknown",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id"
+      ],
+      "title": "LeaveDocumentUnknown",
+      "type": "object"
     },
     "LinkFound": {
       "additionalProperties": false,
@@ -10832,6 +11233,14 @@
         },
         "issue_date": {
           "$ref": "#/$defs/DateField"
+        },
+        "sides_shown": {
+          "$ref": "#/$defs/NicSidesField",
+          "description": "front, back or both: the name and number are on the front, the address and issue date on the back (SPEC-37)."
+        },
+        "photo_visible": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The holder's photo is shown and not obscured."
         }
       },
       "required": [
@@ -10844,6 +11253,72 @@
         "issue_date"
       ],
       "title": "NicData",
+      "type": "object"
+    },
+    "NicSides": {
+      "description": "Which sides of an identity card the image shows (SPEC-37).",
+      "enum": [
+        "front",
+        "back",
+        "both"
+      ],
+      "title": "NicSides",
+      "type": "string"
+    },
+    "NicSidesField": {
+      "additionalProperties": false,
+      "description": "Which sides of an identity card are shown.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NicSides"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "NicSidesField",
       "type": "object"
     },
     "NotifySlackAction": {
@@ -10911,6 +11386,22 @@
         "pay": {
           "$ref": "#/$defs/PayField",
           "x-lanyard-sensitive": true
+        },
+        "pages_initialled": {
+          "$ref": "#/$defs/IntField",
+          "description": "How many pages carry the candidate's initials."
+        },
+        "pages_total": {
+          "$ref": "#/$defs/IntField",
+          "description": "How many pages the contract has."
+        },
+        "initialled_every_page": {
+          "$ref": "#/$defs/BoolField",
+          "description": "Derived by code from the initials marks, never asked of the model."
+        },
+        "esign_certificate": {
+          "$ref": "#/$defs/BoolField",
+          "description": "An e-signature certificate of completion is part of the document."
         }
       },
       "required": [
@@ -12580,6 +13071,13 @@
             "$ref": "#/$defs/ProposedAction"
           },
           "type": "array"
+        },
+        "document_suggestions": {
+          "description": "What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason.",
+          "items": {
+            "$ref": "#/$defs/DocumentSuggestion"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -13608,6 +14106,8 @@
           "correct_field": "#/$defs/CorrectField",
           "decide_approval": "#/$defs/DecideApproval",
           "decide_reasons": "#/$defs/DecideReasons",
+          "file_as_supporting": "#/$defs/FileAsSupporting",
+          "leave_document_unknown": "#/$defs/LeaveDocumentUnknown",
           "record_rtw_check": "#/$defs/RecordRtwCheck",
           "reject": "#/$defs/RejectCase",
           "reopen": "#/$defs/ReopenCase",
@@ -13637,6 +14137,12 @@
         },
         {
           "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/FileAsSupporting"
+        },
+        {
+          "$ref": "#/$defs/LeaveDocumentUnknown"
         },
         {
           "$ref": "#/$defs/CorrectField"
@@ -15933,6 +16439,58 @@
       ],
       "title": "StrField",
       "type": "object"
+    },
+    "SupportingDocumentData": {
+      "additionalProperties": false,
+      "description": "A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):\na cover letter, CV, transcript, reference or service letter, or a professional certificate.\nNothing but the holder's name is read: a CV's work history is not data Lanyard needs.\n\n`kind` comes from code (the page's classification) or from a person, never from what the\npage says about itself. `other` carries a person's label and is for people only: the reader\nand the agent can never set it.",
+      "properties": {
+        "document_type": {
+          "const": "supporting_document",
+          "type": "string"
+        },
+        "holder_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "kind": {
+          "$ref": "#/$defs/SupportingKind"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only with kind 'other'."
+        }
+      },
+      "required": [
+        "document_type",
+        "holder_name",
+        "kind"
+      ],
+      "title": "SupportingDocumentData",
+      "type": "object"
+    },
+    "SupportingKind": {
+      "description": "What a supporting document is (SPEC-37). A closed list kept in code, so page text can\nnever add to it. The reader and the agent may set the first six; only a person may set\n`other`, with a short label of their own.",
+      "enum": [
+        "cover_letter",
+        "cv",
+        "academic_transcript",
+        "reference_letter",
+        "service_letter",
+        "professional_certificate",
+        "other"
+      ],
+      "title": "SupportingKind",
+      "type": "string"
     },
     "TimerFired": {
       "additionalProperties": false,

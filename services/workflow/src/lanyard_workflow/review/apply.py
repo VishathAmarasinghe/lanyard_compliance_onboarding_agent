@@ -15,6 +15,10 @@ graph's decide node calls this in one transaction. It returns where the graph go
   again (`checking`), or, when the placement already has an open case, its files join that case
   and this one closes (`closed`).
 - `set_document_type`: the document is read again with that type (`checking`).
+- `file_as_supporting`: an unknown document is filed as a supporting document of the kind a
+  person chose; no re-read, then a gate pass (`regate`). The `document_filed` event keeps the
+  agent's suggestion beside the person's answer (SPEC-37).
+- `leave_document_unknown`: the person's answer to a suggestion is recorded; nothing changes.
 - `correct_field`: one value changed, the dependent checks re-run, then a gate pass (`regate`).
 - `record_rtw_check`: the coordinator's official check recorded, then a gate pass (`regate`).
 - `reopen`: a Closed case is checked again, unless retention deleted its files (`checking`).
@@ -42,6 +46,8 @@ from lanyard_contracts.review import (
     AssignPlacement,
     CorrectField,
     DecideReasons,
+    FileAsSupporting,
+    LeaveDocumentUnknown,
     RecordRtwCheck,
     RejectCase,
     ReopenCase,
@@ -295,6 +301,10 @@ async def apply_review(
 
     if isinstance(decision, SetDocumentType):
         next_node = await _set_document_type(conn, case, decision, actor=actor)
+        return await _record_applied(conn, case_id, review_id, kind, next_node)
+
+    if isinstance(decision, FileAsSupporting | LeaveDocumentUnknown):
+        next_node = await _answer_suggestion(conn, case, decision, review_id=review_id, actor=actor)
         return await _record_applied(conn, case_id, review_id, kind, next_node)
 
     if isinstance(decision, RescanDocument | RescanCase):
@@ -725,6 +735,141 @@ async def _set_document_type(
         },
     )
     return "checking"
+
+
+FILED_NAMESPACE = uuid.UUID("3b0f6a52-8d1e-4c7a-9f25-6e0c1d2a7b48")
+
+
+async def _latest_suggestion(
+    conn: AsyncConnection, case_id: str, document_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """The agent's suggestion for this document in the latest pass, if it made one."""
+    row = (
+        await conn.execute(
+            text(
+                "SELECT payload -> 'pass_summary' -> 'proposal' -> 'document_suggestions' AS items "
+                "FROM case_events "
+                "WHERE case_id = :case AND type = 'checking_finished' ORDER BY seq DESC LIMIT 1"
+            ),
+            {"case": case_id},
+        )
+    ).first()
+    for item in (row.items if row is not None else None) or []:
+        if str(item.get("document_id")) == str(document_id):
+            return {k: item.get(k) for k in ("label", "kind", "sensitive")}
+    return None
+
+
+async def _answer_suggestion(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    decision: FileAsSupporting | LeaveDocumentUnknown,
+    *,
+    review_id: uuid.UUID,
+    actor: str,
+) -> str:
+    """A person's answer to an unknown document (SPEC-37). Filing writes a new reading of the
+    same document as a supporting document (the old one is superseded, nothing is read
+    again), so the gate's UNKNOWN_DOCUMENT no longer cites it. Every answer is recorded with
+    the suggestion it answered: the data a later spec uses to grow the list of kinds."""
+    from lanyard_contracts.common import DocumentType
+    from lanyard_contracts.documents import (
+        Extraction,
+        StrField,
+        SupportingDocumentData,
+        not_read,
+    )
+
+    row = (
+        await conn.execute(
+            text(
+                """
+                SELECT d.file_id, d.document_type, x.id AS extraction_id, x.data
+                  FROM documents d
+                  LEFT JOIN extractions x ON x.document_id = d.id AND x.superseded_at IS NULL
+                 WHERE d.id = :id AND d.case_id = :case AND d.deleted_at IS NULL
+                 ORDER BY x.created_at DESC NULLS LAST LIMIT 1
+                """
+            ),
+            {"id": decision.document_id, "case": case.id},
+        )
+    ).first()
+    if row is None or row.data is None or row.document_type != DocumentType.UNKNOWN.value:
+        await cases.append_event(
+            conn,
+            case,
+            "document_filing_refused",
+            "Not filed: that document is not an unknown document on this case",
+            actor=actor,
+            payload={"document_id": str(decision.document_id)},
+        )
+        return _stay(case.state)
+    suggestion = await _latest_suggestion(conn, case.id, decision.document_id)
+    payload: dict[str, Any] = {
+        "document_id": str(decision.document_id),
+        "file_id": str(row.file_id),
+        "suggestion": suggestion,
+        "answer": decision.kind,
+        "review_id": str(review_id),
+    }
+    if isinstance(decision, LeaveDocumentUnknown):
+        await cases.append_event(
+            conn,
+            case,
+            "document_filed",
+            "A person left a document unknown",
+            actor=actor,
+            payload=payload,
+        )
+        return _stay(case.state)
+
+    old = Extraction.model_validate(row.data)
+    filed = old.model_copy(
+        update={
+            "data": SupportingDocumentData(
+                holder_name=not_read(StrField)(),
+                kind=decision.supporting_kind,
+                label=decision.label,
+            ),
+        }
+    )
+    new_id = uuid.uuid5(FILED_NAMESPACE, f"{review_id}:{decision.document_id}")
+    await conn.execute(
+        text("UPDATE extractions SET superseded_at = now() WHERE id = :id"),
+        {"id": row.extraction_id},
+    )
+    await conn.execute(
+        text(
+            """
+            INSERT INTO extractions (id, tenant_id, document_id, case_id, run_id, schema_version,
+                                     data, confidence)
+            SELECT :new, tenant_id, document_id, case_id, run_id, schema_version,
+                   CAST(:data AS jsonb), NULL
+              FROM extractions WHERE id = :old
+            ON CONFLICT (id) DO NOTHING
+            """
+        ),
+        {"new": new_id, "old": row.extraction_id, "data": filed.model_dump_json()},
+    )
+    await conn.execute(
+        text("UPDATE documents SET document_type = :type WHERE id = :id"),
+        {"type": DocumentType.SUPPORTING_DOCUMENT.value, "id": decision.document_id},
+    )
+    payload.update(
+        supporting_kind=decision.supporting_kind.value,
+        label=decision.label,
+        extraction_id=str(new_id),
+    )
+    what = decision.label or decision.supporting_kind.value.replace("_", " ")
+    await cases.append_event(
+        conn,
+        case,
+        "document_filed",
+        f"A person filed a document as supporting: {what}"[:500],
+        actor=actor,
+        payload=payload,
+    )
+    return "regate"
 
 
 RESCAN_STATES = (CaseState.WAITING_ON_CANDIDATE, CaseState.NEEDS_REVIEW, CaseState.READY)

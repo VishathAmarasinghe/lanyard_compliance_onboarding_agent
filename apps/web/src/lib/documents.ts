@@ -1,7 +1,7 @@
 // How a case's documents read on screen. One uploaded file can hold several documents (a merged
 // PDF is split into its NIC, degree, contract and so on), so a file with more than one document is
 // shown once, with one button per document named by its type and pages.
-import type { DocumentSummary, DocumentType } from "@lanyard/ts-common/contracts";
+import type { DocumentSummary, DocumentType, SupportingKind } from "@lanyard/ts-common/contracts";
 
 export interface FileGroup {
   fileId: string;
@@ -67,11 +67,47 @@ export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
   offer_contract: "Offer or contract",
   emergency_contact: "Emergency contact",
   joiner_roster: "Joiner roster",
+  supporting_document: "Supporting document",
   unknown: "Unidentified",
 };
 
-/** A document's button label inside a split file: "NIC · p. 4", "Offer or contract · pp. 9–14". */
-export function documentLabel(document: Pick<DocumentSummary, "document_type" | "pages">): string {
+/** The kinds of supporting document (SPEC-37); `other` carries a person's own label. */
+export const SUPPORTING_KIND_LABEL: Record<SupportingKind, string> = {
+  cover_letter: "Cover letter",
+  cv: "CV",
+  academic_transcript: "Academic transcript",
+  reference_letter: "Reference letter",
+  service_letter: "Service letter",
+  professional_certificate: "Professional certificate",
+  other: "Other",
+};
+
+type Named = Pick<DocumentSummary, "document_type" | "pages"> &
+  Partial<Pick<DocumentSummary, "supporting_kind" | "supporting_label" | "award_status" | "parts">>;
+
+/** What the document is, in words: "Cover letter", "Degree certificate (provisional)",
+ * "Registrar's letter", or a person's own label for a page filed as other. */
+export function documentName(document: Named): string {
+  if (document.document_type === "supporting_document") {
+    if (document.supporting_kind === "other" && document.supporting_label) {
+      return document.supporting_label;
+    }
+    return document.supporting_kind
+      ? SUPPORTING_KIND_LABEL[document.supporting_kind]
+      : DOCUMENT_TYPE_LABEL.supporting_document;
+  }
+  if (document.document_type === "degree_certificate") {
+    if (document.award_status === "provisional") return "Degree certificate (provisional)";
+    if (document.award_status === "completion_letter") return "Registrar's letter";
+  }
+  return DOCUMENT_TYPE_LABEL[document.document_type];
+}
+
+/** A document's button label: "NIC · p. 4", "Offer or contract · pp. 9–14", and for a
+ * document across photos "Emergency contact · 2 photos". */
+export function documentLabel(document: Named): string {
+  const photos = document.parts?.length ?? 0;
+  if (photos > 1) return `${documentName(document)} · ${photos} photos`;
   const single = new Set(document.pages).size === 1;
-  return `${DOCUMENT_TYPE_LABEL[document.document_type]} · ${single ? "p." : "pp."} ${pageRange(document.pages)}`;
+  return `${documentName(document)} · ${single ? "p." : "pp."} ${pageRange(document.pages)}`;
 }

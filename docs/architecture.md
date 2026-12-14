@@ -341,12 +341,16 @@ class Field(BaseModel, Generic[T]):
 
 Document schemas at launch: passport, NIC, BRP, right-to-work share code result, degree certificate, police clearance, signed NDA, background-check consent and bank details form. A new type is a new schema plus its checks (section 19).
 
+**Supporting documents (ADR-0057).** A cover letter, CV, academic transcript, reference or service letter or professional certificate is a `supporting_document` with its kind: filed and shown, never a requirement, and never a reason for review. Only a person may file a page as `other`, with a label. For a page that stays unknown, the agent suggests what it is and a person confirms; the gate still sends the case to review.
+
 **Computed confidence.** The model's own score is only a starting point. Code checks move it: valid MRZ check digits or a NIC whose encoded birth date matches raise it; a failed check, a weak name match across documents, an ambiguous date or a blurry image caps it. Thresholds are set per field and per client from the evaluation set (section 15).
 
 | Messy input | What Lanyard does |
 | --- | --- |
 | Skewed phone photo, HEIC | Normalised during the scan; read by the vision model; image quality feeds confidence |
 | One PDF holding several documents | Pages classified and split into separate documents |
+| A form photographed one page per photo | The upload's photos are read as one set; pages join only on a page label, form reference or running header; one document with `parts` |
+| Pages a reviewer checks by eye | NIC sides shown, degree award status, contract initials on every page and a form's signed declaration are read with evidence or `not_found` |
 | One file with two people's documents | Several identities detected; case goes to Needs review |
 | Password-protected PDF | `scan.failed` as encrypted; the candidate is asked for an open copy |
 | File named "passport" that holds a NIC | Content wins; the mismatch is noted on the case |

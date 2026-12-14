@@ -6,6 +6,7 @@ from datetime import date
 from uuid import UUID
 
 import pytest
+from lanyard_contracts.common import MACHINE_SUPPORTING_KINDS
 from lanyard_contracts.common import DocumentType as T
 from lanyard_contracts.documents import CheckOutcome, CheckResult, FieldStatus
 from lanyard_read_document import (
@@ -293,7 +294,11 @@ def test_every_readable_type_has_a_prompt_and_a_reading_schema() -> None:
 
 def test_classification_kinds_cover_every_readable_type() -> None:
     kinds = set(PageClassification.model_json_schema()["properties"]["document_type"]["enum"])
-    assert kinds == {t.value for t in READABLE_TYPES} | {"unknown"}
+    machine_kinds = {k.value for k in MACHINE_SUPPORTING_KINDS}
+    types = {t.value for t in READABLE_TYPES} - {"supporting_document"}
+    # Supporting documents are classified by kind; `other` is for people only (SPEC-37).
+    assert kinds == types | machine_kinds | {"unknown"}
+    assert "other" not in kinds
 
 
 def test_a_malformed_prompt_source_is_rejected() -> None:

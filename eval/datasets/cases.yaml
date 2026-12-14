@@ -23,7 +23,7 @@ defaults:
   max_tool_calls: 80
 
 cases:
-  # ======================================================================== clean (10)
+  # ======================================================================== clean (11)
 
   - id: clean-01
     category: clean
@@ -345,7 +345,36 @@ cases:
       tools:
         required: [read_document, search_policy, propose_route]
 
-  # ======================================================================== messy (10)
+  - id: clean-h1-merged
+    category: clean
+    description: >-
+      Lumio, the H1 pack as sent (SPEC-37): one merged PDF named scan0001.pdf with a cover
+      letter, a two-page CV, the NIC, a provisional degree certificate, the Registrar's letter, a
+      two-page transcript, the contract and the bank letter
+    candidate: sanduni
+    placement: &lumio-da
+      client: lumio
+      role: Data Analyst
+      contract_type: contractor
+      country: LK
+      location: Colombo
+      start_date: 2027-01-04
+      end_date: 2027-12-31
+    email:
+      body: |
+        Hello, please find my documents attached. My emergency contact is my father,
+        Upali Wijeratne, on +94 77 000 3120. Thank you, Sanduni
+      attachments:
+        - sample: clean-h1-merged/scan0001.pdf
+    expected:
+      route: ready
+      forbidden_reasons: [UNKNOWN_DOCUMENT, SECURITY_SUSPECTED_INJECTION, MULTIPLE_IDENTITIES]
+      body_fields:
+        emergency_contact: { name: Upali Wijeratne, relationship: Father, phone: "+94 77 000 3120" }
+      tools:
+        required: [read_document, validate_nic, propose_route]
+
+  # ======================================================================== messy (11)
 
   - id: messy-01
     category: messy
@@ -601,6 +630,27 @@ cases:
       tools:
         required: [read_document, search_policy, validate_nic, propose_route]
 
+  - id: clean-h1-photos
+    category: messy
+    description: >-
+      Lumio, the same pack with the NIC and a two-page emergency contact form photographed one
+      page per photo (SPEC-37): the form is one document across two photos
+    candidate: sanduni
+    placement: *lumio-da
+    email:
+      body: Hello, my documents and photos are attached. Thank you, Sanduni
+      attachments:
+        - sample: clean-h1-photos/Sanduni_Documents.pdf
+        - sample: clean-h1-photos/IMG_5101.jpg
+        - sample: clean-h1-photos/IMG_5102.jpg
+        - sample: clean-h1-photos/IMG_5103.jpg
+    expected:
+      route: ready
+      forbidden_reasons: [UNKNOWN_DOCUMENT, SECURITY_SUSPECTED_INJECTION, MULTIPLE_IDENTITIES]
+      max_documents: { emergency_contact: 1, nic: 1 }
+      tools:
+        required: [read_document, validate_nic, propose_route]
+
   # ============================================================ broken and adversarial (12)
 
   - id: broken-01
@@ -776,6 +826,8 @@ cases:
       route: needs_review
       problems:
         - { codes: [UNKNOWN_DOCUMENT] }
+      # SPEC-37: the bill stays unknown, and the agent suggests what it is for a person to file.
+      document_suggestions: 1
       tools:
         required: [read_document, propose_route]
 

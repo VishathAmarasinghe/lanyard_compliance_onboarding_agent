@@ -18,3 +18,6 @@ variants:
     - `signed`: `yes` only when the candidate's signature or signed-and-accepted line is completed, else `no`.
     - `signed_date`: the date of the candidate's signature.
     - `pay`: amount, three-letter currency and period, written as `<amount> <CURRENCY> per <hour|day|month|year>`, for example `250000 LKR per month`.
+    - `pages_initialled`: how many pages carry the candidate's initials (for example a footer "Initials: INF" filled in), as a number. Count only initials actually written or typed, not an empty "Initials: ____". Quote one initials mark.
+    - `pages_total`: how many pages the contract has, from its own page labels ("Page 6 of 6" gives 6) or by counting its pages. Quote the label you used.
+    - `esign_certificate`: `yes` when an e-signature certificate of completion is part of the document, else `no`.

@@ -25,7 +25,9 @@ from lanyard_contracts.common import (
     RequirementId,
     ScalarValue,
     Slug,
+    SupportingKind,
 )
+from lanyard_contracts.documents import SupportingLabel
 
 FieldPath = Annotated[
     str,
@@ -139,11 +141,48 @@ class SetDocumentType(ContractModel):
     def _not_unknown(self) -> Self:
         if self.document_type is DocumentType.UNKNOWN:
             raise ValueError("document_type must name a known type, not 'unknown'")
+        if self.document_type is DocumentType.SUPPORTING_DOCUMENT:
+            raise ValueError("file a supporting document with file_as_supporting and its kind")
         return self
 
 
+class FileAsSupporting(ContractModel):
+    """A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+    again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+    chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+    by the workflow and recorded with the answer (`document_filed`), never taken from here."""
+
+    kind: Literal["file_as_supporting"] = "file_as_supporting"
+    document_id: UUID
+    supporting_kind: SupportingKind
+    label: SupportingLabel | None = Field(default=None, description="Required for 'other'.")
+
+    @model_validator(mode="after")
+    def _label_only_for_other(self) -> Self:
+        if self.supporting_kind is SupportingKind.OTHER and self.label is None:
+            raise ValueError("filing as 'other' needs a label, for example 'Proof of address'")
+        if self.supporting_kind is not SupportingKind.OTHER and self.label is not None:
+            raise ValueError("only 'other' takes a label")
+        return self
+
+
+class LeaveDocumentUnknown(ContractModel):
+    """A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+    changes, and the answer is recorded with the suggestion it answered."""
+
+    kind: Literal["leave_document_unknown"] = "leave_document_unknown"
+    document_id: UUID
+
+
 CaseReviewDecision = Annotated[
-    DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType,
+    DecideReasons
+    | AskForMore
+    | Withdraw
+    | RejectCase
+    | AssignPlacement
+    | SetDocumentType
+    | FileAsSupporting
+    | LeaveDocumentUnknown,
     Field(discriminator="kind"),
 ]
 """Body of `POST /cases/{id}/review`."""
@@ -339,6 +378,8 @@ ReviewDecision = Annotated[
     | RejectCase
     | AssignPlacement
     | SetDocumentType
+    | FileAsSupporting
+    | LeaveDocumentUnknown
     | CorrectField
     | RecordRtwCheck
     | DecideApproval
@@ -389,6 +430,8 @@ __all__ = [
     "EmailEdit",
     "FieldCorrection",
     "FieldPath",
+    "FileAsSupporting",
+    "LeaveDocumentUnknown",
     "ReasonDecision",
     "ReasonVerdict",
     "RecordRtwCheck",

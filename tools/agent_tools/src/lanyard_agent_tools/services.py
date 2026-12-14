@@ -31,6 +31,10 @@ class CleanStore(Protocol):
 class Reader(Protocol):
     async def read_file(self, source: FileSource, context: ReadContext) -> FileReading: ...
 
+    async def read_photo_set(
+        self, sources: Sequence[FileSource], context: ReadContext
+    ) -> FileReading: ...
+
     async def read_email_body(
         self, source: EmailBodySource, context: ReadContext
     ) -> FileReading: ...

@@ -41,7 +41,8 @@ def test_the_manifest_matches_the_files() -> None:
     }
     assert set(manifest["files"]) == on_disk
     for entry in manifest["files"].values():
-        assert entry["documents"]
+        # A later photo of a form across photos (SPEC-37) names the file the form starts in.
+        assert entry["documents"] or entry["part_of"] in manifest["files"]
 
 
 def test_evaluation_people_have_valid_numbers() -> None:
