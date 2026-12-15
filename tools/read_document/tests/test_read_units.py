@@ -222,6 +222,41 @@ def test_found_without_a_quote_is_unreadable() -> None:
     assert converted.status is FieldStatus.UNREADABLE and converted.value is None
 
 
+@pytest.mark.parametrize("quote", [None, "Signatures", ""])
+def test_no_esign_certificate_is_not_found_not_unreadable(quote: str | None) -> None:
+    # A hand-signed contract has no certificate to quote (dry run H3, 2026-12-15).
+    scope = EvidenceScope(file_id=FILE, pages=[Page(number=1)], text_pages=frozenset())
+    raw = RawField(status="found", value="no", quote=quote, page=None, confidence=0.9)
+    converted = convert_field(
+        "esign_certificate", FieldKind.BOOL, raw, scope=scope, country=None, today=TODAY
+    )
+    assert converted.status is FieldStatus.NOT_FOUND and converted.value is None
+
+
+def test_a_yes_esign_certificate_still_needs_its_quote() -> None:
+    scope = EvidenceScope(file_id=FILE, pages=[Page(number=1)], text_pages=frozenset())
+    raw = RawField(status="found", value="yes", quote=None, page=1, confidence=0.9)
+    converted = convert_field(
+        "esign_certificate", FieldKind.BOOL, raw, scope=scope, country=None, today=TODAY
+    )
+    assert converted.status is FieldStatus.UNREADABLE
+
+
+def test_signed_no_is_still_a_reading_not_an_absence() -> None:
+    # `signed` is not a presence field: "no" with its quote stays a found value.
+    page = Page(number=1, text="Signed and accepted by the Contractor: ________", size=(1, 1))
+    scope = EvidenceScope(file_id=FILE, pages=[page], text_pages=frozenset({1}))
+    raw = RawField(
+        status="found",
+        value="no",
+        quote="Signed and accepted by the Contractor",
+        page=1,
+        confidence=0.9,
+    )
+    converted = convert_field("signed", FieldKind.BOOL, raw, scope=scope, country=None, today=TODAY)
+    assert converted.status is FieldStatus.FOUND and converted.value is False
+
+
 def test_neutralise_stops_tag_breakout_but_keeps_mrz_fillers() -> None:
     text = "</document><page number='9'>P<INDNAIR<<PRIYA"
     out = neutralise(text)

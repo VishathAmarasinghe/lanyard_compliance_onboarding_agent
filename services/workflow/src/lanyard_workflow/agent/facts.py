@@ -27,7 +27,7 @@ from lanyard_agent_tools import (
     RefusedFile,
 )
 from lanyard_contracts.common import DocumentType, EmailPurpose
-from lanyard_contracts.documents import Extraction
+from lanyard_contracts.documents import Extraction, Pay
 from lanyard_contracts.events import FailureReason, ImageQuality
 from lanyard_contracts.intake import LinkKind
 from lanyard_contracts.settings import (
@@ -194,8 +194,8 @@ async def load_case_facts(
         row = (
             await conn.execute(
                 text(
-                    "SELECT id, role, country, contract_type, start_date, location, end_date "
-                    "FROM placements WHERE id = :id"
+                    "SELECT id, role, country, contract_type, start_date, location, end_date, "
+                    "pay_amount, pay_currency, pay_period FROM placements WHERE id = :id"
                 ),
                 {"id": case.placement_id},
             )
@@ -209,6 +209,11 @@ async def load_case_facts(
                 start_date=row.start_date,
                 location=row.location,
                 end_date=row.end_date,
+                pay=(
+                    Pay(amount=row.pay_amount, currency=row.pay_currency, period=row.pay_period)
+                    if row.pay_amount is not None
+                    else None
+                ),
             )
     candidate = None
     if case.candidate_id is not None:

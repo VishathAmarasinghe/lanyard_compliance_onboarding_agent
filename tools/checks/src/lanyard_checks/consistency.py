@@ -6,6 +6,7 @@ sees both dates of birth (or both start dates) side by side and never has to hun
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from itertools import combinations
 
@@ -52,6 +53,77 @@ def check_start_dates(values: Sequence[SourcedValue], *, subject: str) -> Consis
     """`start_date_consistent`: the offer or contract against the placement record."""
     return check_same_value(
         values, check="start_date_consistent", subject=subject, what="start date"
+    )
+
+
+RECORD_HAS_NO = "The placement record has no {what}; a coordinator must add it (RECORD_INCOMPLETE)."
+"""The detail when Lanyard's own record lacks the value: not a doubt about the documents."""
+
+_SITE_CODE = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]{2,})+\b")
+_NOT_WORD = re.compile(r"[^0-9a-z]+")
+
+
+def _site_words(text: str) -> str:
+    return " ".join(_NOT_WORD.sub(" ", text.casefold()).split())
+
+
+def sites_match(contract: str, record: str) -> bool:
+    """The same site: a shared site code ("HH-HQ"), or one name inside the other once case and
+    punctuation are ignored ("Harbour Tower, Colombo 03" in "Head Office, Harbour Tower,
+    Colombo 03 (site HH-HQ)")."""
+    codes_a, codes_b = set(_SITE_CODE.findall(contract)), set(_SITE_CODE.findall(record))
+    if codes_a and codes_b:
+        return bool(codes_a & codes_b)
+    a, b = _site_words(contract), _site_words(record)
+    return bool(a and b) and (a in b or b in a)
+
+
+def check_sites(
+    contract: Sequence[SourcedValue], record: str | None, *, subject: str
+) -> ConsistencyResult:
+    """`site_consistent` (SPEC-38): the contract's place of work against the placement's site."""
+    found = tuple(contract)
+    if not record:
+        return ConsistencyResult(
+            inconclusive("site_consistent", subject, RECORD_HAS_NO.format(what="site")), found
+        )
+    sources = (*found, SourcedValue("placement", "location", record))
+    if not found:
+        return ConsistencyResult(
+            inconclusive("site_consistent", subject, "No offer or contract gave a place of work."),
+            sources,
+        )
+    different = [v for v in found if not sites_match(v.value, record)]
+    if different:
+        lines = [v.describe() for v in sources]
+        detail = "The site differs between sources: " + "; ".join(lines) + "."
+        return ConsistencyResult(failed("site_consistent", subject, detail), sources)
+    return ConsistencyResult(
+        passed("site_consistent", subject, "The contract names the placement's site."), sources
+    )
+
+
+def check_pay(
+    contract: Sequence[SourcedValue], record: str | None, *, subject: str
+) -> ConsistencyResult:
+    """`pay_consistent` (SPEC-38): the contract's pay against the placement's, each written as
+    `<amount> <CURRENCY> per <period>` with the amount normalised, so 690000 and 690,000.00
+    agree."""
+    if not record:
+        return ConsistencyResult(
+            inconclusive("pay_consistent", subject, RECORD_HAS_NO.format(what="pay")),
+            tuple(contract),
+        )
+    if not contract:
+        return ConsistencyResult(
+            inconclusive("pay_consistent", subject, "No offer or contract gave the pay."),
+            (SourcedValue("placement", "pay", record),),
+        )
+    return check_same_value(
+        (*contract, SourcedValue("placement", "pay", record)),
+        check="pay_consistent",
+        subject=subject,
+        what="pay",
     )
 
 

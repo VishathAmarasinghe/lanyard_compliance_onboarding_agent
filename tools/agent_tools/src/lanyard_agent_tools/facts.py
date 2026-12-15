@@ -14,7 +14,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from lanyard_contracts.common import DocumentType, EmailPurpose
-from lanyard_contracts.documents import Extraction
+from lanyard_contracts.documents import Extraction, Pay
 from lanyard_contracts.events import FailureReason, ImageQuality
 from lanyard_contracts.intake import LinkKind
 from lanyard_contracts.settings import ClientSettings, Requirement, RuleLayer
@@ -54,6 +54,8 @@ class PlacementFacts:
     start_date: date
     location: str | None = None
     end_date: date | None = None
+    pay: Pay | None = None
+    """The agreed pay on the placement record, when a coordinator set it (SPEC-38)."""
 
 
 @dataclass(frozen=True)

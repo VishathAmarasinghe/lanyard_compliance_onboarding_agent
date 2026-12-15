@@ -12348,6 +12348,33 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The site the person works at, as the contract should name it (SPEC-38)."
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agreed pay, compared with the contract's (SPEC-38). Sensitive.",
+          "x-lanyard-sensitive": true
         }
       },
       "required": [
@@ -12422,6 +12449,31 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
         }
       },
       "required": [
@@ -12643,6 +12695,31 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
         }
       },
       "title": "PlacementUpdate",
@@ -13076,6 +13153,13 @@
           "description": "What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason.",
           "items": {
             "$ref": "#/$defs/DocumentSuggestion"
+          },
+          "type": "array"
+        },
+        "withdrawn_reviews": {
+          "description": "Review requests made during the run that the agent's final review no longer supports, each with why (SPEC-38). Security and identity reasons are never withdrawn.",
+          "items": {
+            "$ref": "#/$defs/WithdrawnReview"
           },
           "type": "array"
         }
@@ -17636,6 +17720,27 @@
         "kind"
       ],
       "title": "Withdraw",
+      "type": "object"
+    },
+    "WithdrawnReview": {
+      "additionalProperties": false,
+      "description": "A review request the agent took back at the end of its run, kept for the audit.",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/Reason"
+        },
+        "why": {
+          "description": "Why the final review no longer supports it.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "why"
+      ],
+      "title": "WithdrawnReview",
       "type": "object"
     }
   },

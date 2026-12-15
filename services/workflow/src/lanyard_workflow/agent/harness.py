@@ -41,6 +41,7 @@ from lanyard_agent_tools import (
     CaseFacts,
     RunRecorder,
     ToolServices,
+    standing_reviews,
     to_proposed_route,
 )
 from lanyard_checks.results import check_id as make_check_id
@@ -156,9 +157,10 @@ def starting_context(facts: CaseFacts, today: str) -> str:
 
 
 def forced_reasons(recorder: RunRecorder) -> list[Reason]:
-    """Reasons the gate cannot drop: every review the model asked for, plus security and
-    several-identities signals the harness adds itself when the model did not (R14-4)."""
-    reasons = list(recorder.review_requests)
+    """Reasons the gate cannot drop: every review the model asked for and did not withdraw in
+    its final proposal (SPEC-38), plus security and several-identities signals the harness adds
+    itself when the model did not (R14-4)."""
+    reasons = standing_reviews(recorder)
     codes = {r.code for r in reasons}
 
     def add(code: str, text: str, citation: str) -> None:

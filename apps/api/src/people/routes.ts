@@ -5,7 +5,7 @@
 //   GET   /people/{id}                details (identity numbers masked), placements, cases
 //   PATCH /people/{id}                name, email, phone
 //   POST  /people/{id}/placements     another placement for the same person
-//   PATCH /placements/{id}            dates, role, contract type, status
+//   PATCH /placements/{id}            dates, role, contract type, status, site, pay
 //   POST  /people/import              a CSV or XLSX file, read as a roster for one client
 //
 // Coordinators see and change only their clients' people (the api_people* views apply the client
@@ -131,6 +131,12 @@ function placementInfo(p: Awaited<ReturnType<typeof placementsOf>>[number]) {
     end_date: day(p.end_date),
     status: p.status,
     previous_placement_id: p.previous_placement_id,
+    location: p.location,
+    // Pay is sensitive (PRD F24): shown to staff here, never sent to Slack or logged.
+    pay:
+      p.pay_amount !== null && p.pay_currency !== null && p.pay_period !== null
+        ? { amount: String(p.pay_amount), currency: p.pay_currency, period: p.pay_period }
+        : null,
   };
 }
 
@@ -422,7 +428,7 @@ export const peopleRoutes: FastifyPluginAsyncZod<PeopleRouteOptions> = async (ap
       preValidation: requireRole(...STAFF),
       schema: {
         tags: ["people"],
-        summary: "Change a placement's dates, role, contract type or status",
+        summary: "Change a placement's dates, role, contract type, status, site or pay",
         params: IdParams,
         body: PlacementUpdateSchema,
         response: {

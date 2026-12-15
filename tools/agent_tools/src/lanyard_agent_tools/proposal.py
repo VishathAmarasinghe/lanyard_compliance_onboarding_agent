@@ -41,6 +41,7 @@ from lanyard_contracts.proposal import (
     AgentReasonCode,
     ProposedAction,
     ProposedRoute,
+    WithdrawnReview,
     agent_reason_code_guide,
     normalise_agent_reason_code,
 )
@@ -52,6 +53,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from lanyard_agent_tools.catalog import REGISTRY
 from lanyard_agent_tools.facts import CaseFacts
 from lanyard_agent_tools.recorder import RunRecorder
+from lanyard_agent_tools.review import NEVER_WITHDRAWN, review_id
 from lanyard_agent_tools.services import recorder_of, services_of
 
 _QUOTE = re.compile(r"\"([^\"]{4,400})\"|“([^”]{4,400})”")
@@ -111,6 +113,20 @@ class ActionInput(BaseModel):
 MAX_SUGGESTION_LABEL = 60
 
 
+class WithdrawnReviewInput(BaseModel):
+    """A review request your final review no longer supports (SPEC-38)."""
+
+    review_id: str = Field(
+        pattern=r"^review:[1-9][0-9]*$", description="As request_human_review returned it."
+    )
+    why: str = Field(
+        min_length=10,
+        max_length=500,
+        description="What you found that answers it, for example the reading or check that "
+        "settled it. A person reads this.",
+    )
+
+
 class SuggestionInput(BaseModel):
     """What the agent thinks an unknown document is. A person decides; this changes nothing."""
 
@@ -159,6 +175,13 @@ class ProposalInput(BaseModel):
         description="One per document still unknown after reading: what you think it is, so a "
         "person can file it with one click. It never changes the route; the case still goes "
         "to review for an unknown document.",
+    )
+    withdrawn_reviews: list[WithdrawnReviewInput] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Review requests from earlier in this run that your final review no longer "
+        "supports, each with why. Every request not named here still sends the case to review. "
+        "SECURITY_SUSPECTED_INJECTION and MULTIPLE_IDENTITIES are never withdrawn.",
     )
 
 
@@ -286,7 +309,62 @@ def validate_proposal(
         d.purpose in CANDIDATE_PURPOSES for d in recorder.drafts.values()
     ):
         problems.append("waiting_on_candidate needs a draft_email to the candidate first")
+    if proposal.route in (Route.READY, Route.CLIENT_SIGNOFF) and any(
+        r.code is AgentReasonCode.RECORD_INCOMPLETE for r in proposal.reasons
+    ):
+        problems.append(
+            "RECORD_INCOMPLETE cannot be Ready: the record must be completed first; choose "
+            "needs_review, or waiting_on_candidate when the candidate must still send something"
+        )
+    problems.extend(_withdrawal_problems(proposal, recorder))
     return problems
+
+
+def _withdrawal_problems(proposal: ProposalInput, recorder: RunRecorder) -> list[str]:
+    problems: list[str] = []
+    seen: set[str] = set()
+    for withdrawn in proposal.withdrawn_reviews:
+        if withdrawn.review_id in seen:
+            problems.append(f"{withdrawn.review_id} is withdrawn twice")
+            continue
+        seen.add(withdrawn.review_id)
+        number = int(withdrawn.review_id.split(":", 1)[1])
+        if number > len(recorder.review_requests):
+            problems.append(f"{withdrawn.review_id} is not a review request of this run")
+        elif recorder.review_requests[number - 1].code in NEVER_WITHDRAWN:
+            problems.append(
+                f"{withdrawn.review_id} is a {recorder.review_requests[number - 1].code} reason, "
+                "which only a person can clear; keep it"
+            )
+    return problems
+
+
+def withdrawn_reviews(proposal: ProposalInput, recorder: RunRecorder) -> list[WithdrawnReview]:
+    """The review requests the accepted proposal takes back, with why (masked, rule 12)."""
+    out: list[WithdrawnReview] = []
+    for withdrawn in proposal.withdrawn_reviews:
+        number = int(withdrawn.review_id.split(":", 1)[1])
+        out.append(
+            WithdrawnReview(
+                reason=recorder.review_requests[number - 1], why=mask(withdrawn.why)[:500]
+            )
+        )
+    return out
+
+
+def standing_reviews(recorder: RunRecorder) -> list[Reason]:
+    """Every review request the last accepted proposal did not withdraw."""
+    proposal = recorder.proposals[-1] if recorder.proposals else None
+    taken_back = (
+        {w.review_id for w in proposal.withdrawn_reviews}
+        if isinstance(proposal, ProposalInput)
+        else set()
+    )
+    return [
+        reason
+        for number, reason in enumerate(recorder.review_requests, start=1)
+        if review_id(number) not in taken_back or reason.code in NEVER_WITHDRAWN
+    ]
 
 
 def checked_suggestions(
@@ -383,6 +461,7 @@ def to_proposed_route(
         reasons=proposal_reasons(proposal),
         actions=actions,
         document_suggestions=suggestions,
+        withdrawn_reviews=withdrawn_reviews(proposal, recorder),
     )
 
 

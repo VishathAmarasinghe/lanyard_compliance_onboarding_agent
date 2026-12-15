@@ -33,6 +33,7 @@ from lanyard_contracts.common import (
     ShortText,
     Slug,
 )
+from lanyard_contracts.documents import Pay
 from lanyard_contracts.events import FailureReason, Recipient
 from lanyard_contracts.mcp import McpServerTools
 from lanyard_contracts.rule_drafts import RuleSetProvenance
@@ -695,6 +696,15 @@ class PlacementCreate(ContractModel):
     contract_type: ContractType = ContractType.CONTRACTOR
     start_date: date
     end_date: date | None = None
+    location: ShortText | None = Field(
+        default=None,
+        description="The site the person works at, as the contract should name it (SPEC-38).",
+    )
+    pay: Pay | None = Field(
+        default=None,
+        description="The agreed pay, compared with the contract's (SPEC-38). Sensitive.",
+        json_schema_extra=SENSITIVE,
+    )
 
 
 class PlacementUpdate(ContractModel):
@@ -705,6 +715,8 @@ class PlacementUpdate(ContractModel):
     start_date: date | None = None
     end_date: date | None = None
     status: PlacementStatus | None = None
+    location: ShortText | None = None
+    pay: Pay | None = Field(default=None, json_schema_extra=SENSITIVE)
 
 
 class PersonCreate(ContractModel):
@@ -741,6 +753,8 @@ class PlacementInfo(ContractModel):
     end_date: date | None = None
     status: PlacementStatus
     previous_placement_id: UUID | None = None
+    location: ShortText | None = None
+    pay: Pay | None = Field(default=None, json_schema_extra=SENSITIVE)
 
 
 class PersonCase(ContractModel):

@@ -1771,30 +1771,6 @@ export const PersonSummarySchema = z.strictObject({
   placements: z.number().int().gte(0),
 }) satisfies z.ZodType<T.PersonSummary>;
 
-/** A placement: one person at one client for one role and start date. */
-export const PlacementCreateSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  role: z.string().min(1).max(200),
-  contract_type: ContractTypeSchema.default("contractor"),
-  start_date: z.iso.date(),
-  end_date: z.iso.date().nullable().default(null),
-}) satisfies z.ZodType<T.PlacementCreate>;
-
-/** A placement on the person view. */
-export const PlacementInfoSchema = z.strictObject({
-  placement_id: z.uuid(),
-  external_ref: z.string().min(1).max(200),
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  client_name: z.string().min(1).max(200),
-  role: z.string().min(1).max(200),
-  contract_type: ContractTypeSchema,
-  country: CountrySchema,
-  start_date: z.iso.date(),
-  end_date: z.iso.date().nullable().default(null),
-  status: PlacementStatusSchema,
-  previous_placement_id: z.uuid().nullable().default(null),
-}) satisfies z.ZodType<T.PlacementInfo>;
-
 /** The placement in the case record. */
 export const PlacementRecordSchema = z.strictObject({
   placement_id: z.uuid().nullable().default(null),
@@ -1817,15 +1793,6 @@ export const PlacementSummarySchema = z.strictObject({
   start_date: z.iso.date(),
   end_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.PlacementSummary>;
-
-/** `PATCH /placements/{id}`: only the fields given change. */
-export const PlacementUpdateSchema = z.strictObject({
-  role: z.string().min(1).max(200).nullable().default(null),
-  contract_type: ContractTypeSchema.nullable().default(null),
-  start_date: z.iso.date().nullable().default(null),
-  end_date: z.iso.date().nullable().default(null),
-  status: PlacementStatusSchema.nullable().default(null),
-}) satisfies z.ZodType<T.PlacementUpdate>;
 
 /** One section chunk of one policy document version, as stored on its Qdrant point. */
 export const PolicyChunkPayloadSchema = z.strictObject({
@@ -2176,6 +2143,12 @@ export const VerifierVerdictSchema = z.strictObject({
   items_reviewed: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)),
   objections: z.array(VerifierObjectionSchema).optional(),
 }) satisfies z.ZodType<T.VerifierVerdict>;
+
+/** A review request the agent took back at the end of its run, kept for the audit. */
+export const WithdrawnReviewSchema = z.strictObject({
+  reason: ReasonSchema,
+  why: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.WithdrawnReview>;
 
 /** The parameters of one outbound action, chosen by `type`. */
 export const ActionParamsSchema = z.discriminatedUnion("type", [SaveRecordActionSchema, SendEmailActionSchema, NotifySlackActionSchema, AppendSheetRowActionSchema, UpdateClientSystemActionSchema]) satisfies z.ZodType<T.ActionParams>;
@@ -2584,37 +2557,49 @@ export const PayFieldSchema = z.strictObject({
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.PayField>;
 
-/**
- * `POST /people`: a candidate with a first placement. The identity number is encrypted and
- * keyed-hashed by the workflow, as a roster row is (SPEC-31).
- */
-export const PersonCreateSchema = z.strictObject({
-  full_name: z.string().min(1).max(200),
-  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  phone: z.string().min(3).max(40).nullable().default(null),
-  identity_kind: IdentityKindSchema.nullable().default(null),
-  identity_number: z.string().min(5).max(20).regex(/^[A-Za-z0-9]+$/).nullable().default(null),
-  placement: PlacementCreateSchema,
-}) satisfies z.ZodType<T.PersonCreate>;
-
-/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
-export const PersonDetailSchema = z.strictObject({
-  person_id: z.uuid(),
-  external_ref: z.string().min(1).max(200),
-  full_name: z.string().min(1).max(200),
-  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  phone: z.string().min(1).max(200).nullable().default(null),
-  nic_masked: z.string().min(1).max(200).nullable().default(null),
-  passport_masked: z.string().min(1).max(200).nullable().default(null),
-  placements: z.array(PlacementInfoSchema),
-  cases: z.array(PersonCaseSchema),
-  created_at: z.iso.datetime({ offset: true }),
-}) satisfies z.ZodType<T.PersonDetail>;
-
 /** `GET /people`. */
 export const PersonListResponseSchema = z.strictObject({
   items: z.array(PersonSummarySchema),
 }) satisfies z.ZodType<T.PersonListResponse>;
+
+/** A placement: one person at one client for one role and start date. */
+export const PlacementCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema.default("contractor"),
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementCreate>;
+
+/** A placement on the person view. */
+export const PlacementInfoSchema = z.strictObject({
+  placement_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema,
+  country: CountrySchema,
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema,
+  previous_placement_id: z.uuid().nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementInfo>;
+
+/** `PATCH /placements/{id}`: only the fields given change. */
+export const PlacementUpdateSchema = z.strictObject({
+  role: z.string().min(1).max(200).nullable().default(null),
+  contract_type: ContractTypeSchema.nullable().default(null),
+  start_date: z.iso.date().nullable().default(null),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema.nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementUpdate>;
 
 export const ProposalPayloadSchema = z.strictObject({
   route: RouteSchema,
@@ -3092,18 +3077,31 @@ export const PassportDataSchema = z.strictObject({
 }) satisfies z.ZodType<T.PassportData>;
 
 /**
- * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
- * already checked the user may see the client; the workflow holds the identity keys.
+ * `POST /people`: a candidate with a first placement. The identity number is encrypted and
+ * keyed-hashed by the workflow, as a roster row is (SPEC-31).
  */
-export const PeopleRpcRequestSchema = z.strictObject({
-  op: PeopleRpcOpSchema,
-  person_id: z.uuid().nullable().default(null),
-  placement_id: z.uuid().nullable().default(null),
-  person: PersonCreateSchema.nullable().default(null),
-  placement: PlacementCreateSchema.nullable().default(null),
-  person_update: PersonUpdateSchema.nullable().default(null),
-  placement_update: PlacementUpdateSchema.nullable().default(null),
-}) satisfies z.ZodType<T.PeopleRpcRequest>;
+export const PersonCreateSchema = z.strictObject({
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(3).max(40).nullable().default(null),
+  identity_kind: IdentityKindSchema.nullable().default(null),
+  identity_number: z.string().min(5).max(20).regex(/^[A-Za-z0-9]+$/).nullable().default(null),
+  placement: PlacementCreateSchema,
+}) satisfies z.ZodType<T.PersonCreate>;
+
+/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
+export const PersonDetailSchema = z.strictObject({
+  person_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(1).max(200).nullable().default(null),
+  nic_masked: z.string().min(1).max(200).nullable().default(null),
+  passport_masked: z.string().min(1).max(200).nullable().default(null),
+  placements: z.array(PlacementInfoSchema),
+  cases: z.array(PersonCaseSchema),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.PersonDetail>;
 
 /** A Sri Lankan police clearance certificate. */
 export const PoliceClearanceDataSchema = z.strictObject({
@@ -3122,6 +3120,7 @@ export const ProposedRouteSchema = z.strictObject({
   reasons: z.array(ReasonSchema).min(1),
   actions: z.array(ProposedActionSchema).optional(),
   document_suggestions: z.array(DocumentSuggestionSchema).optional(),
+  withdrawn_reviews: z.array(WithdrawnReviewSchema).optional(),
 }) satisfies z.ZodType<T.ProposedRoute>;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
@@ -3379,6 +3378,20 @@ export const McpConnectionDetailSchema = z.strictObject({
   created_at: z.iso.datetime({ offset: true }),
   tools: z.array(McpToolSchema).optional(),
 }) satisfies z.ZodType<T.McpConnectionDetail>;
+
+/**
+ * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
+ * already checked the user may see the client; the workflow holds the identity keys.
+ */
+export const PeopleRpcRequestSchema = z.strictObject({
+  op: PeopleRpcOpSchema,
+  person_id: z.uuid().nullable().default(null),
+  placement_id: z.uuid().nullable().default(null),
+  person: PersonCreateSchema.nullable().default(null),
+  placement: PlacementCreateSchema.nullable().default(null),
+  person_update: PersonUpdateSchema.nullable().default(null),
+  placement_update: PlacementUpdateSchema.nullable().default(null),
+}) satisfies z.ZodType<T.PeopleRpcRequest>;
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
 export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, FileAsSupportingSchema, LeaveDocumentUnknownSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema, RunClientActionSchema]) satisfies z.ZodType<T.ReviewDecision>;

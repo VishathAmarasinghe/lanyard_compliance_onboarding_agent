@@ -22,6 +22,7 @@ from lanyard_contracts.api import (
 )
 from lanyard_contracts.case import CaseState, Lane, Priority, Route
 from lanyard_contracts.common import ActionType, ContractType, Country, DocumentType, EmailPurpose
+from lanyard_contracts.documents import PayPeriod
 from lanyard_contracts.events import EventType, FailureReason, Recipient, TimerKind
 from lanyard_contracts.intake import AuthResult, FileSource, UploadPurpose
 from lanyard_contracts.mcp import (
@@ -118,6 +119,7 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("clients", "country"): Country,
     ("placements", "country"): Country,
     ("placements", "contract_type"): ContractType,
+    ("placements", "pay_period"): PayPeriod,
     ("requirements", "document_type"): DocumentType,
     ("documents", "document_type"): DocumentType,
     ("rule_sets", "layer"): RuleLayer,

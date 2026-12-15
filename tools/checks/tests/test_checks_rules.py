@@ -19,13 +19,16 @@ from lanyard_checks import (
     check_names_consistent,
     check_not_expired,
     check_passport_number,
+    check_pay,
     check_phone,
     check_share_code,
+    check_sites,
     check_start_dates,
     compare_names,
     name_tokens,
     parse_date,
 )
+from lanyard_checks.consistency import sites_match
 from lanyard_contracts.documents import CheckOutcome, Evidence, EvidenceSource
 from lanyard_contracts.events import ImageQuality
 
@@ -274,3 +277,58 @@ def test_dark_glare_and_small_images_are_capped() -> None:
     assert assess(_quality(400, size=700)).cap < 1.0
     result = check_image_quality(_quality(10), subject="doc")
     assert result.outcome is CheckOutcome.FAIL and "blurred" in (result.detail or "")
+
+
+# ---------------------------------------------------------------- SPEC-38: site and pay
+
+
+def _contract(field: str, value: str) -> SourcedValue:
+    return SourcedValue("offer_contract", field, value, document_id="doc-1")
+
+
+@pytest.mark.parametrize(
+    ("contract", "record", "same"),
+    [
+        (
+            "Harbour Health Head Office, Harbour Tower, Colombo 03 (site HH-HQ)",
+            "Harbour Tower, Colombo 03",
+            True,
+        ),
+        ("Harbour Tower, Colombo 03 (site HH-HQ)", "HH-HQ Head Office", True),
+        ("Harbour Tower, Colombo 03 (site HH-HQ)", "Kandy Clinic (site HH-KDY)", False),
+        ("Harbour Tower, Colombo 03", "Galle Road Clinic, Colombo 04", False),
+    ],
+)
+def test_sites_match_on_a_shared_code_or_one_name_inside_the_other(
+    contract: str, record: str, same: bool
+) -> None:
+    assert sites_match(contract, record) is same
+
+
+def test_a_placement_without_a_site_is_a_record_gap_not_a_doubt() -> None:
+    out = check_sites([_contract("location", "Harbour Tower")], None, subject="c/location")
+    assert out.result.outcome is CheckOutcome.INCONCLUSIVE
+    assert "RECORD_INCOMPLETE" in (out.result.detail or "")
+
+
+def test_a_different_site_fails_listing_both() -> None:
+    out = check_sites(
+        [_contract("location", "Kandy Clinic (site HH-KDY)")], "HH-HQ", subject="c/location"
+    )
+    assert out.result.outcome is CheckOutcome.FAIL
+    assert "HH-KDY" in (out.result.detail or "") and "HH-HQ" in (out.result.detail or "")
+
+
+def test_pay_agrees_when_amount_currency_and_period_agree() -> None:
+    out = check_pay([_contract("pay", "690000 LKR per month")], "690000 LKR per month", subject="c")
+    assert out.result.outcome is CheckOutcome.PASS
+    other = check_pay(
+        [_contract("pay", "690000 LKR per month")], "650000 LKR per month", subject="c"
+    )
+    assert other.result.outcome is CheckOutcome.FAIL
+
+
+def test_a_placement_without_pay_is_a_record_gap() -> None:
+    out = check_pay([_contract("pay", "690000 LKR per month")], None, subject="c/pay")
+    assert out.result.outcome is CheckOutcome.INCONCLUSIVE
+    assert "RECORD_INCOMPLETE" in (out.result.detail or "")

@@ -2682,6 +2682,13 @@ export interface PlacementCreate {
   contract_type?: ContractType;
   start_date: string;
   end_date?: string | null;
+  /** The site the person works at, as the contract should name it (SPEC-38). */
+  location?: string | null;
+  /**
+   * The agreed pay, compared with the contract's (SPEC-38). Sensitive.
+   * @sensitive Personal or pay data: mask in logs, never send to Slack.
+   */
+  pay?: Pay | null;
 }
 
 /** A placement on the person view. */
@@ -2698,6 +2705,9 @@ export interface PlacementInfo {
   end_date?: string | null;
   status: PlacementStatus;
   previous_placement_id?: string | null;
+  location?: string | null;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  pay?: Pay | null;
 }
 
 /** The placement in the case record. */
@@ -2734,6 +2744,9 @@ export interface PlacementUpdate {
   start_date?: string | null;
   end_date?: string | null;
   status?: PlacementStatus | null;
+  location?: string | null;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  pay?: Pay | null;
 }
 
 /** A Sri Lankan police clearance certificate. */
@@ -2835,6 +2848,8 @@ export interface ProposedRoute {
   actions?: Array<ProposedAction>;
   /** What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason. */
   document_suggestions?: Array<DocumentSuggestion>;
+  /** Review requests made during the run that the agent's final review no longer supports, each with why (SPEC-38). Security and identity reasons are never withdrawn. */
+  withdrawn_reviews?: Array<WithdrawnReview>;
 }
 
 /** `GET /readyz`: the API is ready only when every dependency is. */
@@ -3911,4 +3926,11 @@ export interface Weakening {
 export interface Withdraw {
   kind: "withdraw";
   note?: string | null;
+}
+
+/** A review request the agent took back at the end of its run, kept for the audit. */
+export interface WithdrawnReview {
+  reason: Reason;
+  /** Why the final review no longer supports it. */
+  why: string;
 }

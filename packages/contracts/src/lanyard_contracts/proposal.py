@@ -51,6 +51,7 @@ class AgentReasonCode(StrEnum):
     DOB_MISMATCH = "DOB_MISMATCH"
     START_DATE_MISMATCH = "START_DATE_MISMATCH"
     RECORD_MISMATCH = "RECORD_MISMATCH"
+    RECORD_INCOMPLETE = "RECORD_INCOMPLETE"
     CLIENT_NOT_CONFIRMED = "CLIENT_NOT_CONFIRMED"
     INSTITUTION_NOT_RECOGNISED = "INSTITUTION_NOT_RECOGNISED"
     COORDINATOR_VERIFICATION_REQUIRED = "COORDINATOR_VERIFICATION_REQUIRED"
@@ -79,6 +80,10 @@ AGENT_REASON_CODE_HELP: dict[AgentReasonCode, str] = {
     AgentReasonCode.DOB_MISMATCH: "the date of birth differs across documents",
     AgentReasonCode.START_DATE_MISMATCH: "the contract's start date differs from the placement",
     AgentReasonCode.RECORD_MISMATCH: "another detail disagrees with the placement (role, pay)",
+    AgentReasonCode.RECORD_INCOMPLETE: (
+        "the placement record lacks a detail a rule compares against (site, pay): a "
+        "coordinator completes the record; it never makes the candidate wait and is never Ready"
+    ),
     AgentReasonCode.CLIENT_NOT_CONFIRMED: "the company named is not confirmed as this client",
     AgentReasonCode.INSTITUTION_NOT_RECOGNISED: "the university is not on the recognised list",
     AgentReasonCode.COORDINATOR_VERIFICATION_REQUIRED: "only a coordinator can verify the item",
@@ -223,6 +228,13 @@ class ProposedAction(ContractModel):
         return self
 
 
+class WithdrawnReview(ContractModel):
+    """A review request the agent took back at the end of its run, kept for the audit."""
+
+    reason: Reason
+    why: Note = Field(description="Why the final review no longer supports it.")
+
+
 class ProposedRoute(ContractModel):
     """The structured proposal that ends an agent run. Every route carries cited reasons."""
 
@@ -234,6 +246,12 @@ class ProposedRoute(ContractModel):
         default_factory=list,
         description="What the agent thinks each still-unknown document is; people decide "
         "(SPEC-37). Never changes the route or a reason.",
+    )
+    withdrawn_reviews: list[WithdrawnReview] = Field(
+        default_factory=list,
+        description="Review requests made during the run that the agent's final review no "
+        "longer supports, each with why (SPEC-38). Security and identity reasons are never "
+        "withdrawn.",
     )
 
     @model_validator(mode="after")
@@ -259,6 +277,7 @@ __all__ = [
     "VerifierMode",
     "VerifierObjection",
     "VerifierVerdict",
+    "WithdrawnReview",
     "agent_reason_code_guide",
     "normalise_agent_reason_code",
 ]

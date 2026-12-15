@@ -411,6 +411,10 @@ export interface ApiPeoplePlacements {
   created_at: Timestamp | null;
   end_date: string | null;
   external_ref: string | null;
+  location: string | null;
+  pay_amount: Numeric | null;
+  pay_currency: string | null;
+  pay_period: string | null;
   placement_id: string | null;
   previous_placement_id: string | null;
   role: string | null;

@@ -639,3 +639,31 @@ def test_a_type_specific_check_follows_the_document_received() -> None:
         "check_passport_mrz"
     ]
     assert required_checks(["validate_nic", "compare_names"], T.BRP) == ["compare_names"]
+
+
+# ---------------------------------------------------------------- SPEC-38: gaps in our own record
+
+
+def test_a_gap_in_the_record_keeps_a_case_from_ready() -> None:
+    gap = Reason(
+        code="RECORD_INCOMPLETE",
+        text="The placement has no pay to compare the contract's pay with.",
+        citations=[kit.NAMES_CHECK],
+    )
+    assert decide(lumio()).route is Route.READY
+    decision = decide(lumio(forced_reasons=(gap,)))
+    assert decision.route is Route.NEEDS_REVIEW
+    assert "RECORD_INCOMPLETE" in decision.condition_codes()
+
+
+def test_a_gap_in_the_record_never_turns_a_candidate_request_into_a_review() -> None:
+    gap = Reason(
+        code="RECORD_INCOMPLETE",
+        text="The placement has no site to compare the contract's site with.",
+        citations=[kit.NAMES_CHECK],
+    )
+    decision = decide(
+        lumio(forced_reasons=(gap,), refused=(refused(FailureReason.ENCRYPTED, "statement.pdf"),))
+    )
+    assert decision.route is Route.WAITING_ON_CANDIDATE, decision.condition_codes()
+    assert any("statement.pdf" in r.problem for r in decision.requests)

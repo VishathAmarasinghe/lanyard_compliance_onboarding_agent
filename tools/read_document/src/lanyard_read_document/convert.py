@@ -10,6 +10,9 @@ Rules that keep values honest (architecture section 11, PRD C13):
 - The page is corrected when the quote is on another page of the same document; the box comes
   from PyMuPDF's word positions (photos have no box; the viewer falls back to the page).
 - A value that does not parse as its type (a date that is not a date) is `unreadable`.
+- A presence field (`PRESENCE_FIELDS`: is a part such as an e-signature certificate there?)
+  answered `no` is `not_found`, quote or not: an absence has nothing to quote, and calling it
+  unreadable sent hand-signed contracts to review (dry run H3, 2026-12-15).
 - Bank account numbers are masked before they are stored, in the value and in the quote.
 """
 
@@ -46,6 +49,9 @@ _UPPER_COMPACT = frozenset(
     {"nic_number", "passport_number", "brp_number", "identity_number", "share_code"}
 )
 _MRZ_FIELDS = frozenset({"mrz_line_1", "mrz_line_2"})
+PRESENCE_FIELDS = frozenset({"esign_certificate"})
+"""Yes/no fields that say whether a part is present, so `no` means absent, not unread."""
+_NO_WORDS = frozenset({"no", "n", "false", "none", "absent", "not present", "0"})
 
 
 @dataclass(frozen=True)
@@ -373,6 +379,8 @@ def convert_field(
         return converted
     value_text = (raw.value or "").strip()
     quote = (raw.quote or "").strip()
+    if name in PRESENCE_FIELDS and value_text.casefold() in _NO_WORDS:
+        return ConvertedField(name=name, kind=kind, status=FieldStatus.NOT_FOUND)
     if not value_text or not quote:
         return unreadable(name, kind, "found without a value and a quote")
     evidence, verified, note = _evidence(scope, raw, name, quote)

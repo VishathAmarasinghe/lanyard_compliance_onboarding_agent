@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from lanyard_contracts.documents import Pay
 from lanyard_db.identity import IdentityCipher, IdentityKeyError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -140,6 +141,17 @@ async def previous_placement(conn: AsyncConnection, candidate_id: uuid.UUID) -> 
     ).first()
 
 
+def pay_columns(pay: Pay | None) -> dict[str, str | None]:
+    """A placement's pay as its three columns: all set, or all NULL (SPEC-38)."""
+    if pay is None:
+        return {"pay_amount": None, "pay_currency": None, "pay_period": None}
+    return {
+        "pay_amount": str(pay.amount),
+        "pay_currency": str(pay.currency),
+        "pay_period": pay.period.value,
+    }
+
+
 async def create_placement(
     conn: AsyncConnection,
     tenant: str,
@@ -153,6 +165,8 @@ async def create_placement(
     start: date,
     end: date | None = None,
     previous_id: uuid.UUID | None = None,
+    location: str | None = None,
+    pay: Pay | None = None,
 ) -> uuid.UUID:
     created = (
         await conn.execute(
@@ -160,9 +174,11 @@ async def create_placement(
                 """
                 INSERT INTO placements (tenant_id, external_ref, candidate_id, client_id, role,
                                         contract_type, country, start_date, end_date, status,
-                                        previous_placement_id)
+                                        previous_placement_id, location, pay_amount,
+                                        pay_currency, pay_period)
                 VALUES (:t, :ref, :cand, :client, :role, :contract, :country, :start, :end,
-                        'active', :previous)
+                        'active', :previous, :location, CAST(:pay_amount AS numeric),
+                        :pay_currency, :pay_period)
                 ON CONFLICT (tenant_id, external_ref) DO UPDATE SET updated_at = now()
                 RETURNING id
                 """
@@ -178,6 +194,8 @@ async def create_placement(
                 "start": start,
                 "end": end,
                 "previous": previous_id,
+                "location": location,
+                **pay_columns(pay),
             },
         )
     ).scalar_one()

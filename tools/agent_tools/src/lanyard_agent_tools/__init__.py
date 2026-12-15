@@ -35,6 +35,7 @@ from lanyard_agent_tools.proposal import (
     RECIPIENT_FOR,
     ProposalInput,
     ProposalRejected,
+    standing_reviews,
     to_proposed_route,
     validate_proposal,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "TemplateDrafter",
     "ToolCall",
     "ToolServices",
+    "standing_reviews",
     "to_proposed_route",
     "validate_proposal",
 ]
