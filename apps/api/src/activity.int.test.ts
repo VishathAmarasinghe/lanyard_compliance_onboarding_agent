@@ -111,7 +111,8 @@ describe("activity board: intake", () => {
       ["received", "done"],
       ["scanned", "running"],
     ]);
-    expect(card?.steps[0]?.detail).toBe("1 file attached");
+    // SPEC-30: the received step also says whether SPF or DKIM verified the sender.
+    expect(card?.steps[0]?.detail).toBe("1 file attached · Sender verified");
   });
 
   it("masks the subject and never stores the body, a passport number or a date of birth", async () => {

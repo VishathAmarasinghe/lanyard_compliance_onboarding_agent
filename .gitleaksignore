@@ -1,0 +1,4 @@
+# Reviewed false positives, one fingerprint each (commit:file:rule:line). Never add a real secret.
+# A test fixture's made-up UUID: a token's ID, not the token (the contract never returns a token's
+# value in a list). The same value is in McpClientToken/lumio.json and McpClientTokenCreated/lumio.json.
+55a3880f356b76fa2c10ec171a6a5939b5b3771f:packages/contracts/tests/fixtures/McpClientTokenList/list.json:generic-api-key:4

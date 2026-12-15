@@ -444,12 +444,11 @@ describe("admin (SPEC-20)", () => {
     expect(rpc.calls.at(-1)?.tenantId).toBe(tenant.tenantId);
   });
 
-  it("adds a client started from another, with automation off and no copied contacts", async () => {
+  it("adds a client from the agency defaults, with automation off and email hand-off", async () => {
     const body = {
       client_id: "acme",
       name: "Acme Retail",
       country: "LK",
-      copy_from: "lumio",
       hr_contact: "people@acme.example.test",
     };
     expect((await call("POST", "/v1/admin/clients", lead, body)).statusCode).toBe(403);
@@ -467,15 +466,23 @@ describe("admin (SPEC-20)", () => {
         handoff_email: "people@acme.example.test",
         sheet: null,
         slack_channel: null,
+        enabled_tools: [
+          "validate_nic",
+          "check_passport_mrz",
+          "compare_names",
+          "check_dates",
+          "check_university",
+        ],
       },
     });
     expect((await call("POST", "/v1/admin/clients", admin, body)).statusCode).toBe(409);
-    const unknown = await call("POST", "/v1/admin/clients", admin, {
+    // SPEC-31: a client is no longer copied from another one.
+    const copied = await call("POST", "/v1/admin/clients", admin, {
       ...body,
       client_id: "other",
-      copy_from: "nobody",
+      copy_from: "lumio",
     });
-    expect(unknown.statusCode).toBe(422);
+    expect(copied.statusCode).toBe(400);
     expect(await auditActions()).toContain("client.created");
   });
 
@@ -484,7 +491,6 @@ describe("admin (SPEC-20)", () => {
       client_id: "temp-client",
       name: "Temporary",
       country: "GB",
-      copy_from: "northbank",
       hr_contact: "hr@temp.example.test",
     });
     expect((await call("DELETE", "/v1/admin/clients/temp-client", lead)).statusCode).toBe(403);
