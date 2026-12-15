@@ -316,8 +316,50 @@ def validate_proposal(
             "RECORD_INCOMPLETE cannot be Ready: the record must be completed first; choose "
             "needs_review, or waiting_on_candidate when the candidate must still send something"
         )
+    if _record_gap_over_candidate(proposal, recorder):
+        problems.append(
+            "needs_review here rests only on a gap in our record and on what the candidate can "
+            "fix: choose waiting_on_candidate and keep the RECORD_INCOMPLETE reasons. A record gap "
+            "never outranks what the candidate must still send; it still keeps the case from "
+            "Ready, and the coordinator sees it on the case"
+        )
     problems.extend(_withdrawal_problems(proposal, recorder))
     return problems
+
+
+CANDIDATE_FIXES = frozenset(
+    {
+        AgentReasonCode.ITEM_MISSING,
+        AgentReasonCode.DOCUMENT_NOT_ACCEPTED,
+        AgentReasonCode.DOCUMENT_EXPIRED,
+        AgentReasonCode.DOCUMENT_TOO_OLD,
+        AgentReasonCode.DOCUMENT_UNSIGNED,
+        AgentReasonCode.DOCUMENT_INCOMPLETE,
+    }
+)
+"""Reason codes the candidate fixes by sending something (the draft to them names it)."""
+
+
+def _record_gap_over_candidate(proposal: ProposalInput, recorder: RunRecorder) -> bool:
+    """needs_review although no one has to decide anything: every reason is a record gap or
+    something the candidate can fix, at least one is a record gap, no review request stands and
+    a request to the candidate is drafted (SPEC-38: candidate first, then the record). Narrow on
+    purpose: any other reason or any standing review request keeps needs_review, and the gate
+    still makes the route safer where its own checks find a problem."""
+    if proposal.route is not Route.NEEDS_REVIEW:
+        return False
+    codes = {r.code for r in proposal.reasons}
+    if AgentReasonCode.RECORD_INCOMPLETE not in codes:
+        return False
+    if not codes <= CANDIDATE_FIXES | {AgentReasonCode.RECORD_INCOMPLETE}:
+        return False
+    withdrawn = {w.review_id for w in proposal.withdrawn_reviews}
+    standing = [
+        n for n, _ in enumerate(recorder.review_requests, start=1) if review_id(n) not in withdrawn
+    ]
+    if standing:
+        return False
+    return any(d.purpose in CANDIDATE_PURPOSES for d in recorder.drafts.values())
 
 
 def _withdrawal_problems(proposal: ProposalInput, recorder: RunRecorder) -> list[str]:

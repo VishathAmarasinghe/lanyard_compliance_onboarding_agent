@@ -62,7 +62,7 @@ def review_id(number: int) -> str:
     risk=ToolRisk.SIGNAL,
     approval=ApprovalMode.AUTOMATIC,
     timeout_s=5,
-    version="1.2.0",
+    version="1.3.0",
 )
 async def request_human_review(args: ReviewInput, ctx: ToolContext) -> ReviewOutput:
     """Add a reason that sends the case to a person: no rule found, a weak or uncertain
@@ -71,9 +71,18 @@ async def request_human_review(args: ReviewInput, ctx: ToolContext) -> ReviewOut
     MULTIPLE_IDENTITIES), or anything else a person must decide. The reason must cite what it
     rests on. Use it rather than guessing. If your final review no longer supports it, name its
     review_id in propose_route's withdrawn_reviews with why; a security or several-identities
-    reason can never be withdrawn.
+    reason can never be withdrawn. Not for a gap in our placement record (RECORD_INCOMPLETE):
+    give that as a reason in propose_route.
     """
     services, recorder = services_of(ctx), recorder_of(ctx)
+    if args.code is AgentReasonCode.RECORD_INCOMPLETE:
+        # A record gap is not a person's decision about the documents (SPEC-38): as a review
+        # request it would read as one and pull the route to needs_review.
+        raise ToolError(
+            "RECORD_INCOMPLETE is not a review request: give it as a reason in propose_route. "
+            "It keeps the case from Ready by itself, and never outranks what the candidate "
+            "must still send"
+        )
     known = recorder.citable(services.facts.harness_citations)
     unknown = [c for c in args.citations if c not in known]
     if unknown:

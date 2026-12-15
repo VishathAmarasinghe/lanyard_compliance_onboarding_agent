@@ -2,19 +2,23 @@
 
 A review request made during the run is provisional: `propose_route` may withdraw it with why.
 Security and several-identities reasons can never be withdrawn. A gap in Lanyard's own record
-(RECORD_INCOMPLETE) can never be Ready.
+(RECORD_INCOMPLETE) can never be Ready, is never a review request, and never outranks what the
+candidate must still send.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from agent_testkit import NOW, FakeReader, kasun_facts
 from agent_testkit import services as make_services
 from lanyard_agent_tools import REGISTRY, CaseFacts, ProposalInput, RunRecorder, validate_proposal
 from lanyard_agent_tools.proposal import standing_reviews, withdrawn_reviews
+from lanyard_agent_tools.recorder import Draft
 from lanyard_contracts.case import Reason
-from lanyard_tool_registry import ToolContext
+from lanyard_contracts.common import EmailPurpose
+from lanyard_tool_registry import ToolContext, ToolError
 
 CITE = "rule:agency.photo_id"
 
@@ -127,3 +131,58 @@ def test_a_gap_in_the_record_cannot_be_proposed_as_ready() -> None:
     proposal = _proposal("ready", withdrawn=[], codes=("RECORD_INCOMPLETE",))
     problems = validate_proposal(proposal, RunRecorder(), kasun_facts())
     assert any("RECORD_INCOMPLETE cannot be Ready" in p for p in problems)
+
+
+def _with_candidate_draft(recorder: RunRecorder) -> RunRecorder:
+    recorder.drafts["draft-1"] = Draft(
+        draft_id="draft-1",
+        purpose=EmailPurpose.CANDIDATE_REQUEST,
+        recipient="candidate",
+        to=("candidate@example.test",),
+        subject="Documents",
+        body="Please send your bank confirmation.",
+        items=(),
+        template="candidate_request",
+    )
+    return recorder
+
+
+async def test_a_record_gap_is_never_a_review_request() -> None:
+    ctx = _ctx(kasun_facts())
+    with pytest.raises(ToolError, match="RECORD_INCOMPLETE is not a review request"):
+        await _ask(ctx, "RECORD_INCOMPLETE", "The placement record has no pay.")
+
+
+def test_a_record_gap_never_outranks_what_the_candidate_must_send() -> None:
+    # TB-2026-0013: the bank confirmation is missing and the record has no site or pay.
+    recorder = _with_candidate_draft(RunRecorder())
+    codes = ("ITEM_MISSING", "RECORD_INCOMPLETE", "RECORD_INCOMPLETE")
+    review = _proposal("needs_review", withdrawn=[], codes=codes)
+    assert any(
+        "choose waiting_on_candidate" in p
+        for p in validate_proposal(review, recorder, kasun_facts())
+    )
+    waiting = _proposal("waiting_on_candidate", withdrawn=[], codes=codes)
+    assert not any(
+        "choose waiting_on_candidate" in p
+        for p in validate_proposal(waiting, recorder, kasun_facts())
+    )
+
+
+def test_needs_review_stands_when_a_person_must_decide_or_nothing_is_asked() -> None:
+    codes = ("ITEM_MISSING", "RECORD_INCOMPLETE")
+    # A reason a person must decide.
+    recorder = _with_candidate_draft(RunRecorder())
+    mixed = _proposal("needs_review", withdrawn=[], codes=(*codes, "NAME_MISMATCH"))
+    assert not any("choose waiting" in p for p in validate_proposal(mixed, recorder, kasun_facts()))
+    # A review request that still stands.
+    recorder = _with_candidate_draft(_recorder("FIELD_UNREADABLE"))
+    review = _proposal("needs_review", withdrawn=[], codes=codes)
+    assert not any(
+        "choose waiting" in p for p in validate_proposal(review, recorder, kasun_facts())
+    )
+    # Only the record is incomplete: needs_review is right.
+    alone = _proposal("needs_review", withdrawn=[], codes=("RECORD_INCOMPLETE",))
+    assert not any(
+        "choose waiting" in p for p in validate_proposal(alone, RunRecorder(), kasun_facts())
+    )
