@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
 from lanyard_contracts.common import (
     SENSITIVE,
@@ -33,9 +33,10 @@ from lanyard_contracts.common import (
     RequirementId,
     ShortText,
     Slug,
+    SupportingKind,
     TenantId,
 )
-from lanyard_contracts.documents import Evidence, Extraction, FieldStatus
+from lanyard_contracts.documents import Evidence, Extraction, FieldStatus, SupportingLabel
 from lanyard_contracts.events import FailureReason, Recipient
 from lanyard_contracts.review import RtwCheckRecord
 
@@ -82,6 +83,35 @@ class Reason(ContractModel):
     code: ReasonCode
     text: Note
     citations: list[CitationId] = Field(min_length=1)
+
+
+class DocumentSuggestion(ContractModel):
+    """What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same
+    as a reason: it changes no state and no gate reason. A person files the page, or not.
+
+    Defined here, beside `Reason`, because both the proposal and the case detail carry it.
+    """
+
+    document_id: UUID = Field(description="The document still `unknown` at the end of the run.")
+    label: SupportingLabel = Field(
+        description="What the agent thinks it is, with no personal details, at most 60 characters."
+    )
+    kind: SupportingKind | None = Field(
+        default=None, description="The matching supporting kind, or none when it fits no kind."
+    )
+    sensitive: bool = Field(
+        default=False, description="The page holds health, pay or family details."
+    )
+    reason: Annotated[str, StringConstraints(min_length=5, max_length=600)] = Field(
+        description="One or two sentences citing what on the page shows it."
+    )
+    citations: list[CitationId] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _never_other(self) -> Self:
+        if self.kind is SupportingKind.OTHER:
+            raise ValueError("only a person files a page as 'other'; suggest no kind instead")
+        return self
 
 
 class ItemState(StrEnum):
@@ -158,8 +188,20 @@ class CandidateSummary(ContractModel):
     email: EmailAddress | None = Field(default=None, json_schema_extra=SENSITIVE)
 
 
+class DocumentPartSummary(ContractModel):
+    """One file of a document that spans several files (SPEC-37)."""
+
+    file_id: UUID
+    filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    pages: list[PageNumber] = Field(min_length=1)
+
+
 class DocumentSummary(ContractModel):
-    """A document on a case: a passed file, or one document split out of it."""
+    """A document on a case: a passed file, or one document split out of it.
+
+    A document made of several photos lists them in `parts`, in page order; `file_id`,
+    `filename` and `pages` are then its first part.
+    """
 
     document_id: UUID
     file_id: UUID
@@ -170,6 +212,18 @@ class DocumentSummary(ContractModel):
         default_factory=list, description="For example 'rotated', 'glare', 'low light'."
     )
     name_mismatch: bool = False
+    supporting_kind: SupportingKind | None = Field(
+        default=None, description="For a supporting document: what kind it is."
+    )
+    supporting_label: SupportingLabel | None = Field(
+        default=None, description="A person's label for a supporting document of kind 'other'."
+    )
+    award_status: Literal["final", "provisional", "completion_letter"] | None = Field(
+        default=None, description="For degree evidence: final, provisional or completion letter."
+    )
+    parts: list[DocumentPartSummary] = Field(
+        default_factory=list, description="Set only when the document spans several files."
+    )
 
 
 class FailedFile(ContractModel):
@@ -273,6 +327,10 @@ class CaseDetail(CaseSummary):
             "Whether the latest email on the case came from an authenticated sender (DKIM or SPF "
             "aligned, SPEC-30); null when the case has no email."
         ),
+    )
+    document_suggestions: list[DocumentSuggestion] = Field(
+        default_factory=list,
+        description="What the agent thinks each still-unknown document is (SPEC-37).",
     )
 
 
@@ -411,6 +469,8 @@ __all__ = [
     "CaseState",
     "CaseSummary",
     "CostSummary",
+    "DocumentPartSummary",
+    "DocumentSuggestion",
     "DocumentSummary",
     "FailedFile",
     "ItemState",

@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "draft_id": "0193a1b2-0000-7000-8000-0000000000d2",
+      "client_id": "harbour",
+      "status": "saved",
+      "documents": [],
+      "requested_by": null,
+      "requested_by_name": null,
+      "requirements": 1,
+      "conflicts": 0,
+      "boundary_passed": false,
+      "saved_version": 3,
+      "saved_by_name": "Anjali Perera",
+      "error": null,
+      "created_at": "2026-12-03T09:00:00Z",
+      "finished_at": "2026-12-03T09:01:00Z"
+    }
+  ]
+}

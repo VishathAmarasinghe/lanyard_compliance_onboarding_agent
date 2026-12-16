@@ -67,7 +67,11 @@ LF_OBSERVATION_TYPE: Final = "langfuse.observation.type"
 # JSON objects. Given on a generation, Langfuse uses them instead of pricing the call itself.
 LF_USAGE_DETAILS: Final = "langfuse.observation.usage_details"
 LF_COST_DETAILS: Final = "langfuse.observation.cost_details"
+LF_INPUT: Final = "langfuse.observation.input"
 LF_OUTPUT: Final = "langfuse.observation.output"
+LF_LEVEL: Final = "langfuse.observation.level"
+LF_STATUS_MESSAGE: Final = "langfuse.observation.status_message"
+LF_MODEL_PARAMETERS: Final = "langfuse.observation.model.parameters"
 LF_PROMPT_NAME: Final = "langfuse.observation.prompt.name"
 LF_PROMPT_VERSION: Final = "langfuse.observation.prompt.version"
 LF_SESSION_ID: Final = "langfuse.session.id"
@@ -78,6 +82,23 @@ LF_ENVIRONMENT: Final = "langfuse.environment"
 # An inner step between GenAI spans (a Checking pass, one file read). The collector forwards
 # only typed spans to Langfuse, so without the type the model calls under it lose their parent.
 LANGFUSE_STEP: Final = {LF_OBSERVATION_TYPE: "span"}
+
+
+def langfuse_hop(*, trace_name: str | None, case_id: str | None = None) -> dict[str, str]:
+    """Attributes for a span that carries a case from one process to the next (an API request,
+    a queue delivery, an RPC call). Langfuse receives only spans with a Langfuse type, and it
+    builds a trace's tree from parent links: drop these hops and every step after them shows
+    as a separate, nameless piece ("undefined"). Langfuse also needs the trace's root span, so
+    a hop that starts a trace (`trace_name` set) names it; one that continues a trace does not.
+    """
+    out = {LF_OBSERVATION_TYPE: "span"}
+    if trace_name:
+        out[LF_TRACE_NAME] = trace_name
+    if case_id:
+        out[LF_SESSION_ID] = case_id
+        out[GEN_AI_CONVERSATION_ID] = case_id
+    return out
+
 
 # ---------------------------------------------------------------------------- Lanyard
 

@@ -1,0 +1,8 @@
+{
+  "name": "server-none",
+  "url": "https://mcp.example.test/mcp",
+  "transport": "sse",
+  "auth": {
+    "kind": "none"
+  }
+}

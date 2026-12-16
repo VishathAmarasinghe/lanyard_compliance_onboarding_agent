@@ -43,6 +43,11 @@ class SearchSettings(BaseSettings):
 
     rerank_timeout_s: float = Field(default=20.0, gt=0, le=300)
 
+    rerank_enabled: bool = True
+    """Rescore the fused candidates with the cross-encoder. Off (`SEARCH_RERANK_ENABLED=false`)
+    keeps the fused order for every caller: no threshold, so no "no rule found", and the search
+    is not degraded. For a host whose CPU reranks slower than `rerank_timeout_s`."""
+
     fastembed_cache_dir: Path | None = None
     """FastEmbed BM25 files (baked into the image; fetched once locally)."""
 

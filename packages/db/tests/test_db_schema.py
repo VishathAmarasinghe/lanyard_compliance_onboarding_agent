@@ -17,15 +17,25 @@ from lanyard_contracts.agent_run import AgentRunEventKind, ChecklistState, ToolO
 from lanyard_contracts.api import (
     ApprovalStatus,
     IngestionStatus,
-    McpConnectionStatus,
     ToolRisk,
     UserRole,
 )
 from lanyard_contracts.case import CaseState, Lane, Priority, Route
 from lanyard_contracts.common import ActionType, ContractType, Country, DocumentType, EmailPurpose
+from lanyard_contracts.documents import PayPeriod
 from lanyard_contracts.events import EventType, FailureReason, Recipient, TimerKind
 from lanyard_contracts.intake import AuthResult, FileSource, UploadPurpose
+from lanyard_contracts.mcp import (
+    McpAuthKind,
+    McpConnectionState,
+    McpReviewStatus,
+    McpToolGroup,
+    McpToolKind,
+    McpToolState,
+    McpTransport,
+)
 from lanyard_contracts.review import RtwMethod, RtwResult
+from lanyard_contracts.rule_drafts import RuleDraftStatus, RuleDraftStepKind
 from lanyard_contracts.settings import ApprovalMode, RuleLayer
 from lanyard_db.migrate import current_revision, head_revision, migrate_to
 from lanyard_db.settings import DatabaseSettings
@@ -77,7 +87,10 @@ EXPECTED_TABLES = {
     "tools",
     "tool_enablement",
     "mcp_connections",
-    "mcp_tool_grants",
+    "mcp_tools",
+    "mcp_oauth_flows",
+    "mcp_calls",
+    "mcp_client_tokens",
     "prompt_releases",
     "action_runs",
     "dataset_candidates",
@@ -86,14 +99,27 @@ EXPECTED_TABLES = {
     "activity",
     "activity_steps",
     "agent_run_events",
+    "knowledge_chats",
+    "knowledge_chat_turns",
+    "knowledge_chat_steps",
+    "knowledge_chat_actions",
+    "rule_drafts",
+    "rule_draft_steps",
 }
 NOT_TENANT_DATA = {"tools", "prompt_releases"}
+
+# Values a contract enum has that a column must refuse: no requirement names a supporting
+# document (SPEC-37), so `requirements.document_type` keeps the types before it.
+REFUSED_VALUES: dict[tuple[str, str], set[str]] = {
+    ("requirements", "document_type"): {DocumentType.SUPPORTING_DOCUMENT.value},
+}
 
 # CHECK constraints on enum-like columns, and the contract enum each must match exactly.
 ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("clients", "country"): Country,
     ("placements", "country"): Country,
     ("placements", "contract_type"): ContractType,
+    ("placements", "pay_period"): PayPeriod,
     ("requirements", "document_type"): DocumentType,
     ("documents", "document_type"): DocumentType,
     ("rule_sets", "layer"): RuleLayer,
@@ -122,8 +148,13 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("knowledge_documents", "status"): IngestionStatus,
     ("tools", "risk"): ToolRisk,
     ("tools", "approval"): ApprovalMode,
-    ("mcp_tool_grants", "approval"): ApprovalMode,
-    ("mcp_connections", "status"): McpConnectionStatus,
+    ("mcp_connections", "status"): McpConnectionState,
+    ("mcp_connections", "transport"): McpTransport,
+    ("mcp_connections", "auth_kind"): McpAuthKind,
+    ("mcp_tools", "state"): McpToolState,
+    ("mcp_tools", "review_status"): McpReviewStatus,
+    ("mcp_tools", "approved_kind"): McpToolKind,
+    ("mcp_tools", "approved_group"): McpToolGroup,
     ("activity", "kind"): ActivityKind,
     ("activity", "status"): ActivityStatus,
     ("activity_steps", "stage"): ActivityStage,
@@ -131,6 +162,8 @@ ENUM_COLUMNS: dict[tuple[str, str], type[StrEnum]] = {
     ("agent_run_events", "kind"): AgentRunEventKind,
     ("agent_run_events", "outcome"): ToolOutcome,
     ("agent_run_events", "state"): ChecklistState,
+    ("rule_drafts", "status"): RuleDraftStatus,
+    ("rule_draft_steps", "kind"): RuleDraftStepKind,
 }
 
 
@@ -227,7 +260,8 @@ def test_enum_checks_match_the_contract_enums(connect: Callable[..., Engine]) ->
         ]
         assert len(matching) == 1, f"no single enum CHECK on {table}.{column}"
         allowed = set(re.findall(r"'([^']*)'::text", matching[0]))
-        assert allowed == {member.value for member in enum}, f"{table}.{column} drifted"
+        expected = {member.value for member in enum} - REFUSED_VALUES.get((table, column), set())
+        assert allowed == expected, f"{table}.{column} drifted"
 
 
 def test_case_history_and_audit_log_are_append_only(connect: Callable[..., Engine]) -> None:

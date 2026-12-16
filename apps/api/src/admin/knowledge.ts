@@ -38,6 +38,7 @@ import { HttpProblem } from "../http/problem.js";
 import type { RpcClient } from "../rpc/client.js";
 import type { CleanUrlSigner } from "../storage/signer.js";
 import { ADMIN, iso, LEAD_OR_ADMIN, scope, UuidParams } from "./common.js";
+import { mcpServers } from "./mcp.js";
 import { effectiveState } from "./tool-state.js";
 
 export const KNOWLEDGE_QUEUE = "rpc.knowledge";
@@ -70,9 +71,11 @@ async function toolList(trx: Tx) {
   const overrides = await trx
     .selectFrom("tool_enablement")
     .select(["client_id", "tool_name", "enabled"])
+    .where("tool_name", "is not", null)
     .execute();
   const byClient = new Map<string, Map<string, boolean>>();
   for (const o of overrides) {
+    if (o.tool_name === null) continue;
     const map = byClient.get(o.client_id) ?? new Map<string, boolean>();
     map.set(o.tool_name, o.enabled);
     byClient.set(o.client_id, map);
@@ -113,6 +116,8 @@ async function toolList(trx: Tx) {
         clients: states,
       };
     }),
+    // Each connected MCP server is its own group (SPEC-32): the same switch table.
+    servers: await mcpServers(trx),
   });
 }
 
@@ -547,7 +552,7 @@ export const knowledgeAdminRoutes: FastifyPluginAsyncZod<KnowledgeAdminOptions> 
             updated_by: auth.userId,
           })
           .onConflict((c) =>
-            c.columns(["tenant_id", "client_id", "tool_name"]).doUpdateSet({
+            c.columns(["tenant_id", "client_id", "tool_ref"]).doUpdateSet({
               enabled,
               updated_by: auth.userId,
               updated_at: sql`now()`,

@@ -59,7 +59,10 @@ async def sync_tools(conn: AsyncConnection, registry: ToolRegistry) -> int:
 async def tool_overrides(conn: AsyncConnection, client_id: str) -> dict[str, bool]:
     """Per-client switches set in admin (`tool_enablement`), on top of the settings file."""
     result = await conn.execute(
-        text("SELECT tool_name, enabled FROM tool_enablement WHERE client_id = :client"),
+        text(
+            "SELECT tool_name, enabled FROM tool_enablement "
+            "WHERE client_id = :client AND tool_name IS NOT NULL"
+        ),
         {"client": client_id},
     )
     return {str(row.tool_name): bool(row.enabled) for row in result}

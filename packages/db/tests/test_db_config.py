@@ -68,7 +68,7 @@ def test_an_unknown_destination_names_the_file_and_the_field(config_copy: Path) 
     message = str(caught.value)
     assert "config/clients/lumio/settings.yaml" in message
     assert "handoff_destinations[1]" in message
-    assert "'sheet', 'mcp_ticket', 'email' or 'slack'" in message
+    assert "'sheet', 'email' or 'slack'" in message
 
 
 def test_a_cross_field_rule_names_the_file(config_copy: Path) -> None:

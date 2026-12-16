@@ -112,6 +112,14 @@ export interface ActivityStep {
 
 export type ActivityStepStatus = "running" | "done" | "warning" | "failed";
 
+/** How a period written in the policy became a number of days (a fixed table, in code). */
+export interface AgeConversion {
+  field: "max_age_days" | "pending_allowed_until_day";
+  /** As written, for example '3 months'. */
+  phrase: string;
+  days: number;
+}
+
 /**
  * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
  * same transaction as the write; IDs only.
@@ -149,10 +157,13 @@ export interface AgentRunEvent {
   proposal?: ProposalPayload | null;
   gate?: GatePayload | null;
   end?: EndPayload | null;
+  verifier_start?: VerifierStartPayload | null;
+  verifier_item?: VerifierItemPayload | null;
+  verifier_end?: VerifierEndPayload | null;
 }
 
 /** What one line of the trail is. */
-export type AgentRunEventKind = "start" | "plan" | "thought" | "note" | "tool" | "checklist" | "rejected" | "repair" | "proposal" | "gate" | "end" | "truncated";
+export type AgentRunEventKind = "start" | "plan" | "thought" | "note" | "tool" | "checklist" | "rejected" | "repair" | "proposal" | "gate" | "end" | "truncated" | "verifier_start" | "verifier_thought" | "verifier_item" | "verifier_end";
 
 /** `GET /agent-runs/{id}/events`: a run and its events (after `after`, when given). */
 export interface AgentRunEvents {
@@ -312,6 +323,24 @@ export interface AutomationSwitch {
   note?: string | null;
 }
 
+/**
+ * What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional
+ * certificate, or the Registrar's letter confirming the degree was completed.
+ */
+export type AwardStatus = "final" | "provisional" | "completion_letter";
+
+/** Whether degree evidence is final, provisional or a completion letter. */
+export interface AwardStatusField {
+  value?: AwardStatus | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
+}
+
 /** A background-check consent form. */
 export interface BackgroundCheckConsentData {
   document_type: "background_check_consent";
@@ -319,6 +348,23 @@ export interface BackgroundCheckConsentData {
   client_name: StrField;
   signed: BoolField;
   signed_date: DateField;
+}
+
+/**
+ * The gate's status for one item, or `not_required` when no rule asks for it, or
+ * `pending` when it is missing but may still arrive after the start.
+ */
+export type BacktestOutcome = "satisfied" | "not_accepted" | "missing" | "pending" | "uncertain" | "not_required";
+
+/**
+ * Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not
+ * behave as written'.
+ */
+export interface BacktestResult {
+  boundary?: Array<BoundaryRow>;
+  boundary_passed: boolean;
+  failing_requirements?: Array<string>;
+  replay?: ReplayResult | null;
 }
 
 /** A bank letter or bank details form. */
@@ -421,6 +467,26 @@ export interface BoolField {
   confidence: number;
 }
 
+/** Which edge of a requirement a synthetic boundary case tests. */
+export type BoundaryKind = "accepted" | "inside_age" | "outside_age" | "wrong_type" | "missing" | "pending" | "contract_in" | "contract_out" | "coordinator_verified" | "coordinator_unverified";
+
+/**
+ * One synthetic reading at a requirement's edge, judged by the gate's own item rules under
+ * the rules in force and under the draft. `passed` when the draft gives what is expected.
+ */
+export interface BoundaryRow {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  kind: BoundaryKind;
+  /** The synthetic case in words, for example 'Issued 89 days before the start'. */
+  case: string;
+  expected: BacktestOutcome;
+  current: BacktestOutcome;
+  draft: BacktestOutcome;
+  passed: boolean;
+  detail?: string | null;
+}
+
 /** A UK biometric residence permit. Not accepted as right-to-work evidence since April 2022. */
 export interface BrpData {
   document_type: "brp";
@@ -459,6 +525,47 @@ export interface CandidateSummary {
   email?: string | null;
 }
 
+/** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
+export type CaseAction = RescanCase | RescanDocument | SetDocumentType | CorrectField | DecideReasonCard | AskForMore | Withdraw | RejectCase | AssignPlacement | DecideMessageCard | RtwCheckCard | ReopenCase | RunClientAction;
+
+/**
+ * `POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.
+ *
+ * `action` is the card as the person edited it; only the fields a person owns may change
+ * (a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required
+ * for, and only allowed on, a right-to-work card.
+ */
+export interface CaseActionConfirm {
+  action?: CaseAction | null;
+  rtw_check?: RtwCheckRequest | null;
+}
+
+/** One action card, as the drawer shows it. */
+export interface CaseActionProposal {
+  action_id: string;
+  turn_id: string;
+  action: CaseAction;
+  /** One line, written by the copilot. */
+  summary: string;
+  /** What it will cause, worked out by code. */
+  effects?: Array<string>;
+  /** Numbers of the turn's citations that led to it. */
+  citations?: Array<number>;
+  status: CaseActionStatus;
+  /** The case version the card was proposed on. */
+  case_version: number;
+  expires_at: string;
+  created_at: string;
+  decided_at?: string | null;
+  /** The decision it became. */
+  review_id?: string | null;
+  /** What happened, in plain words. */
+  outcome?: string | null;
+}
+
+/** Where an action card is. */
+export type CaseActionStatus = "proposed" | "confirmed" | "applied" | "cancelled" | "stale" | "failed";
+
 /**
  * A case changed state or version. The workflow sends it with Postgres NOTIFY on
  * `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
@@ -474,6 +581,145 @@ export interface CaseChanged {
   state: CaseState;
   version: number;
   changed_at: string;
+}
+
+/** `202`: the turn is queued; `case_chat.changed` frames follow on the stream. */
+export interface CaseChatAccepted {
+  conversation_id: string;
+  turn_id: string;
+}
+
+/** `case_chat.changed` on `/stream`, sent only to the user who asked. */
+export interface CaseChatChanged {
+  tenant_id: string;
+  user_id: string;
+  conversation_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  turn_id?: string | null;
+  action_id?: string | null;
+  status?: KnowledgeChatStatus | null;
+}
+
+/** `GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only). */
+export interface CaseChatConversation {
+  conversation_id: string;
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  turns: Array<CaseChatTurn>;
+}
+
+/** `POST /cases/{id}/chat/turns/{turn_id}/feedback`. */
+export interface CaseChatFeedback {
+  value: KnowledgeChatFeedbackValue;
+  note?: string | null;
+}
+
+/** `GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first. */
+export interface CaseChatList {
+  items: Array<CaseChatConversation>;
+}
+
+/** `POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one. */
+export interface CaseChatRequest {
+  conversation_id?: string | null;
+  message: string;
+}
+
+/**
+ * Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+ * read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+ * feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+ * turn's trace.
+ */
+export interface CaseChatRequested {
+  conversation_id: string;
+  turn_id: string;
+  kind?: "answer" | "feedback" | "action";
+  /** Set for `kind: action`. */
+  action_id?: string | null;
+}
+
+/** Envelope for `case.chat.requested`. */
+export interface CaseChatRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "case.chat.requested";
+  payload: CaseChatRequested;
+}
+
+/** One line of the trail: what the copilot looked at, in words for people. */
+export interface CaseChatStep {
+  seq: number;
+  kind: CaseChatStepKind;
+  label: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+/** What a step of the copilot's "What I did" trail was. */
+export type CaseChatStepKind = "case" | "trail" | "values" | "rules" | "search" | "read" | "what_if" | "propose" | "model" | "check";
+
+/** One question, its answer and its cards. */
+export interface CaseChatTurn {
+  turn_id: string;
+  question: string;
+  status: KnowledgeChatStatus;
+  answer?: string | null;
+  citations?: Array<CaseCitation>;
+  steps?: Array<CaseChatStep>;
+  actions?: Array<CaseActionProposal>;
+  model_calls?: number;
+  cost_usd?: number | null;
+  feedback?: KnowledgeChatFeedbackValue | null;
+  feedback_note?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+/** One thing an answer rests on, numbered `[n]` in the answer in this order. */
+export interface CaseCitation {
+  kind: CaseCitationKind;
+  /** What it is, in words, for example 'Passport: expiry'. */
+  label: string;
+  /** The cited text or value (masked where personal). */
+  detail?: string | null;
+  /** A case document (values) or a policy version (passages). */
+  document_id?: string | null;
+  chunk_id?: string | null;
+  chunk_index?: number | null;
+  page?: number | null;
+  /** The agent run of a trail step. */
+  run_id?: string | null;
+  /** The trail step's number. */
+  seq?: number | null;
+}
+
+/** What an answer's citation points at. */
+export type CaseCitationKind = "reason" | "rule" | "policy" | "check" | "document" | "trail" | "what_if";
+
+/** One of the case's client's mapped MCP actions, for Run now on the case page. */
+export interface CaseClientAction {
+  action_id: string;
+  label: string;
+  connection: string;
+  tool: string;
+  trigger: McpActionTrigger;
+  approval: "automatic" | "approval_required";
+}
+
+/** `GET /cases/{id}/client-actions`. */
+export interface CaseClientActionList {
+  items?: Array<CaseClientAction>;
 }
 
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
@@ -521,6 +767,8 @@ export interface CaseDetail {
   rule_set_version?: number | null;
   /** Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email. */
   sender_verified?: boolean | null;
+  /** What the agent thinks each still-unknown document is (SPEC-37). */
+  document_suggestions?: Array<DocumentSuggestion>;
 }
 
 /** One entry of the case's append-only history. */
@@ -535,6 +783,9 @@ export interface CaseEvent {
   /** The state after the event. */
   state?: CaseState | null;
 }
+
+/** A value of the case an MCP tool's input can be filled from (SPEC-32 section 7). */
+export type CaseField = "candidate_name" | "candidate_first_name" | "candidate_email" | "role" | "start_date" | "end_date" | "contract_type" | "country" | "location" | "case_id" | "client_name" | "placement_ref";
 
 /** Query parameters of `GET /cases`. The default order is urgency (`sort`). */
 export interface CaseListQuery {
@@ -580,7 +831,7 @@ export interface CaseRecord {
 }
 
 /** Body of `POST /cases/{id}/review`. */
-export type CaseReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType;
+export type CaseReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | FileAsSupporting | LeaveDocumentUnknown;
 
 /** The seven case states (architecture section 8). Only the workflow changes state. */
 export type CaseState = "received" | "checking" | "waiting_on_candidate" | "needs_review" | "client_signoff" | "ready" | "closed";
@@ -728,6 +979,8 @@ export interface ClientRulesResponse {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
   client_id: string;
   rule_sets: Array<RuleSet>;
+  /** Versions saved from a rule draft: the draft, its policies and who saved it. */
+  provenance?: Array<RuleSetProvenance>;
 }
 
 /** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
@@ -737,6 +990,8 @@ export interface ClientRulesUpdate {
   requirements: Array<Requirement>;
   /** Shown for context; requirements carry their contract types. */
   contract_type?: ContractType | null;
+  /** The rule draft this version was opened from (SPEC-36); saving it is the person's approval of that draft. */
+  source_draft_id?: string | null;
 }
 
 /** One client's settings, validated before anything is written (scope A4). */
@@ -759,14 +1014,15 @@ export interface ClientSettings {
   retention: RetentionRule;
   tone: Tone;
   template_set: string;
-  handoff_destinations: Array<HandoffDestination>;
+  handoff_destinations?: Array<HandoffDestination>;
   sheet?: SheetSettings | null;
   slack_channel?: string | null;
   /** Where the 'email' hand-off goes; defaults to the HR contact. */
   handoff_email?: string | null;
   approval_rules?: Array<ApprovalRule>;
   enabled_tools?: Array<string>;
-  allowed_mcp_tools?: Array<McpToolGrant>;
+  /** Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card. */
+  mcp_actions?: Array<McpAction>;
   /** Share of automatic Ready cases sampled for audit (REVIEW G37). */
   audit_sample_rate?: number;
   policy_documents?: Array<PolicyDocumentRef>;
@@ -806,6 +1062,20 @@ export interface ContractTypeField {
   checks?: Array<CheckResult>;
   /** Computed by code from the checks; the gate uses it. */
   confidence: number;
+}
+
+/**
+ * The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+ *
+ * Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+ * against the stored action card before forwarding, so `followed` is never the browser's word.
+ */
+export interface CopilotSuggestionSeen {
+  /** The decision card (`decide_reason`) that suggested it. */
+  action_id: string;
+  suggestion: ReasonVerdict;
+  /** The reviewer's decision matches the suggestion. */
+  followed: boolean;
 }
 
 /** A field correction, as forwarded to the workflow. */
@@ -860,6 +1130,28 @@ export interface DecideApproval {
   decision: ApprovalDecision;
 }
 
+/** Approve, edit or reject one pending outbound message of this case. */
+export interface DecideMessageCard {
+  kind: "decide_message";
+  approval_id: string;
+  decision: ApprovalDecision;
+}
+
+/**
+ * A suggested decision on one reason. Confirming fills that reason on the review form; it
+ * never submits a review.
+ */
+export interface DecideReasonCard {
+  kind: "decide_reason";
+  /** Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'. */
+  reason_code: string;
+  /** The reason's place in the packet (0-based). */
+  reason_index: number;
+  decision: ReasonVerdict;
+  reject_reason_code?: string | null;
+  note?: string | null;
+}
+
 /** One decision per reason in the review packet. */
 export interface DecideReasons {
   kind: "decide_reasons";
@@ -883,12 +1175,76 @@ export interface DegreeCertificateData {
   university: StrField;
   award_date: DateField;
   certificate_number: StrField;
+  /** final, provisional, or completion_letter for the Registrar's letter confirming the degree was completed (SPEC-37). */
+  award_status?: AwardStatusField;
+  /** The date the degree took effect or was completed. */
+  completion_date?: DateField;
+  /** When the final certificate is due, as printed, e.g. 'March 2027 convocation'. */
+  final_certificate_expected?: StrField;
+}
+
+/** One line of the diff against the rules in force. */
+export interface DiffEntry {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  title: string;
+  change: RequirementChange;
+  /** The inherited layer, for `tightens` and `repeats`. */
+  layer?: RuleLayer | null;
+  fields?: Array<FieldChange>;
+  note?: string | null;
 }
 
 /** The typed data of one document, chosen by `document_type`. */
-export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | JoinerRosterData | UnknownDocumentData;
+export type DocumentData = PassportData | NicData | BrpData | ShareCodeResultData | RightToWorkEvidenceData | DegreeCertificateData | PoliceClearanceData | SignedNdaData | BackgroundCheckConsentData | BankDetailsData | OfferContractData | EmergencyContactData | SupportingDocumentData | JoinerRosterData | UnknownDocumentData;
 
-/** A document on a case: a passed file, or one document split out of it. */
+/**
+ * One file's pages of a document that spans several files (SPEC-37): the photos of one
+ * form sent as separate pictures.
+ */
+export interface DocumentPart {
+  file_id: string;
+  pages: Array<number>;
+}
+
+/** One file of a document that spans several files (SPEC-37). */
+export interface DocumentPartSummary {
+  file_id: string;
+  filename: string;
+  pages: Array<number>;
+}
+
+/** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
+export interface DocumentRescanRequest {
+  reason: string;
+}
+
+/**
+ * What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same
+ * as a reason: it changes no state and no gate reason. A person files the page, or not.
+ *
+ * Defined here, beside `Reason`, because both the proposal and the case detail carry it.
+ */
+export interface DocumentSuggestion {
+  /** The document still `unknown` at the end of the run. */
+  document_id: string;
+  /** What the agent thinks it is, with no personal details, at most 60 characters. */
+  label: string;
+  /** The matching supporting kind, or none when it fits no kind. */
+  kind?: SupportingKind | null;
+  /** The page holds health, pay or family details. */
+  sensitive?: boolean;
+  /** One or two sentences citing what on the page shows it. */
+  reason: string;
+  citations: Array<string>;
+}
+
+/**
+ * A document on a case: a passed file, or one document split out of it.
+ *
+ * A document made of several photos lists them in `parts`, in page order; `file_id`,
+ * `filename` and `pages` are then its first part.
+ */
 export interface DocumentSummary {
   document_id: string;
   file_id: string;
@@ -898,10 +1254,58 @@ export interface DocumentSummary {
   /** For example 'rotated', 'glare', 'low light'. */
   quality_notes?: Array<string>;
   name_mismatch?: boolean;
+  /** For a supporting document: what kind it is. */
+  supporting_kind?: SupportingKind | null;
+  /** A person's label for a supporting document of kind 'other'. */
+  supporting_label?: string | null;
+  /** For degree evidence: final, provisional or completion letter. */
+  award_status?: "final" | "provisional" | "completion_letter" | null;
+  /** Set only when the document spans several files. */
+  parts?: Array<DocumentPartSummary>;
 }
 
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
-export type DocumentType = "passport" | "nic" | "brp" | "share_code_result" | "right_to_work_evidence" | "degree_certificate" | "police_clearance" | "signed_nda" | "background_check_consent" | "bank_details" | "offer_contract" | "emergency_contact" | "joiner_roster" | "unknown";
+export type DocumentType = "passport" | "nic" | "brp" | "share_code_result" | "right_to_work_evidence" | "degree_certificate" | "police_clearance" | "signed_nda" | "background_check_consent" | "bank_details" | "offer_contract" | "emergency_contact" | "supporting_document" | "joiner_roster" | "unknown";
+
+/**
+ * A clause a drafted requirement or a policy point rests on, with the words it quotes.
+ * Every quote appears in the chunk's text (checked in code before the draft is accepted).
+ */
+export interface DraftCitation {
+  chunk_id: string;
+  document_id?: string | null;
+  document_title: string;
+  document_version: string;
+  section_path?: Array<string>;
+  clause?: string | null;
+  page?: number | null;
+  chunk_index?: number | null;
+  quotes: Array<string>;
+  /** The clause's text (up to 2000 characters), for the reviewer. */
+  text?: string | null;
+}
+
+/**
+ * Where the policy is weaker than an inherited rule, or says something the draft cannot
+ * encode. The inherited rule stays; the reviewer decides what to do.
+ */
+export interface DraftConflict {
+  requirement_id?: string | null;
+  layer?: RuleLayer | null;
+  field?: string | null;
+  text: string;
+  citations?: Array<DraftCitation>;
+}
+
+/** One drafted requirement with the clauses it rests on. */
+export interface DraftRequirement {
+  requirement: Requirement;
+  citations: Array<DraftCitation>;
+  conversions?: Array<AgeConversion>;
+  /** Set when it reuses an inherited item's ID to make it stricter. */
+  tightens?: InheritedItem | null;
+  rationale?: string | null;
+}
 
 /** A reviewer's edit of a drafted email. Recipients cannot be edited (scope P7). */
 export interface EmailEdit {
@@ -949,6 +1353,14 @@ export interface EmergencyContactData {
   relationship: StrField;
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   phone: StrField;
+  /** The form's reference, for example 'TB-F-03'. */
+  form_reference?: StrField;
+  /** The contact agreed to be named, as the form says. */
+  agreed_to_be_named?: BoolField;
+  /** The candidate signed the form's declaration. */
+  signed?: BoolField;
+  /** The date beside the declaration's signature. */
+  signed_date?: DateField;
 }
 
 export interface EndPayload {
@@ -984,7 +1396,7 @@ export interface EntityPayload {
 }
 
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope;
+export type Envelope = ScanRequestedEnvelope | ScanPassedEnvelope | ScanFailedEnvelope | FilesReadyEnvelope | ReviewDecidedEnvelope | SignoffDecidedEnvelope | TimerFiredEnvelope | ActionRequestedEnvelope | IngestRequestedEnvelope | KnowledgeChatRequestedEnvelope | CaseChatRequestedEnvelope | RuleDraftRequestedEnvelope | McpReviewRequestedEnvelope;
 
 /** Where a value was read: the file (or email body), the page and the exact text. */
 export interface Evidence {
@@ -1002,7 +1414,13 @@ export interface Evidence {
 /** What the evidence points at: a file, or the body of the email (REVIEW G05). */
 export type EvidenceSource = "file" | "email_body";
 
-/** One document read from a file: its pages, its typed data and any security flags. */
+/**
+ * One document read from a file: its pages, its typed data and any security flags.
+ *
+ * A document made of several photos of one upload has `parts`, in page order; `file_id` and
+ * `pages` are then its first part, so every reader of those two still works. Evidence carries
+ * its own `file_id`, so a signature found on the second photo cites that photo.
+ */
 export interface Extraction {
   document_id: string;
   file_id: string;
@@ -1012,6 +1430,8 @@ export interface Extraction {
   /** More than one means several people's documents in one file. */
   identities_detected?: number;
   security_flags?: Array<SecurityFlag>;
+  /** Set only when the document spans several files; the first is `file_id`. */
+  parts?: Array<DocumentPart>;
 }
 
 /** A file that did not pass the scan, with its reason. */
@@ -1041,6 +1461,13 @@ export interface FailedVerdict {
 /** Why a file was refused. Closed list: anything else is a scanner error and retries. */
 export type FailureReason = "infected" | "encrypted" | "unsupported" | "too_large" | "corrupt" | "macro" | "active_content" | "archive_limit" | "rejected_at_intake";
 
+/** One field that differs, as text for people. */
+export interface FieldChange {
+  field: string;
+  before?: string | null;
+  after?: string | null;
+}
+
 /** Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason. */
 export interface FieldCorrection {
   document_id: string;
@@ -1058,6 +1485,20 @@ export interface FieldProblem {
 
 /** Whether a value was read. The PRD's "missing" is `not_found` (REVIEW C02). */
 export type FieldStatus = "found" | "not_found" | "unreadable";
+
+/**
+ * A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+ * again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+ * chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+ * by the workflow and recorded with the answer (`document_filed`), never taken from here.
+ */
+export interface FileAsSupporting {
+  kind: "file_as_supporting";
+  document_id: string;
+  supporting_kind: SupportingKind;
+  /** Required for 'other'. */
+  label?: string | null;
+}
 
 /** Where a file came from inside an email or upload. */
 export type FileSource = "attachment" | "inline_image" | "archive_member" | "forwarded_attachment" | "manual_upload";
@@ -1102,7 +1543,7 @@ export interface GatePayload {
 }
 
 /** Where a Ready case is handed off (PRD F23). */
-export type HandoffDestination = "sheet" | "mcp_ticket" | "email" | "slack";
+export type HandoffDestination = "sheet" | "email" | "slack";
 
 /** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
 export interface HandoffTestRequest {
@@ -1201,6 +1642,25 @@ export interface IngestRequestedEnvelope {
 
 /** Where a policy document is in the scan and ingestion path. */
 export type IngestionStatus = "scanning" | "ingesting" | "ready" | "failed";
+
+/** The country or agency item a drafted requirement tightens (it reuses that item's ID). */
+export interface InheritedItem {
+  layer: "country" | "agency";
+  version: number;
+  title: string;
+}
+
+/** An extracted whole number, such as a count of pages. */
+export interface IntField {
+  value?: number | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
+}
 
 /** One file of a manual upload or an email. */
 export interface IntakeFileReceipt {
@@ -1448,6 +1908,15 @@ export interface KnowledgeUploadResponse {
 /** The queue lane a case runs on (ADR-007: lanes, not message priorities). */
 export type Lane = "urgent" | "normal" | "bulk";
 
+/**
+ * A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+ * changes, and the answer is recorded with the suggestion it answered.
+ */
+export interface LeaveDocumentUnknown {
+  kind: "leave_document_unknown";
+  document_id: string;
+}
+
 /** A link in an email body: only its host and kind are kept, never the full URL. */
 export interface LinkFound {
   /** A lower-case host name, for example 'drive.google.com'. */
@@ -1501,43 +1970,185 @@ export interface MailboxConnectionView {
 /** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
 export type MailboxStatus = "not_connected" | "connected" | "needs_reconnect";
 
-/** `PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection. */
-export interface McpAllowlistRequest {
-  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
-  client_id: string;
-  tools: Array<McpToolGrant>;
+/**
+ * A client's mapped MCP write action: which approved write tool, when, and where each
+ * input comes from. The arguments are built by code from the case (rule 8); the call goes
+ * through the outbox, approvals and the gateway like every outbound action.
+ */
+export interface McpAction {
+  /** Stable within the client, for example 'starter-ticket'. */
+  action_id: string;
+  label: string;
+  /** The MCP connection's name. */
+  connection: string;
+  tool: string;
+  trigger?: McpActionTrigger;
+  inputs?: Record<string, McpInputMapping>;
+  approval?: ApprovalMode;
 }
 
-/** A registered MCP server. */
+/** When a mapped MCP write action runs for a case (SPEC-32 section 7). */
+export type McpActionTrigger = "ready" | "needs_review" | "closed" | "manual";
+
+/** `POST /admin/mcp/{id}/tools/approve`. */
+export interface McpApproveRequest {
+  tools: Array<McpToolApproveItem>;
+}
+
+export interface McpApproveResponse {
+  approved?: Array<string>;
+  skipped?: Array<McpSkipped>;
+}
+
+export interface McpAuthApiKey {
+  kind: "api_key";
+  header?: string;
+  /** Put before the key, for example 'Token '. */
+  prefix?: string | null;
+  /** Left out on an edit: keep it. */
+  value?: string | null;
+}
+
+export interface McpAuthBearer {
+  kind: "bearer";
+  /** Left out on an edit: keep it. */
+  token?: string | null;
+}
+
+export interface McpAuthHeaders {
+  kind: "headers";
+  headers: Array<McpHeaderInput>;
+}
+
+/** How an MCP connection signs in, chosen by `kind` (SPEC-32). */
+export type McpAuthInput = McpAuthNone | McpAuthBearer | McpAuthApiKey | McpAuthHeaders | McpAuthOAuth | McpAuthSecretRef;
+
+/** How a connection signs in. */
+export type McpAuthKind = "none" | "bearer" | "api_key" | "headers" | "oauth" | "secret_ref";
+
+export interface McpAuthNone {
+  kind: "none";
+}
+
+/**
+ * OAuth per the MCP authorization specification. With no client ID, Lanyard registers
+ * itself with the authorization server when the server allows it.
+ */
+export interface McpAuthOAuth {
+  kind: "oauth";
+  client_id?: string | null;
+  client_secret?: string | null;
+  /** Space-separated; empty means what the server asks for. */
+  scopes?: string | null;
+}
+
+export interface McpAuthSecretRef {
+  kind: "secret_ref";
+  reference: string;
+}
+
+/** What the screen may show about a sign-in: never a secret. */
+export interface McpAuthSummary {
+  kind: McpAuthKind;
+  header?: string | null;
+  prefix?: string | null;
+  header_names?: Array<string>;
+  reference?: string | null;
+  secret_set_at?: string | null;
+  oauth?: McpOAuthSummary | null;
+}
+
+export interface McpClientToken {
+  token_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+  created_by?: string | null;
+  created_at: string;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+}
+
+/** `POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client. */
+export interface McpClientTokenCreate {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+}
+
+/** The token itself, shown once. */
+export interface McpClientTokenCreated {
+  token_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  label: string;
+  created_by?: string | null;
+  created_at: string;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+  token: string;
+  endpoint: string;
+}
+
+export interface McpClientTokenList {
+  items: Array<McpClientToken>;
+}
+
+export type McpConfidence = "high" | "medium" | "low";
+
+/** A connection in the list. */
 export interface McpConnection {
   connection_id: string;
   name: string;
   url: string;
-  transport?: "streamable_http";
-  status: McpConnectionStatus;
+  transport: McpTransport;
+  state: McpConnectionState;
+  last_error?: string | null;
+  last_checked_at?: string | null;
+  discovered_at?: string | null;
+  server_name?: string | null;
+  server_version?: string | null;
+  protocol_version?: string | null;
+  auth: McpAuthSummary;
+  tools_total?: number;
+  tools_pending?: number;
+  tools_approved?: number;
+  tools_changed?: number;
+  /** Clients at least one of its tools is switched on for. */
+  clients?: Array<string>;
   created_at: string;
 }
 
-/** `POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret. */
+/** `POST /admin/mcp`: add a server. Secrets are sealed and never returned. */
 export interface McpConnectionCreate {
   name: string;
   url: string;
-  transport?: "streamable_http";
-  /** Name of the credential in the secret store. */
-  credential_ref?: string | null;
+  transport?: McpTransport;
+  auth?: McpAuthInput;
 }
 
-/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
+/** `GET /admin/mcp/{id}`. */
 export interface McpConnectionDetail {
   connection_id: string;
   name: string;
   url: string;
-  transport?: "streamable_http";
-  status: McpConnectionStatus;
-  created_at: string;
-  credential_ref?: string | null;
+  transport: McpTransport;
+  state: McpConnectionState;
+  last_error?: string | null;
+  last_checked_at?: string | null;
   discovered_at?: string | null;
-  tools?: Array<McpToolReview>;
+  server_name?: string | null;
+  server_version?: string | null;
+  protocol_version?: string | null;
+  auth: McpAuthSummary;
+  tools_total?: number;
+  tools_pending?: number;
+  tools_approved?: number;
+  tools_changed?: number;
+  /** Clients at least one of its tools is switched on for. */
+  clients?: Array<string>;
+  created_at: string;
+  tools?: Array<McpTool>;
 }
 
 /** `GET /admin/mcp`. */
@@ -1545,54 +2156,275 @@ export interface McpConnectionList {
   items: Array<McpConnection>;
 }
 
-/** State of an MCP connection. */
-export type McpConnectionStatus = "registered" | "discovered" | "disabled";
+/** Where a connection is, in plain words on the screen. */
+export type McpConnectionState = "registered" | "connected" | "needs_sign_in" | "unreachable" | "disabled";
 
-/** `POST /admin/mcp/{id}/discover`. */
+/** `PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret. */
+export interface McpConnectionUpdate {
+  url?: string | null;
+  transport?: McpTransport | null;
+  auth?: McpAuthInput | null;
+  /** False disables the connection. */
+  enabled?: boolean | null;
+}
+
+/** `POST /admin/mcp/{id}/tools/decline`. */
+export interface McpDeclineRequest {
+  tool_ids: Array<string>;
+}
+
+/** `POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review. */
 export interface McpDiscoverResponse {
   connection_id: string;
-  tools: Array<McpToolDescription>;
+  state: McpConnectionState;
+  tools_found?: number;
+  new?: number;
+  changed?: number;
+  removed?: number;
+  review_requested?: boolean;
+  /** Why the server could not be listed. */
+  error?: string | null;
 }
 
-/** A discovered MCP tool. The description is untrusted data, pinned by its hash. */
-export interface McpToolDescription {
-  name: string;
-  description: string;
-  description_sha256: string;
-  /** The server's own hint; write tools default to approval. */
-  read_only?: boolean | null;
-}
-
-/** A tool on an MCP connection that a client may use, with its approval rule. */
-export interface McpToolGrant {
-  connection: string;
-  tool: string;
-  approval?: ApprovalMode;
-}
-
-/** One client's grant of a tool. */
-export interface McpToolGrantInfo {
+/** Switch one MCP tool, or every approved tool of a server, on or off for a client. */
+export interface McpEnablementRequest {
   /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
   client_id: string;
-  approval: ApprovalMode;
   enabled: boolean;
-  description_sha256: string;
 }
 
-/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
-export interface McpToolReview {
+/** One custom header. `value` may be left out on an edit to keep the stored one. */
+export interface McpHeaderInput {
   name: string;
-  /** The current description: untrusted data, shown, never obeyed. */
-  description: string;
-  description_sha256: string;
-  read_only?: boolean | null;
-  /** The text an admin approved, when it differs from the current. */
-  pinned_description?: string | null;
-  pinned_sha256?: string | null;
-  /** The description changed since it was approved. */
-  changed?: boolean;
-  grants?: Array<McpToolGrantInfo>;
+  value?: string | null;
 }
+
+/** One input of a tool's schema, as a readable line for the admin. */
+export interface McpInputField {
+  name: string;
+  type?: string;
+  required?: boolean;
+  description?: string | null;
+  choices?: Array<string>;
+}
+
+/** One input of an MCP tool, filled by code from the case, never by the model (rule 8). */
+export interface McpInputMapping {
+  source: McpInputSource;
+  field?: CaseField | null;
+  /** '<document_type>.<field>' from the latest reading. */
+  document_field?: string | null;
+  value?: string | number | boolean | null;
+}
+
+/** Where one input of a mapped MCP tool gets its value. */
+export type McpInputSource = "case_field" | "document_field" | "fixed" | "empty";
+
+/** RPC `rpc.mcp.oauth` (finish): the callback's code and state. */
+export interface McpOAuthFinish {
+  op?: "finish";
+  state: string;
+  code?: string | null;
+  error?: string | null;
+  iss?: string | null;
+  /** The admin whose browser came back: must be who started it. */
+  user_id?: string | null;
+}
+
+export interface McpOAuthResult {
+  connection_id?: string | null;
+  ok: boolean;
+  error?: string | null;
+  authorization_url?: string | null;
+}
+
+/** RPC `rpc.mcp.oauth` (start), from the API to the workflow. */
+export interface McpOAuthStart {
+  op?: "start";
+  connection_id: string;
+  redirect_uri: string;
+  user_id?: string | null;
+}
+
+/** `POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser. */
+export interface McpOAuthStartResponse {
+  authorization_url: string;
+}
+
+export interface McpOAuthSummary {
+  client_id?: string | null;
+  /** Lanyard registered itself dynamically. */
+  registered?: boolean;
+  scopes?: string | null;
+  authorization_server?: string | null;
+  signed_in_at?: string | null;
+  expires_at?: string | null;
+}
+
+/**
+ * Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+ * are read from `mcp_tools`, never from the message; an empty list means every tool whose
+ * review is pending.
+ */
+export interface McpReviewRequested {
+  connection_id: string;
+  tool_ids?: Array<string>;
+}
+
+/** Envelope for `mcp.review.requested`. */
+export interface McpReviewRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "mcp.review.requested";
+  payload: McpReviewRequested;
+}
+
+export type McpReviewStatus = "none" | "pending" | "done" | "failed";
+
+export type McpRiskFlag = "sends_messages" | "deletes_or_cancels" | "moves_money" | "sends_personal_data" | "open_internet";
+
+/** One MCP server as a group on the Tools page. */
+export interface McpServerTools {
+  connection_id: string;
+  name: string;
+  state: McpConnectionState;
+  /** Tools waiting for an admin. */
+  needs_review?: number;
+  tools?: Array<McpToolInfo>;
+}
+
+export interface McpSkipped {
+  tool_id: string;
+  reason: string;
+}
+
+/** One discovered tool, as an admin reviews it. */
+export interface McpTool {
+  tool_id: string;
+  connection_id: string;
+  name: string;
+  contract: McpToolContract;
+  contract_sha256: string;
+  state: McpToolState;
+  review_status: McpReviewStatus;
+  review_error?: string | null;
+  suggestion?: McpToolSuggestion | null;
+  approval?: McpToolApproval | null;
+  /** What was approved, when the server changed the tool since. */
+  approved_contract?: McpToolContract | null;
+  clients?: Array<McpToolClient>;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface McpToolApproval {
+  kind: McpToolKind;
+  group: McpToolGroup;
+  timeout_s: number;
+  rate_per_minute: number;
+  context_inputs?: Record<string, McpInputMapping>;
+  approved_sha256: string;
+  approved_by?: string | null;
+  approved_at: string;
+}
+
+export interface McpToolApproveItem {
+  tool_id: string;
+  kind: McpToolKind;
+  group: McpToolGroup;
+  timeout_s?: number;
+  rate_per_minute?: number;
+  /** Read tools; left out: the review's suggestion. */
+  context_inputs?: Record<string, McpInputMapping> | null;
+  /** 'I have read the full description': needed for Read. */
+  description_read?: boolean;
+  /** The contract the admin looked at; a newer one is refused. */
+  sha256: string;
+}
+
+export interface McpToolClient {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  enabled: boolean;
+}
+
+/**
+ * A tool as the server describes it: what the pin covers (with the server identity).
+ * The schemas travel as JSON text (shown as plain text); `inputs` is the readable list.
+ */
+export interface McpToolContract {
+  title?: string | null;
+  description?: string;
+  input_schema_json?: string;
+  output_schema_json?: string | null;
+  inputs?: Array<McpInputField>;
+  hints?: McpToolHints;
+}
+
+/** Where a tool sits on the Tools page. */
+export type McpToolGroup = "reading_the_case" | "checks" | "rules_and_policy" | "outcome";
+
+/** The server's own annotations: hints, never trusted on their own. */
+export interface McpToolHints {
+  title?: string | null;
+  read_only_hint?: boolean | null;
+  destructive_hint?: boolean | null;
+  idempotent_hint?: boolean | null;
+  open_world_hint?: boolean | null;
+}
+
+/** An MCP tool on the Tools page. */
+export interface McpToolInfo {
+  tool_id: string;
+  name: string;
+  title?: string | null;
+  summary?: string | null;
+  kind?: McpToolKind | null;
+  group?: McpToolGroup | null;
+  state: McpToolState;
+  timeout_s?: number | null;
+  rate_per_minute?: number | null;
+  clients?: Array<McpToolClient>;
+}
+
+export type McpToolKind = "read" | "write";
+
+export type McpToolState = "pending" | "approved" | "changed" | "removed" | "declined";
+
+/** The AI review of one tool: a suggestion an admin approves or changes. */
+export interface McpToolSuggestion {
+  summary: string;
+  kind: McpToolKind;
+  /** What the model said, before the code guard. */
+  ai_kind: McpToolKind;
+  confidence: McpConfidence;
+  reason: string;
+  risk_flags?: Array<McpRiskFlag>;
+  group: McpToolGroup;
+  /** The code guard changed or doubted the suggestion. */
+  check_this?: boolean;
+  guard_notes?: Array<string>;
+  /** Write tools: each input from the case. */
+  input_mapping?: Record<string, McpInputMapping>;
+  trigger?: McpActionTrigger | null;
+  /** Read tools: inputs the case fills, not the model. */
+  context_inputs?: Record<string, McpInputMapping>;
+  model?: string | null;
+  reviewed_at: string;
+  for_sha256: string;
+}
+
+/** How Lanyard talks to the server. */
+export type McpTransport = "streamable_http" | "sse";
 
 /** A Sri Lankan national identity card (old or new number format). */
 export interface NicData {
@@ -1606,6 +2438,25 @@ export interface NicData {
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   address: StrField;
   issue_date: DateField;
+  /** front, back or both: the name and number are on the front, the address and issue date on the back (SPEC-37). */
+  sides_shown?: NicSidesField;
+  /** The holder's photo is shown and not obscured. */
+  photo_visible?: BoolField;
+}
+
+/** Which sides of an identity card the image shows (SPEC-37). */
+export type NicSides = "front" | "back" | "both";
+
+/** Which sides of an identity card are shown. */
+export interface NicSidesField {
+  value?: NicSides | null;
+  status: FieldStatus;
+  evidence?: Evidence | null;
+  /** What the model reported. */
+  model_confidence: number;
+  checks?: Array<CheckResult>;
+  /** Computed by code from the checks; the gate uses it. */
+  confidence: number;
 }
 
 /** Post a message to a Slack channel. The text is masked before it is sent. */
@@ -1629,6 +2480,14 @@ export interface OfferContractData {
   signed_date: DateField;
   /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
   pay: PayField;
+  /** How many pages carry the candidate's initials. */
+  pages_initialled?: IntField;
+  /** How many pages the contract has. */
+  pages_total?: IntField;
+  /** Derived by code from the initials marks, never asked of the model. */
+  initialled_every_page?: BoolField;
+  /** An e-signature certificate of completion is part of the document. */
+  esign_certificate?: BoolField;
 }
 
 /** A file that passed every check; its clean copy is in the clean bucket. */
@@ -1823,6 +2682,13 @@ export interface PlacementCreate {
   contract_type?: ContractType;
   start_date: string;
   end_date?: string | null;
+  /** The site the person works at, as the contract should name it (SPEC-38). */
+  location?: string | null;
+  /**
+   * The agreed pay, compared with the contract's (SPEC-38). Sensitive.
+   * @sensitive Personal or pay data: mask in logs, never send to Slack.
+   */
+  pay?: Pay | null;
 }
 
 /** A placement on the person view. */
@@ -1839,6 +2705,9 @@ export interface PlacementInfo {
   end_date?: string | null;
   status: PlacementStatus;
   previous_placement_id?: string | null;
+  location?: string | null;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  pay?: Pay | null;
 }
 
 /** The placement in the case record. */
@@ -1875,6 +2744,9 @@ export interface PlacementUpdate {
   start_date?: string | null;
   end_date?: string | null;
   status?: PlacementStatus | null;
+  location?: string | null;
+  /** @sensitive Personal or pay data: mask in logs, never send to Slack. */
+  pay?: Pay | null;
 }
 
 /** A Sri Lankan police clearance certificate. */
@@ -1927,6 +2799,15 @@ export interface PolicyDocumentRef {
   effective_date: string;
 }
 
+/**
+ * A clause that matters but is not a hard rule (an accepted alternative, a process step).
+ * It stays in the knowledge base for the case agent; the draft lists it so nothing is lost.
+ */
+export interface PolicyPoint {
+  text: string;
+  citations: Array<DraftCitation>;
+}
+
 /** Urgent when the start date is inside the client's urgent window. */
 export type Priority = "urgent" | "normal";
 
@@ -1965,6 +2846,10 @@ export interface ProposedRoute {
   items: Array<ItemStatus>;
   reasons: Array<Reason>;
   actions?: Array<ProposedAction>;
+  /** What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason. */
+  document_suggestions?: Array<DocumentSuggestion>;
+  /** Review requests made during the run that the agent's final review no longer supports, each with why (SPEC-38). Security and identity reasons are never withdrawn. */
+  withdrawn_reviews?: Array<WithdrawnReview>;
 }
 
 /** `GET /readyz`: the API is ready only when every dependency is. */
@@ -1995,6 +2880,8 @@ export interface ReasonDecision {
   reject_reason_code?: string | null;
   /** Required to edit. */
   note?: string | null;
+  /** The copilot suggestion shown beside this reason, if any. */
+  copilot?: CopilotSuggestionSeen | null;
 }
 
 /** A reviewer's decision on one reason in the review packet. */
@@ -2064,6 +2951,28 @@ export interface ReopenRequest {
   reason: string;
 }
 
+/** A past case whose item outcome would change under the draft. */
+export interface ReplayChange {
+  /** Human-readable case reference, for example 'TB-2026-0142'. */
+  case_id: string;
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  title: string;
+  before: BacktestOutcome;
+  after: BacktestOutcome;
+  detail?: string | null;
+}
+
+/** The client's past cases re-judged on their stored readings (no model, nothing written). */
+export interface ReplayResult {
+  cases_checked: number;
+  readings: number;
+  changes?: Array<ReplayChange>;
+  /** Only the most recent cases were checked. */
+  limited?: boolean;
+  note?: string | null;
+}
+
 /** One required item, for example a photo ID or a signed contract. */
 export interface Requirement {
   /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
@@ -2079,6 +2988,9 @@ export interface Requirement {
   coordinator_verification?: boolean;
 }
 
+/** How a requirement of the draft compares with the rules in force. */
+export type RequirementChange = "added" | "tightens" | "changed" | "unchanged" | "kept" | "repeats";
+
 /** Extra conditions on a required item. */
 export interface RequirementConditions {
   /** For example 183 for a police clearance under 6 months. */
@@ -2087,6 +2999,29 @@ export interface RequirementConditions {
   accepted_types?: Array<DocumentType>;
   /** The item may arrive up to this day after the start. */
   pending_allowed_until_day?: number | null;
+}
+
+/** Check the case again, as forwarded to the workflow (SPEC-35). */
+export interface RescanCase {
+  kind: "rescan_case";
+  mode: RescanMode;
+  reason: string;
+}
+
+/** Read one document again with its current type, then check the case (SPEC-35). */
+export interface RescanDocument {
+  kind: "rescan_document";
+  document_id: string;
+  reason: string;
+}
+
+/** What a case rescan does (SPEC-35). */
+export type RescanMode = "recheck" | "reread";
+
+/** Body of `POST /cases/{id}/rescan`. */
+export interface RescanRequest {
+  mode: RescanMode;
+  reason: string;
 }
 
 /** What a retention period counts from. */
@@ -2158,7 +3093,7 @@ export interface ReviewDecidedEnvelope {
 }
 
 /** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase;
+export type ReviewDecision = DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType | FileAsSupporting | LeaveDocumentUnknown | CorrectField | RecordRtwCheck | DecideApproval | ReopenCase | RescanCase | RescanDocument | RunClientAction;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export interface RightToWorkEvidenceData {
@@ -2199,6 +3134,14 @@ export interface RowIssue {
   field: string;
   code: string;
   message: string;
+}
+
+/**
+ * Record the official UK right-to-work check. The card holds no values: the person who
+ * performed the check types the method, reference and result (Lanyard never performs it).
+ */
+export interface RtwCheckCard {
+  kind: "rtw_check";
 }
 
 /** A recorded right-to-work check, with the user who performed it. */
@@ -2255,6 +3198,113 @@ export interface RuleCitation {
   version?: string | null;
 }
 
+/** `202`: the draft is queued; `rule_draft.changed` frames follow on the stream. */
+export interface RuleDraftAccepted {
+  draft_id: string;
+}
+
+/** `rule_draft.changed` on `/stream`, sent only to the person who asked for the draft. */
+export interface RuleDraftChanged {
+  tenant_id: string;
+  user_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  draft_id: string;
+  status: RuleDraftStatus;
+}
+
+/** A policy version a draft was made from. */
+export interface RuleDraftDocument {
+  document_id: string;
+  title: string;
+  version: string;
+}
+
+/** `GET /admin/clients/{id}/rule-drafts`, newest first. */
+export interface RuleDraftList {
+  items: Array<RuleDraftSummary>;
+}
+
+/**
+ * `POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the
+ * client, or from every active one when `document_ids` is left out.
+ */
+export interface RuleDraftRequest {
+  document_ids?: Array<string> | null;
+}
+
+/**
+ * Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+ * versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+ * of drafted requirements a person saved unchanged to Langfuse, on the draft's trace.
+ */
+export interface RuleDraftRequested {
+  draft_id: string;
+  kind?: "draft" | "score";
+}
+
+/** Envelope for `rules.draft.requested`. */
+export interface RuleDraftRequestedEnvelope {
+  message_id: string;
+  schema_version?: 1;
+  /** The agency, for example 'talentbridge'. */
+  tenant_id: string;
+  case_id?: string | null;
+  /** Set on events that act on an existing case; stale ones drop. */
+  expected_case_version?: number | null;
+  occurred_at: string;
+  traceparent?: string | null;
+  /** Unique per effect, for example 'TB-2026-0142:review:7'. */
+  idempotency_key: string;
+  type: "rules.draft.requested";
+  payload: RuleDraftRequested;
+}
+
+/** Where a draft is. Only `ready` drafts can be opened in the form. */
+export type RuleDraftStatus = "drafting" | "ready" | "failed" | "discarded" | "saved";
+
+/** One line of the drafting trail. */
+export interface RuleDraftStep {
+  seq: number;
+  kind: RuleDraftStepKind;
+  label: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+/** What a step of the drafting trail was. */
+export type RuleDraftStepKind = "rules" | "sections" | "search" | "read" | "draft" | "note" | "refused" | "propose" | "check" | "backtest" | "model";
+
+/** One draft in the list. */
+export interface RuleDraftSummary {
+  draft_id: string;
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  status: RuleDraftStatus;
+  documents?: Array<RuleDraftDocument>;
+  requested_by?: string | null;
+  requested_by_name?: string | null;
+  requirements?: number;
+  conflicts?: number;
+  boundary_passed?: boolean | null;
+  saved_version?: number | null;
+  saved_by_name?: string | null;
+  error?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+/** `GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail. */
+export interface RuleDraftView {
+  summary: RuleDraftSummary;
+  draft?: RuleSetDraft | null;
+  diff?: Array<DiffEntry>;
+  backtest?: BacktestResult | null;
+  steps?: Array<RuleDraftStep>;
+  model_calls?: number;
+  cost_usd?: number | null;
+}
+
 /** The three layers of rules. A higher layer can add requirements, never remove them. */
 export type RuleLayer = "country" | "agency" | "client";
 
@@ -2270,9 +3320,46 @@ export interface RuleSet {
   requirements: Array<Requirement>;
 }
 
+/**
+ * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
+ *
+ * `requirements` may be empty: a policy that adds nothing to the inherited layers drafts no
+ * requirement. A new requirement's ID starts with the client's ID; a requirement that tightens
+ * an inherited item keeps that item's ID (ADR-0055).
+ */
+export interface RuleSetDraft {
+  /** A client slug, for example 'lumio'. The value 'shared' is reserved. */
+  client_id: string;
+  country?: Country | null;
+  /** The client rule set version in force when drafted. */
+  base_version?: number | null;
+  requirements?: Array<DraftRequirement>;
+  policy_points?: Array<PolicyPoint>;
+  conflicts?: Array<DraftConflict>;
+  summary?: string | null;
+}
+
 /** `GET /admin/rules/history`: every version of one layer, newest first. */
 export interface RuleSetHistory {
   items: Array<RuleSet>;
+}
+
+/** Where a saved client rule set version came from: a draft, its policies and who saved it. */
+export interface RuleSetProvenance {
+  version: number;
+  draft_id: string;
+  documents?: Array<RuleDraftDocument>;
+  saved_by_name?: string | null;
+}
+
+/**
+ * Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+ * the case page or a confirmed copilot card. The arguments come from the mapping, never from
+ * a person or a model; the action goes through the outbox and approvals.
+ */
+export interface RunClientAction {
+  kind: "run_client_action";
+  action_id: string;
 }
 
 /** Write the final case record to the placement. */
@@ -2532,6 +3619,30 @@ export interface StrField {
   confidence: number;
 }
 
+/**
+ * A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):
+ * a cover letter, CV, transcript, reference or service letter, or a professional certificate.
+ * Nothing but the holder's name is read: a CV's work history is not data Lanyard needs.
+ *
+ * `kind` comes from code (the page's classification) or from a person, never from what the
+ * page says about itself. `other` carries a person's label and is for people only: the reader
+ * and the agent can never set it.
+ */
+export interface SupportingDocumentData {
+  document_type: "supporting_document";
+  holder_name: StrField;
+  kind: SupportingKind;
+  /** Only with kind 'other'. */
+  label?: string | null;
+}
+
+/**
+ * What a supporting document is (SPEC-37). A closed list kept in code, so page text can
+ * never add to it. The reader and the agent may set the first six; only a person may set
+ * `other`, with a short label of their own.
+ */
+export type SupportingKind = "cover_letter" | "cv" | "academic_transcript" | "reference_letter" | "service_letter" | "professional_certificate" | "other";
+
 /** A scheduled job is due; it resumes the case's thread. */
 export interface TimerFired {
   job_id: string;
@@ -2594,9 +3705,10 @@ export interface ToolInfo {
   clients?: Array<ToolClientState>;
 }
 
-/** `GET /admin/tools`. */
+/** `GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32). */
 export interface ToolListResponse {
   items: Array<ToolInfo>;
+  servers?: Array<McpServerTools>;
 }
 
 /** How a tool step ended, as a category; never the tool's result. */
@@ -2736,6 +3848,54 @@ export interface UserUpdate {
   client_ids?: Array<string>;
 }
 
+export interface VerifierEndPayload {
+  outcome: VerifierOutcome;
+  objections: number;
+  /** Objections the citation check removed. */
+  dropped?: number;
+  dropped_why?: Array<string>;
+  model?: string | null;
+  fallback?: boolean;
+  duration_ms: number;
+  /** A non-negative decimal amount as a string, so no precision is lost. */
+  cost_usd: string;
+}
+
+export interface VerifierItemPayload {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  objection: boolean;
+  problem?: string | null;
+  citations?: Array<string>;
+}
+
+/** One reason a satisfied item should not count, with what it rests on. */
+export interface VerifierObjection {
+  /** Stable ID of a required item in a rule set, for example 'agency.photo_id'. */
+  requirement_id: string;
+  /** Plain words for the reviewer. */
+  problem: string;
+  /** check_id, chunk_id or document citations taken from the evidence packet. */
+  citations: Array<string>;
+}
+
+/** How the second check (SPEC-34) ended. */
+export type VerifierOutcome = "kept_ready" | "sent_to_review" | "shadow_objected" | "unavailable" | "off";
+
+export interface VerifierStartPayload {
+  items?: Array<string>;
+  model: string;
+  fallback?: boolean;
+  mode: string;
+}
+
+/** The second check's answer (SPEC-34): no objections means it found no reason. */
+export interface VerifierVerdict {
+  /** Every satisfied item the check looked at. */
+  items_reviewed: Array<string>;
+  objections?: Array<VerifierObjection>;
+}
+
 /** Every version a run used, so any decision can be replayed (architecture section 14). */
 export interface VersionsUsed {
   rule_set_version?: number | null;
@@ -2752,8 +3912,25 @@ export interface VersionsUsed {
   tool_versions?: Record<string, string>;
 }
 
+/**
+ * One way a higher layer's requirement would be looser than the lower layer's item with
+ * the same ID (architecture section 2: a higher layer may add, never remove or weaken).
+ */
+export interface Weakening {
+  /** The field, for example 'conditions.max_age_days'. */
+  field: string;
+  message: string;
+}
+
 /** The candidate withdrew; the case closes. */
 export interface Withdraw {
   kind: "withdraw";
   note?: string | null;
+}
+
+/** A review request the agent took back at the end of its run, kept for the audit. */
+export interface WithdrawnReview {
+  reason: Reason;
+  /** Why the final review no longer supports it. */
+  why: string;
 }

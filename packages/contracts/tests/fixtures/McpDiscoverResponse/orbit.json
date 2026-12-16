@@ -1,11 +1,10 @@
 {
-  "connection_id": "5dac6d40-29e9-55eb-93f1-2c9f030c5102",
-  "tools": [
-    {
-      "name": "create_ticket",
-      "description": "Create an onboarding ticket.",
-      "description_sha256": "7ba2675bafd250768cf4f9524716c0f57ba2675bafd250768cf4f9524716c0f5",
-      "read_only": false
-    }
-  ]
+  "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  "state": "connected",
+  "tools_found": 2,
+  "new": 1,
+  "changed": 0,
+  "removed": 0,
+  "review_requested": true,
+  "error": null
 }

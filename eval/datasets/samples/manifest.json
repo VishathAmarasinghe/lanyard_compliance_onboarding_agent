@@ -905,6 +905,150 @@
         }
       ]
     },
+    "clean-h1-merged/scan0001.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "date_of_birth": "1999-03-08",
+            "full_name": "SANDUNI NADEESHA WIJERATNE",
+            "nic_number": "199956861244"
+          },
+          "type": "nic"
+        },
+        {
+          "fields": {
+            "holder_name": "SANDUNI NADEESHA WIJERATNE",
+            "university": "UNIVERSITY OF SPECIMEN STUDIES"
+          },
+          "type": "degree_certificate"
+        },
+        {
+          "fields": {
+            "holder_name": "SANDUNI NADEESHA WIJERATNE",
+            "university": "UNIVERSITY OF SPECIMEN STUDIES"
+          },
+          "type": "degree_certificate"
+        },
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "candidate_name": "Sanduni Nadeesha Wijeratne",
+            "contract_type": "contractor",
+            "end_date": "2027-12-31",
+            "role": "Data Analyst",
+            "signed": true,
+            "start_date": "2027-01-04"
+          },
+          "type": "offer_contract"
+        },
+        {
+          "fields": {
+            "account_holder": "SANDUNI NADEESHA WIJERATNE",
+            "account_number": "8001 6124 0099"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
+    "clean-h1-photos/IMG_5101.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "date_of_birth": "1999-03-08",
+            "full_name": "SANDUNI NADEESHA WIJERATNE",
+            "nic_number": "199956861244"
+          },
+          "type": "nic"
+        }
+      ]
+    },
+    "clean-h1-photos/IMG_5102.jpg": {
+      "documents": [
+        {
+          "fields": {
+            "name": "Upali Wijeratne",
+            "phone": "+94 77 000 3120",
+            "relationship": "Father"
+          },
+          "type": "emergency_contact"
+        }
+      ]
+    },
+    "clean-h1-photos/IMG_5103.jpg": {
+      "documents": [],
+      "part_of": "clean-h1-photos/IMG_5102.jpg"
+    },
+    "clean-h1-photos/Sanduni_Documents.pdf": {
+      "documents": [
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "holder_name": "SANDUNI NADEESHA WIJERATNE",
+            "university": "UNIVERSITY OF SPECIMEN STUDIES"
+          },
+          "type": "degree_certificate"
+        },
+        {
+          "fields": {
+            "holder_name": "SANDUNI NADEESHA WIJERATNE",
+            "university": "UNIVERSITY OF SPECIMEN STUDIES"
+          },
+          "type": "degree_certificate"
+        },
+        {
+          "fields": {
+            "holder_name": "Sanduni Nadeesha Wijeratne"
+          },
+          "type": "supporting_document"
+        },
+        {
+          "fields": {
+            "candidate_name": "Sanduni Nadeesha Wijeratne",
+            "contract_type": "contractor",
+            "end_date": "2027-12-31",
+            "role": "Data Analyst",
+            "signed": true,
+            "start_date": "2027-01-04"
+          },
+          "type": "offer_contract"
+        },
+        {
+          "fields": {
+            "account_holder": "SANDUNI NADEESHA WIJERATNE",
+            "account_number": "8001 6124 0099"
+          },
+          "type": "bank_details"
+        }
+      ]
+    },
     "leak-pair/bank-letter.pdf": {
       "documents": [
         {

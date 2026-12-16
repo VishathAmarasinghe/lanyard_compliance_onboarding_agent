@@ -20,6 +20,7 @@ dependencies = [
     "cryptography>=50.0.2,<51",
     "google-auth>=2.40,<3",
     "httpx>=0.28,<1",
+    "jsonschema>=4.26,<5",
     "langchain>=1.5.2,<2",
     "langchain-core>=1.8.5,<2",
     "openpyxl>=3.1.5,<4",

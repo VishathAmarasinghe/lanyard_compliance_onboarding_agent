@@ -380,3 +380,37 @@ async def test_a_coordinator_item_is_never_satisfied_by_the_agent() -> None:
     }
     problems = validate_proposal(ProposalInput.model_validate(args), ctx.run, facts)
     assert any("only be verified by a coordinator" in p for p in problems)
+
+
+async def test_site_and_pay_are_compared_with_the_placement_record() -> None:
+    # SPEC-38: the contract says Colombo and LKR 450,000 per month.
+    from dataclasses import replace
+
+    from lanyard_contracts.documents import Pay, PayPeriod
+
+    facts = kasun_facts()
+    assert facts.placement is not None
+    pay = Pay(amount="450000.00", currency="LKR", period=PayPeriod.MONTH)
+    recorded = replace(facts, placement=replace(facts.placement, location="Colombo", pay=pay))
+    ctx = _ctx(recorded)
+    await call(ctx, "read_document", {"document_id": str(KASUN_FILE_DOC)})
+    site = await call(ctx, "compare_fields", {"field": "location"})
+    paid = await call(ctx, "compare_fields", {"field": "pay"})
+    assert (site.checks[0].outcome, paid.checks[0].outcome) == ("pass", "pass")
+
+    lower = pay.model_copy(update={"amount": "400000"})
+    changed = replace(facts, placement=replace(facts.placement, location="Kandy", pay=lower))
+    ctx = _ctx(changed)
+    await call(ctx, "read_document", {"document_id": str(KASUN_FILE_DOC)})
+    site = await call(ctx, "compare_fields", {"field": "location"})
+    paid = await call(ctx, "compare_fields", {"field": "pay"})
+    assert (site.checks[0].outcome, paid.checks[0].outcome) == ("fail", "fail")
+
+
+async def test_a_placement_without_site_or_pay_says_record_incomplete() -> None:
+    ctx = _ctx(kasun_facts())
+    await call(ctx, "read_document", {"document_id": str(KASUN_FILE_DOC)})
+    for field in ("location", "pay"):
+        out = await call(ctx, "compare_fields", {"field": field})
+        assert out.checks[0].outcome == "inconclusive"
+        assert "RECORD_INCOMPLETE" in (out.checks[0].detail or "")

@@ -1,6 +1,9 @@
 {
   "name": "orbit-tickets",
-  "url": "http://fake-orbit-mcp:8080/mcp",
+  "url": "https://mcp.orbit.example.test/mcp",
   "transport": "streamable_http",
-  "credential_ref": "ORBIT_MCP_TOKEN"
+  "auth": {
+    "kind": "bearer",
+    "token": "specimen-synthetic-token"
+  }
 }

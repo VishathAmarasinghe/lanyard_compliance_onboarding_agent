@@ -45,6 +45,7 @@ from lanyard_contracts.events import (
     build_envelope,
 )
 from lanyard_contracts.knowledge import EntityPayload, PolicyChunkPayload
+from lanyard_ingestion import registry
 from lanyard_ingestion.collections import (
     DENSE,
     SPARSE,
@@ -64,6 +65,7 @@ from py_common.llm import ModelLayer
 from py_common.llm.fake import ScriptedFakeChatModel
 from py_common.messaging.consumer import MessageContext
 from py_common.messaging.errors import PermanentError
+from py_common.messaging.topology import RETRY_LIMIT
 from py_common.vectors import qdrant_client
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
@@ -401,7 +403,7 @@ async def test_ingest_requested_indexes_the_clean_copies_of_the_upload(
     )
     assert envelope.type is EventType.INGEST_REQUESTED
     _uploaded(pg, upload_id, [(file_id, "orbit-policy.md")])
-    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({key: NORTHBANK_V1}))  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({key: NORTHBANK_V1}), pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     assert await _alias(qdrant, "policies__orbit") == "policies__orbit__v1"
@@ -440,6 +442,47 @@ def _file_rows(pg: PgEnv) -> list[Any]:
     )
 
 
+class _Peeking:
+    """An ingestor that records what another connection sees while the job runs."""
+
+    def __init__(self, inner: PolicyIngestor, pg: PgEnv) -> None:
+        self._inner = inner
+        self._pg = pg
+        self.seen: list[Any] = []
+
+    async def ingest(self, *args: Any, **kwargs: Any) -> Any:
+        self.seen = _file_rows(self._pg)
+        return await self._inner.ingest(*args, **kwargs)
+
+
+async def test_the_scan_verdict_is_visible_while_the_policy_is_being_indexed(
+    pg: PgEnv, qdrant: AsyncQdrantClient
+) -> None:
+    """The knowledge screen reads the upload from another connection: during a long job it must
+    already see the file as passed ("Ingesting"), not pending ("Scanning")."""
+    upload_id, file_id = uuid.uuid4(), uuid.uuid4()
+    key = f"clean/{TENANT}/{upload_id}/policy.md"
+    verdict = PassedVerdict(
+        file_id=file_id,
+        filename="orbit-policy.md",
+        sha256="0" * 64,
+        source="manual_upload",
+        clean_key=key,
+        true_type="text/markdown",
+    )
+    envelope = build_envelope(
+        IngestRequested(upload_id=upload_id, client_id="orbit", files=[verdict]),
+        tenant_id=TENANT,
+        idempotency_key=f"ingest.requested:{upload_id}",
+    )
+    _uploaded(pg, upload_id, [(file_id, "orbit-policy.md")])
+    ingestor = _Peeking(_ingestor(pg, qdrant), pg)
+    worker = IngestWorker(ingestor, MemoryStore({key: NORTHBANK_V1}), pg.db)  # type: ignore[arg-type]
+    async with pg.db.transaction(TENANT) as connection:
+        await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
+    assert ingestor.seen == [("orbit-policy.md", "passed", None, key, None)]
+
+
 async def test_a_policy_refused_by_the_scan_is_recorded_as_refused(
     pg: PgEnv, qdrant: AsyncQdrantClient
 ) -> None:
@@ -458,7 +501,7 @@ async def test_a_policy_refused_by_the_scan_is_recorded_as_refused(
         idempotency_key=f"ingest.requested:{upload_id}",
     )
     _uploaded(pg, upload_id, [(file_id, "notes.txt")])
-    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({}))  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), MemoryStore({}), pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     assert _file_rows(pg) == [("notes.txt", "failed", "unsupported", None, None)]
@@ -493,7 +536,7 @@ async def test_a_markdown_policy_without_a_control_block_is_recorded_as_unreadab
     )
     _uploaded(pg, upload_id, [(good_id, "northbank.md"), (bad_id, "notes.md")])
     store = MemoryStore({good_key: NORTHBANK_V1, bad_key: b"# Notes\n\nNo control block.\n"})
-    worker = IngestWorker(_ingestor(pg, qdrant), store)  # type: ignore[arg-type]
+    worker = IngestWorker(_ingestor(pg, qdrant), store, pg.db)  # type: ignore[arg-type]
     async with pg.db.transaction(TENANT) as connection:
         await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
     (good, bad) = _file_rows(pg)
@@ -502,6 +545,90 @@ async def test_a_markdown_policy_without_a_control_block_is_recorded_as_unreadab
     assert "states no version" in bad[4], "the reason shows on the knowledge screen"
     rows = _rows(pg, "SELECT file_id, status FROM knowledge_documents")
     assert rows == [(good_id, "ready")], "the good file is still indexed"
+
+
+class _RegistersThenFails:
+    """An ingestor that registers the version, as the real one does, then loses the model."""
+
+    def __init__(self, pg: PgEnv) -> None:
+        self._pg = pg
+
+    async def ingest(self, tenant_id: str, scope: str, sources: list[PolicySource]) -> Any:
+        async with self._pg.db.transaction(tenant_id) as connection:
+            for source in sources:
+                await registry.register_version(
+                    connection,
+                    tenant_id=tenant_id,
+                    scope=scope,
+                    title="Shop and Office Act",
+                    version="2024",
+                    effective_date=date(2024, 5, 13),
+                    upload_id=source.upload_id,
+                    file_id=source.file_id,
+                    clean_key=source.clean_key,
+                )
+        raise ConnectionError("both model providers failed")
+
+
+def _shop_act(pg: PgEnv) -> tuple[uuid.UUID, Any, IngestWorker]:
+    upload_id, file_id = uuid.uuid4(), uuid.uuid4()
+    key = f"{TENANT}/{upload_id}/{file_id}.pdf"
+    verdict = PassedVerdict(
+        file_id=file_id,
+        filename="shop-act.pdf",
+        sha256="0" * 64,
+        source="manual_upload",  # type: ignore[arg-type]
+        clean_key=key,
+        true_type="application/pdf",
+    )
+    envelope = build_envelope(
+        IngestRequested(upload_id=upload_id, client_id="orbit", files=[verdict]),
+        tenant_id=TENANT,
+        idempotency_key=f"ingest.requested:{upload_id}",
+    )
+    _uploaded(pg, upload_id, [(file_id, "shop-act.pdf")])
+    worker = IngestWorker(_RegistersThenFails(pg), MemoryStore({key: b"%PDF"}), pg.db)  # type: ignore[arg-type]
+    return upload_id, envelope, worker
+
+
+async def test_a_job_given_up_after_its_last_retry_is_marked_failed(pg: PgEnv) -> None:
+    """2026-12-13 dry run: a job dead-lettered after its retries left its version "ingesting"
+    for ever. On the last attempt the version becomes failed and the file says why."""
+    _upload, envelope, worker = _shop_act(pg)
+    async with pg.db.transaction(TENANT) as connection:
+        with pytest.raises(ConnectionError):
+            await worker.handle(MessageContext(envelope, connection, 0, "ingest.requested"))
+    assert _rows(pg, "SELECT status FROM knowledge_documents") == [("ingesting",)], (
+        "a retry follows, so nothing is marked failed yet"
+    )
+    async with pg.db.transaction(TENANT) as connection:
+        with pytest.raises(ConnectionError):
+            await worker.handle(
+                MessageContext(envelope, connection, RETRY_LIMIT, "ingest.requested")
+            )
+    assert _rows(pg, "SELECT status, active FROM knowledge_documents") == [("failed", False)]
+    (row,) = _file_rows(pg)
+    assert row[:2] == ("shop-act.pdf", "passed")
+    assert "last retry" in row[4]
+
+
+async def test_giving_up_never_touches_a_live_version(pg: PgEnv) -> None:
+    upload_id, envelope, worker = _shop_act(pg)
+    with pg.admin.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO knowledge_documents (tenant_id, scope, title, version, "
+                "effective_date, status, active, upload_id) VALUES (:t, 'orbit', "
+                "'Shop and Office Act', '2024', '2024-05-13', 'ready', true, :u)"
+            ),
+            {"t": TENANT, "u": upload_id},
+        )
+    async with pg.db.transaction(TENANT) as connection:
+        with pytest.raises(ConnectionError):
+            await worker.handle(
+                MessageContext(envelope, connection, RETRY_LIMIT, "ingest.requested")
+            )
+    assert _rows(pg, "SELECT status, active FROM knowledge_documents") == [("ready", True)]
 
 
 # ------------------------------------------------------------- R12-3: the stamp check at start

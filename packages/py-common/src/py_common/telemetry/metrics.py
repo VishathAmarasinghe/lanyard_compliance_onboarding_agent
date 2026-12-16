@@ -39,6 +39,16 @@ agent_run_cost = _meter.create_histogram(
 )
 
 # Retrieval: the "no rule found" rate per client.
+# The second check before Ready (SPEC-34): outcome by mode, and the objections it raised.
+verifier_runs = _meter.create_counter(
+    "lanyard_verifier_runs",
+    description="Second checks by mode and outcome (kept_ready, sent_to_review, "
+    "shadow_objected, unavailable)",
+)
+verifier_objections = _meter.create_counter(
+    "lanyard_verifier_objections",
+    description="Objections the second check raised (after its citation check), by mode",
+)
 retrievals = _meter.create_counter(
     "lanyard_retrievals", description="Policy searches by client, no-rule-found and degraded"
 )

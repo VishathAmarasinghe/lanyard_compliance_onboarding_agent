@@ -4,7 +4,9 @@
 // photos, with the selected field's evidence box drawn on the page from its `bbox` (fractions of
 // the page width and height). Files load only through a short-lived signed link from the API
 // (R17-1); a new link is fetched when the document changes. A field without a box opens its page
-// with no box drawn (R17-2).
+// with no box drawn (R17-2). A document across photos (SPEC-37: a form photographed page by
+// page) pages through its photos, each loaded by its own signed link, the photo's file name in
+// the caption; a field's box opens on the photo its evidence is on.
 import type { DocumentSummary } from "@lanyard/ts-common/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileWarning } from "lucide-react";
@@ -13,10 +15,13 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api/client";
+import { documentLabel, documentName, firstPage, groupByFile, pageRange } from "@/lib/documents";
 import type { BBox } from "@/lib/fields";
 
 export interface Highlight {
   documentId: string;
+  /** The file the evidence is on: one photo of a document across photos. */
+  fileId?: string | null;
   page: number | null;
   bbox: BBox | null;
   label: string;
@@ -158,19 +163,28 @@ export function DocumentViewer({
   highlight: Highlight | null;
 }) {
   const document = documents.find((d) => d.document_id === selected) ?? documents[0] ?? null;
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(document ? firstPage(document) : 1);
   const [pages, setPages] = useState(1);
+  const photos = document?.parts && document.parts.length > 1 ? document.parts : null;
+  const [photo, setPhoto] = useState(0);
+  const shown = photos ? photos[Math.min(photo, photos.length - 1)] : null;
   const link = useQuery({
-    queryKey: ["document-url", caseId, document?.document_id],
-    queryFn: () => api.documentUrl(caseId, document?.document_id ?? ""),
+    queryKey: ["document-url", caseId, document?.document_id, shown?.file_id ?? null],
+    queryFn: () =>
+      api.documentUrl(
+        caseId,
+        document?.document_id ?? "",
+        photo > 0 && shown ? shown.file_id : undefined,
+      ),
     enabled: document !== null,
     // Links last minutes; fetch a fresh one well before expiry.
     staleTime: 60_000,
     refetchInterval: 4 * 60_000,
   });
 
-  // Another document starts on page 1; a new highlight jumps to its page. Adjusted while
-  // rendering (React's "adjusting state when a prop changes"), not in an effect.
+  // Another document opens on its own first page (a document split from a merged PDF starts
+  // part-way through the file); a new highlight jumps to its page. Adjusted while rendering
+  // (React's "adjusting state when a prop changes"), not in an effect.
   const documentId = document?.document_id ?? null;
   const [seen, setSeen] = useState<{ documentId: string | null; highlight: Highlight | null }>({
     documentId,
@@ -178,8 +192,16 @@ export function DocumentViewer({
   });
   if (seen.documentId !== documentId || seen.highlight !== highlight) {
     setSeen({ documentId, highlight });
-    if (highlight && highlight.documentId === documentId && highlight.page) setPage(highlight.page);
-    else if (seen.documentId !== documentId) setPage(1);
+    const onPhoto = photos?.findIndex((p) => p.file_id === highlight?.fileId) ?? -1;
+    if (highlight && highlight.documentId === documentId && onPhoto >= 0) {
+      setPhoto(onPhoto);
+      setPage(highlight.page ?? 1);
+    } else if (highlight && highlight.documentId === documentId && highlight.page) {
+      setPage(highlight.page);
+    } else if (seen.documentId !== documentId) {
+      setPhoto(0);
+      setPage(document ? firstPage(document) : 1);
+    }
   }
 
   if (!document) {
@@ -193,51 +215,112 @@ export function DocumentViewer({
     highlight &&
     highlight.documentId === document.document_id &&
     highlight.bbox &&
-    (highlight.page ?? 1) === page
+    (highlight.page ?? 1) === page &&
+    (!photos || !highlight.fileId || highlight.fileId === shown?.file_id)
       ? highlight
       : null;
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {documents.map((d) => (
-          <Button
-            key={d.document_id}
-            size="sm"
-            variant={d.document_id === document.document_id ? "default" : "outline"}
-            onClick={() => onSelect(d.document_id)}
-          >
-            {d.filename}
-          </Button>
-        ))}
+        {groupByFile(documents).map((file) =>
+          file.documents.length === 1 ? (
+            <Button
+              key={file.fileId}
+              size="sm"
+              variant={
+                file.documents[0]?.document_id === document.document_id ? "default" : "outline"
+              }
+              onClick={() => onSelect(file.documents[0]?.document_id ?? "")}
+            >
+              {file.filename}
+            </Button>
+          ) : (
+            // One uploaded file split into several documents: the file once, then each document.
+            <div
+              key={file.fileId}
+              role="group"
+              aria-label={`${file.filename}: ${file.documents.length} documents`}
+              className="flex flex-wrap items-center gap-1 rounded-lg border border-dashed p-1"
+            >
+              <span className="px-1 text-xs text-muted-foreground">
+                {file.filename} · {file.documents.length} documents
+              </span>
+              {file.documents.map((d) => (
+                <Button
+                  key={d.document_id}
+                  size="sm"
+                  variant={d.document_id === document.document_id ? "default" : "outline"}
+                  onClick={() => onSelect(d.document_id)}
+                >
+                  {documentLabel(d)}
+                </Button>
+              ))}
+            </div>
+          ),
+        )}
       </div>
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>
-          {document.document_type.replaceAll("_", " ")}
+          {documentName(document)}
+          {photos && shown ? ` · ${shown.filename}` : ""}
+          {!photos && documents.filter((d) => d.file_id === document.file_id).length > 1
+            ? ` · ${new Set(document.pages).size === 1 ? "page" : "pages"} ${pageRange(document.pages)} of the file`
+            : ""}
           {document.quality_notes?.length ? ` · ${document.quality_notes.join(", ")}` : ""}
           {document.name_mismatch ? " · file name does not match the content" : ""}
         </span>
-        <span className="flex items-center gap-1">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Previous page"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            <ChevronLeft />
-          </Button>
-          Page {page} of {pages}
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Next page"
-            disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
-          >
-            <ChevronRight />
-          </Button>
-        </span>
+        {photos ? (
+          <span className="flex items-center gap-1">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Previous photo"
+              disabled={photo <= 0}
+              onClick={() => {
+                setPhoto(photo - 1);
+                setPage(1);
+              }}
+            >
+              <ChevronLeft />
+            </Button>
+            Photo {photo + 1} of {photos.length}
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Next photo"
+              disabled={photo >= photos.length - 1}
+              onClick={() => {
+                setPhoto(photo + 1);
+                setPage(1);
+              }}
+            >
+              <ChevronRight />
+            </Button>
+          </span>
+        ) : (
+          <span className="flex items-center gap-1">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Previous page"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft />
+            </Button>
+            Page {page} of {pages}
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Next page"
+              disabled={page >= pages}
+              onClick={() => setPage(page + 1)}
+            >
+              <ChevronRight />
+            </Button>
+          </span>
+        )}
       </div>
       <div className="overflow-hidden rounded-lg border bg-muted/30" data-testid="document-viewer">
         {link.isError && (
@@ -251,7 +334,7 @@ export function DocumentViewer({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={link.data.url}
-              alt={document.filename}
+              alt={shown?.filename ?? document.filename}
               className="block w-full"
               onLoad={() => setPages(1)}
             />

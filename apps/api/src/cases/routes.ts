@@ -31,6 +31,20 @@ const CaseParams = z.strictObject({
 });
 
 const DocumentParams = CaseParams.extend({ docId: z.uuid() });
+const DocumentQuery = z.object({ part: z.uuid().optional() });
+
+const PartKeys = z.array(
+  z.object({ file_id: z.string(), filename: z.string(), clean_key: z.string().nullable() }).loose(),
+);
+
+/** One photo of a document across photos, by its file ID; none when it is not a part. */
+export function partFile(
+  parts: unknown,
+  fileId: string,
+): { clean_key: string | null; filename: string } | undefined {
+  const parsed = PartKeys.safeParse(parts);
+  return parsed.success ? parsed.data.find((p) => p.file_id === fileId) : undefined;
+}
 
 export interface CaseRouteOptions {
   db: Database;
@@ -137,6 +151,7 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (
         tags: ["cases"],
         summary: "A short-lived signed link to a document's clean copy (the viewer loads it)",
         params: DocumentParams,
+        querystring: DocumentQuery,
         response: { 200: SignedUrlResponseSchema, 401: ProblemSchema, 404: ProblemSchema },
       },
     },
@@ -147,14 +162,19 @@ export const caseRoutes: FastifyPluginAsyncZod<CaseRouteOptions> = async (
         (trx) =>
           trx
             .selectFrom("api_case_documents")
-            .select(["clean_key", "filename"])
+            .select(["clean_key", "filename", "parts"])
             .where("case_id", "=", request.params.id)
             .where("document_id", "=", request.params.docId)
             .executeTakeFirst(),
       );
       // Another client's case, a deleted file, a file that never passed: all look the same.
       if (!document?.clean_key) throw new HttpProblem(404, "No such document.");
-      const link = await signer.sign(document.clean_key, document.filename);
+      // A document across photos (SPEC-37): `?part=<file_id>` opens one of its photos.
+      const target = request.query.part
+        ? partFile(document.parts, request.query.part)
+        : { clean_key: document.clean_key, filename: document.filename };
+      if (!target?.clean_key) throw new HttpProblem(404, "No such document.");
+      const link = await signer.sign(target.clean_key, target.filename ?? "document");
       return { url: link.url, expires_at: link.expiresAt.toISOString() };
     },
   );

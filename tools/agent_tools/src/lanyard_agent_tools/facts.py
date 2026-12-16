@@ -14,7 +14,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from lanyard_contracts.common import DocumentType, EmailPurpose
-from lanyard_contracts.documents import Extraction
+from lanyard_contracts.documents import Extraction, Pay
 from lanyard_contracts.events import FailureReason, ImageQuality
 from lanyard_contracts.intake import LinkKind
 from lanyard_contracts.settings import ClientSettings, Requirement, RuleLayer
@@ -54,6 +54,8 @@ class PlacementFacts:
     start_date: date
     location: str | None = None
     end_date: date | None = None
+    pay: Pay | None = None
+    """The agreed pay on the placement record, when a coordinator set it (SPEC-38)."""
 
 
 @dataclass(frozen=True)
@@ -186,6 +188,36 @@ class CaseFacts:
             if doc.document_id == document_id or doc.file_id == document_id:
                 return doc
         return None
+
+    def photo_set(self, document: CaseDocument) -> tuple[CaseDocument, ...]:
+        """The photos read together with this one (SPEC-37): every image of the same upload
+        that a coordinator has not typed and no earlier pass has read, in file order. A photo
+        outside any set (a PDF, a typed or already-read photo, a lone photo) is its own set.
+        Photos of two uploads are never one set."""
+
+        def joinable(doc: CaseDocument) -> bool:
+            return (
+                doc.true_type.startswith("image/")
+                and doc.type_override is None
+                and doc.upload_id is not None
+                and doc.file_id not in self.stored_extractions
+            )
+
+        if not joinable(document):
+            return (document,)
+        members = tuple(
+            d for d in self.documents if joinable(d) and d.upload_id == document.upload_id
+        )
+        return members if len(members) > 1 else (document,)
+
+    @property
+    def stored_documents(self) -> tuple[Extraction, ...]:
+        """Every stored extraction once (one spanning two photos is stored under both)."""
+        seen: dict[UUID, Extraction] = {}
+        for extractions in self.stored_extractions.values():
+            for extraction in extractions:
+                seen.setdefault(extraction.document_id, extraction)
+        return tuple(seen.values())
 
     @property
     def harness_citations(self) -> frozenset[str]:

@@ -9,6 +9,7 @@ numbers never pass through the model. Every result has a stable `check_id` a rea
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +25,8 @@ from lanyard_checks import (
     check_names_consistent,
     check_nic,
     check_not_expired,
+    check_pay,
+    check_sites,
     check_start_dates,
     compare_with_visual,
     parse_mrz,
@@ -31,7 +34,7 @@ from lanyard_checks import (
 from lanyard_checks.results import inconclusive
 from lanyard_contracts.api import ToolRisk
 from lanyard_contracts.common import DocumentType
-from lanyard_contracts.documents import CheckResult, Extraction
+from lanyard_contracts.documents import CheckResult, Extraction, Pay
 from lanyard_contracts.settings import ApprovalMode
 from lanyard_read_document.identities import birth_dates, names
 from lanyard_tool_registry import ToolContext, ToolError
@@ -52,13 +55,13 @@ def extraction_for(ctx: ToolContext, raw_id: str) -> tuple[UUID, Extraction]:
     if key in recorder.extractions:
         return key, recorder.extractions[key]
     document = services_of(ctx).facts.document(key)
-    reading = recorder.readings.get(document.file_id) if document is not None else None
-    if reading is None:
+    if document is None or document.file_id not in recorder.readings:
         raise ToolError("read the document with read_document before checking it")
-    if len(reading.documents) != 1:
-        ids = ", ".join(str(d.extraction.document_id) for d in reading.documents) or "none"
+    documents = recorder.documents_of_file(document.file_id)
+    if len(documents) != 1:
+        ids = ", ".join(str(d.document_id) for d in documents) or "none"
         raise ToolError(f"that file holds several documents; use one of: {ids}")
-    extraction = reading.documents[0].extraction
+    extraction = documents[0]
     return extraction.document_id, extraction
 
 
@@ -318,10 +321,35 @@ async def check_dates(args: DatesInput, ctx: ToolContext) -> ChecksOutput:
 
 
 class FieldsInput(BaseModel):
-    field: Literal["date_of_birth", "start_date"] = Field(
-        description="date_of_birth across every document (and each NIC's encoded date), or "
-        "start_date on the offer or contract against the placement record."
+    field: Literal["date_of_birth", "start_date", "location", "pay"] = Field(
+        description="date_of_birth across every document (and each NIC's encoded date); or "
+        "start_date, location (the site) or pay on the offer or contract against the placement "
+        "record."
     )
+
+
+def pay_text(pay: Pay) -> str:
+    """A pay figure as one comparable string: `690000 LKR per month` (amount normalised)."""
+    amount = Decimal(str(pay.amount)).normalize()
+    return f"{amount:f} {pay.currency} per {pay.period.value}"
+
+
+def _contract_values(extractions: list[Extraction], name: str) -> list[SourcedValue]:
+    out = []
+    for e in extractions:
+        value = found_value(e, name)
+        if value is None:
+            continue
+        out.append(
+            SourcedValue(
+                document_type=e.data.document_type.value,
+                field=name,
+                value=pay_text(value) if isinstance(value, Pay) else str(value),
+                evidence=getattr(field_of(e, name), "evidence", None),
+                document_id=str(e.document_id),
+            )
+        )
+    return out
 
 
 @REGISTRY.register(
@@ -329,13 +357,15 @@ class FieldsInput(BaseModel):
     risk=ToolRisk.CODE_CHECK,
     approval=ApprovalMode.AUTOMATIC,
     timeout_s=5,
-    version="1.0.0",
+    version="1.1.0",
 )
 async def compare_fields(args: FieldsInput, ctx: ToolContext) -> ChecksOutput:
     """Check that one fact agrees everywhere it appears: the date of birth across every
-    document read (including the date a NIC number encodes), or the start date on the offer or
-    contract against the placement record. A conflict lists every value and its source, and
-    means a person must decide. Use it once every document is read.
+    document read (including the date a NIC number encodes), or the start date, site
+    (location) or pay on the offer or contract against the placement record. A conflict lists
+    every value and its source, and means a person must decide. When the placement record has
+    no site or pay, the result says so: that is RECORD_INCOMPLETE, not a doubt about the
+    documents. Use it once every document is read.
     """
     recorder = recorder_of(ctx)
     facts = services_of(ctx).facts
@@ -344,7 +374,7 @@ async def compare_fields(args: FieldsInput, ctx: ToolContext) -> ChecksOutput:
         result = check_birth_dates(
             birth_dates(extractions), subject=f"{facts.case_id}/date_of_birth"
         ).result
-    else:
+    elif args.field == "start_date":
         values = [
             SourcedValue(
                 document_type=e.data.document_type.value,
@@ -361,4 +391,16 @@ async def compare_fields(args: FieldsInput, ctx: ToolContext) -> ChecksOutput:
                 SourcedValue("placement", "start_date", facts.placement.start_date.isoformat())
             )
         result = check_start_dates(values, subject=f"{facts.case_id}/start_date").result
+    elif args.field == "location":
+        record = facts.placement.location if facts.placement is not None else None
+        result = check_sites(
+            _contract_values(extractions, "location"), record, subject=f"{facts.case_id}/location"
+        ).result
+    else:
+        pay = facts.placement.pay if facts.placement is not None else None
+        result = check_pay(
+            _contract_values(extractions, "pay"),
+            pay_text(pay) if pay is not None else None,
+            subject=f"{facts.case_id}/pay",
+        ).result
     return ChecksOutput(checks=_record(ctx, [result]))

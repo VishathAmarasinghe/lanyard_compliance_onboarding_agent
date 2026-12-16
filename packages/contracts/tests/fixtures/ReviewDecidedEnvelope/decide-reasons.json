@@ -23,13 +23,23 @@
         {
           "reason_code": "DOB_UNCERTAIN",
           "decision": "edit",
-          "note": "Date of birth confirmed against the passport MRZ."
+          "note": "Date of birth confirmed against the passport MRZ.",
+          "copilot": {
+            "action_id": "0193a1b2-0000-7000-8000-0000000000a6",
+            "suggestion": "approve",
+            "followed": false
+          }
         },
         {
           "reason_code": "RTW_EVIDENCE_NOT_ACCEPTED",
           "requirement_id": "gb.right_to_work",
           "decision": "reject",
-          "reject_reason_code": "BRP_NOT_ACCEPTED"
+          "reject_reason_code": "BRP_NOT_ACCEPTED",
+          "copilot": {
+            "action_id": "0193a1b2-0000-7000-8000-0000000000a5",
+            "suggestion": "reject",
+            "followed": true
+          }
         }
       ]
     }

@@ -121,6 +121,13 @@ services:
       MAILBOX_TOKEN_KEY: secret://mailbox-token-key
       LANYARD_SECRET_MAILBOX_TOKEN_KEY: ${LANYARD_SECRET_MAILBOX_TOKEN_KEY}
       MAILBOX_OAUTH_STATE_TTL_SECONDS: ${MAILBOX_OAUTH_STATE_TTL_SECONDS:-600}
+      # Open MCP (SPEC-32): the key that seals what an admin pastes for a connection (the
+      # workflow opens it), where OAuth returns the admin, and the MCP server's public address.
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_OAUTH_REDIRECT_URI: ${MCP_OAUTH_REDIRECT_URI:-http://localhost:3000/v1/admin/mcp/oauth/callback}
+      MCP_SERVER_PUBLIC_URL: ${MCP_SERVER_PUBLIC_URL:-http://localhost:8095/mcp}
+      MCP_RPC_TIMEOUT_MS: ${MCP_RPC_TIMEOUT_MS:-45000}
       ACTIVITY_RETENTION_HOURS: ${ACTIVITY_RETENTION_HOURS:-3}
       ACTIVITY_STALL_MINUTES: ${ACTIVITY_STALL_MINUTES:-15}
       # Whether staff see the agent's thoughts in its run trail (SPEC-33; display only).
@@ -201,6 +208,8 @@ services:
       SCAN_MAX_UNCOMPRESSED_BYTES: ${SCAN_MAX_UNCOMPRESSED_BYTES:-104857600}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       scan: {}
@@ -269,6 +278,7 @@ services:
       MODEL_SERVER_URL: http://model-server:8080
       SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
       SEARCH_RERANK_TIMEOUT_S: ${SEARCH_RERANK_TIMEOUT_S:-20}
+      SEARCH_RERANK_ENABLED: ${SEARCH_RERANK_ENABLED:-true}
       SEARCH_FUSED_LIMIT: ${SEARCH_FUSED_LIMIT:-20}
       SEARCH_POLICY_TOOL_TIMEOUT_S: ${SEARCH_POLICY_TOOL_TIMEOUT_S:-30}
       AGENT_MAX_MODEL_CALLS: ${AGENT_MAX_MODEL_CALLS:-40}
@@ -280,8 +290,20 @@ services:
       # The agent's saved run trail (SPEC-33, ADR-0052).
       AGENT_TRACE_THOUGHTS: ${AGENT_TRACE_THOUGHTS:-true}
       AGENT_THOUGHT_MAX_CHARS: ${AGENT_THOUGHT_MAX_CHARS:-2000}
+      VERIFIER_MODE: ${VERIFIER_MODE:-shadow}
+      VERIFIER_TIMEOUT_S: ${VERIFIER_TIMEOUT_S:-90}
+      VERIFIER_SHADOW_MIN_CASES: ${VERIFIER_SHADOW_MIN_CASES:-50}
       AGENT_RUN_EVENTS_MAX: ${AGENT_RUN_EVENTS_MAX:-400}
       READER_CONCURRENCY: ${READER_CONCURRENCY:-4}
+      # Open MCP (SPEC-32): the client's approved outside read tools for the agent and the
+      # copilot, through the gateway (sealed secrets, the URL guard, Squid's MCP port in
+      # production), and the AI review of discovered tools on the knowledge role.
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_HTTPS_PROXY: ${MCP_HTTPS_PROXY:-}
+      MCP_ALLOW_PRIVATE_HOSTS: ${MCP_ALLOW_PRIVATE_HOSTS:-fake-orbit-mcp}
+      MCP_TIMEOUT_S: ${MCP_TIMEOUT_S:-15}
+      MCP_CASE_CALL_BUDGET: ${MCP_CASE_CALL_BUDGET:-10}
       # Roster imports (SPEC-19): identity numbers are encrypted, with a keyed hash for duplicates.
       IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY}
       IDENTITY_HASH_KEY: ${IDENTITY_HASH_KEY}
@@ -292,6 +314,8 @@ services:
       SECRETS_DIR: /run/secrets
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
       # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
       # prompts go to Langfuse's API over the ops network.
@@ -356,12 +380,27 @@ services:
 
   # The knowledge test agent (SPEC-31, ADR-0048): answers questions from the Knowledge page's
   # Test knowledge drawer, read-only, on its own process so chat load never slows case work.
+  # The case copilot (SPEC-35) and rule drafts from policy (SPEC-36) run here too.
   workflow-knowledge:
     <<: *workflow
     environment:
       <<: *workflow-env
       WORKFLOW_ROLE: knowledge
       LANYARD_SERVICE_NAME: workflow-knowledge
+      # The Test knowledge drawer skips the reranker (SPEC-31 decisions log, 2026-12-13).
+      KNOWLEDGE_CHAT_RERANK: ${KNOWLEDGE_CHAT_RERANK:-false}
+      # The case copilot's budgets and card lifetime (SPEC-35, ADR-0054).
+      CASE_CHAT_MAX_TOOL_CALLS: ${CASE_CHAT_MAX_TOOL_CALLS:-10}
+      CASE_CHAT_MAX_MODEL_CALLS: ${CASE_CHAT_MAX_MODEL_CALLS:-8}
+      CASE_CHAT_MAX_PROPOSALS: ${CASE_CHAT_MAX_PROPOSALS:-3}
+      CASE_CHAT_TIMEOUT_S: ${CASE_CHAT_TIMEOUT_S:-60}
+      CASE_CHAT_ACTION_TTL_S: ${CASE_CHAT_ACTION_TTL_S:-900}
+      # Drafting a client's rules from its policy (SPEC-36, ADR-0055).
+      RULE_DRAFT_MAX_MODEL_CALLS: ${RULE_DRAFT_MAX_MODEL_CALLS:-12}
+      RULE_DRAFT_MAX_TOOL_CALLS: ${RULE_DRAFT_MAX_TOOL_CALLS:-20}
+      RULE_DRAFT_TIMEOUT_S: ${RULE_DRAFT_TIMEOUT_S:-180}
+      RULE_DRAFT_MAX_REQUIREMENTS: ${RULE_DRAFT_MAX_REQUIREMENTS:-40}
+      RULE_DRAFT_REPLAY_MAX_CASES: ${RULE_DRAFT_REPLAY_MAX_CASES:-200}
 
   # The scheduler (SPEC-18 R18-7): due timers from scheduled_jobs become case.timer_fired through
   # the outbox, and the daily retention sweep deletes documents past each client's limit (R18-1).
@@ -392,6 +431,8 @@ services:
       S3_RETENTION_SECRET_KEY: ${S3_RETENTION_SECRET_KEY}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
@@ -447,17 +488,23 @@ services:
       INGESTION_MAX_CHUNK_TOKENS: ${INGESTION_MAX_CHUNK_TOKENS:-450}
       INGESTION_HEADER_CONCURRENCY: ${INGESTION_HEADER_CONCURRENCY:-4}
       INGESTION_MAX_DOCUMENT_TOKENS: ${INGESTION_MAX_DOCUMENT_TOKENS:-60000}
+      INGESTION_HEADER_WINDOW_TOKENS: ${INGESTION_HEADER_WINDOW_TOKENS:-8000}
+      INGESTION_HEADER_MAX_WAIT_S: ${INGESTION_HEADER_MAX_WAIT_S:-900}
       INGESTION_RETIRED_VERSIONS_KEPT: ${INGESTION_RETIRED_VERSIONS_KEPT:-2}
       INGESTION_ENTITY_SYNC_INTERVAL_S: ${INGESTION_ENTITY_SYNC_INTERVAL_S:-60}
       INGESTION_PREFETCH: ${INGESTION_PREFETCH:-1}
+      INGESTION_DOCLING_TABLE_MODE: ${INGESTION_DOCLING_TABLE_MODE:-fast}
       # The admin test search over rpc.knowledge (SPEC-20 R20-4) runs the agent's own search.
       MODEL_SERVER_URL: http://model-server:8080
       SEARCH_RERANK_THRESHOLD: ${SEARCH_RERANK_THRESHOLD:-0.25}
       SEARCH_RERANK_TIMEOUT_S: ${SEARCH_RERANK_TIMEOUT_S:-20}
+      SEARCH_RERANK_ENABLED: ${SEARCH_RERANK_ENABLED:-true}
       SEARCH_FUSED_LIMIT: ${SEARCH_FUSED_LIMIT:-20}
       SEARCH_POLICY_TOOL_TIMEOUT_S: ${SEARCH_POLICY_TOOL_TIMEOUT_S:-30}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
       # Langfuse (SPEC-21, SPEC-22): agent steps join the trace through the collector; scores and
       # prompts go to Langfuse's API over the ops network.
@@ -565,12 +612,20 @@ services:
       SIGNOFF_LINK_SECRET: secret://signoff-link
       LANYARD_SECRET_SIGNOFF_LINK: ${LANYARD_SECRET_SIGNOFF_LINK}
       SIGNOFF_BASE_URL: ${SIGNOFF_BASE_URL:-http://localhost:3000}
-      # MCP calls (SPEC-19): bounded, with the connection's credential from the secret store
-      # (register Orbit's connection with credential secret://orbit-mcp).
-      ACTIONS_MCP_TIMEOUT_S: ${ACTIONS_MCP_TIMEOUT_S:-10}
+      # MCP (SPEC-19, SPEC-32): discovery, OAuth sign-in, the 6-hourly resync and mapped write
+      # actions. Secrets are sealed in the database; an operator's secret://orbit-mcp reference
+      # still resolves here (the fake Orbit server's token).
+      MCP_TOKEN_KEY: secret://mcp-token-key
+      LANYARD_SECRET_MCP_TOKEN_KEY: ${LANYARD_SECRET_MCP_TOKEN_KEY}
+      MCP_HTTPS_PROXY: ${MCP_HTTPS_PROXY:-}
+      MCP_ALLOW_PRIVATE_HOSTS: ${MCP_ALLOW_PRIVATE_HOSTS:-fake-orbit-mcp}
+      MCP_TIMEOUT_S: ${MCP_TIMEOUT_S:-15}
+      MCP_RESYNC_HOURS: ${MCP_RESYNC_HOURS:-6}
       LANYARD_SECRET_ORBIT_MCP: ${FAKE_ORBIT_TOKEN}
       # Telemetry (SPEC-21): spans, metrics and logs to the collector, masked on the way out.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LANYARD_TRACE_IO: ${LANYARD_TRACE_IO:-true}
+      LANYARD_TRACE_IO_MAX_CHARS: ${LANYARD_TRACE_IO_MAX_CHARS:-200000}
       LANYARD_RELEASE: ${LANYARD_RELEASE:-local}
     networks:
       core: {}
@@ -637,7 +692,7 @@ services:
       RABBITMQ_VHOST: ${RABBITMQ_VHOST}
       RABBITMQ_MCP_PASSWORD: ${RABBITMQ_MCP_PASSWORD}
       MCP_SERVER_TENANT: ${MCP_SERVER_TENANT:-talentbridge}
-      MCP_SERVER_TOKENS: ${MCP_SERVER_TOKENS}
+      MCP_SERVER_TOKEN_CACHE_S: ${MCP_SERVER_TOKEN_CACHE_S:-60}
       MCP_SERVER_ALLOWED_HOSTS: ${MCP_SERVER_ALLOWED_HOSTS:-localhost:*,127.0.0.1:*,mcp-server:*}
     networks:
       edge: {}

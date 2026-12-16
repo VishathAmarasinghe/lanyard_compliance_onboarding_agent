@@ -1,0 +1,17 @@
+# The verifier model bake-off (SPEC-34): the workflow services read a models config whose only
+# change is the `verifier` role's primary, written by
+# `python -m lanyard_eval bakeoff verifier-config MODEL EFFORT`, and run the second check in
+# enforce mode. Layered after deploy/compose/app.yml by `make eval-verifier-bakeoff`, which always
+# restarts the services without it afterwards. Paths are relative to deploy/compose.
+x-verifier: &verifier
+  volumes:
+    - ../../eval/reports/bakeoff/models.verifier.yaml:/app/config/models.yaml:ro
+  environment:
+    VERIFIER_MODE: enforce
+
+services:
+  workflow-intake: *verifier
+  workflow-urgent: *verifier
+  workflow-normal: *verifier
+  workflow-bulk: *verifier
+  workflow-decisions: *verifier

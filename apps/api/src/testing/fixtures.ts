@@ -44,6 +44,12 @@ export function adminPool(): pg.Pool {
 }
 
 const TENANT_TABLES = [
+  "rule_draft_steps",
+  "rule_drafts",
+  "knowledge_chat_actions",
+  "knowledge_chat_steps",
+  "knowledge_chat_turns",
+  "knowledge_chats",
   "activity_steps",
   "activity",
   "audit_samples",
@@ -53,10 +59,13 @@ const TENANT_TABLES = [
   "signoff_tokens",
   "batch_rows",
   "batches",
-  "mcp_tool_grants",
+  "mcp_client_tokens",
+  "mcp_calls",
+  "mcp_oauth_flows",
+  "tool_enablement",
+  "mcp_tools",
   "mcp_tool_descriptions",
   "mcp_connections",
-  "tool_enablement",
   "requirements",
   "rule_sets",
   "outbox",
@@ -77,6 +86,7 @@ const TENANT_TABLES = [
   "users",
   "mailbox_cursors",
   "client_settings_versions",
+  "knowledge_documents",
   "clients",
   "case_counters",
 ];

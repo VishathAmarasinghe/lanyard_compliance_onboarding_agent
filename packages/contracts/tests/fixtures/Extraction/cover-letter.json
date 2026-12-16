@@ -1,0 +1,21 @@
+{
+  "document_id": "1a2b3c4d-5e6f-5a7b-8c9d-0e1f2a3b4c5d",
+  "file_id": "8e1c0b7a-3d5f-5a2b-9c6e-4f1a7b3d9e20",
+  "pages": [1],
+  "data": {
+    "document_type": "supporting_document",
+    "holder_name": {
+      "value": "Ishara Fernando",
+      "status": "found",
+      "evidence": {
+        "source": "file",
+        "file_id": "8e1c0b7a-3d5f-5a2b-9c6e-4f1a7b3d9e20",
+        "page": 1,
+        "quote": "Ishara Fernando"
+      },
+      "model_confidence": 0.9,
+      "confidence": 0.9
+    },
+    "kind": "cover_letter"
+  }
+}

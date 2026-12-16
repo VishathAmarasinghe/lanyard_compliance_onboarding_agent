@@ -1,9 +1,9 @@
 """Bearer tokens and the client each one is scoped to (SPEC-19 R19-5).
 
 A caller's token names exactly one client of one tenant: every tool answers for that client only.
-Tokens come from the environment (`MCP_SERVER_TOKENS`, from the secret store on the VM) as
-`client_id:token` pairs; only their SHA-256 hashes are kept in memory, and a presented token is
-compared in constant time.
+The running server reads tokens issued in the app from the database (`tokens.DbTokens`,
+SPEC-32). `Credentials` is a fixed set of `client_id:token` pairs for tests: only their SHA-256
+hashes are kept in memory, and a presented token is compared in constant time.
 """
 
 from __future__ import annotations

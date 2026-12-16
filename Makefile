@@ -267,6 +267,22 @@ eval-calibrate: .env ## Suggest per-field confidence thresholds from the latest 
 eval-bakeoff: .env ## Provider bake-off: OpenAI primary vs Anthropic primary on the dataset (R23-5)
 	bash eval/bakeoff/run.sh
 
+.PHONY: eval-verifier-bakeoff
+eval-verifier-bakeoff: .env ## Verifier bake-off: each candidate model as the second check (SPEC-34)
+	bash eval/bakeoff/verifier.sh
+
+.PHONY: eval-copilot
+eval-copilot: .env ## Case copilot: questions on dataset cases, proposal precision and injected cards (SPEC-35; ITEMS)
+	$(EVAL) copilot $(if $(ITEMS),--items $(ITEMS))
+
+.PHONY: eval-rule-drafts
+eval-rule-drafts: .env ## Rule drafts from policy: demo clients (regression) and the held-out policy (gate) (SPEC-36; ITEMS)
+	$(EVAL) rule-drafts $(if $(ITEMS),--items $(ITEMS))
+
+.PHONY: eval-mcp-review
+eval-mcp-review: .env ## The AI review of MCP tools: no write tool as Read, read recall, mappings (SPEC-32; ITEMS)
+	$(EVAL) mcp-review $(if $(ITEMS),--items $(ITEMS))
+
 .PHONY: eval-online
 eval-online: .env ## Online evaluators on a sample of live runs, scores to Langfuse (R23-6; HOURS, SAMPLE)
 	$(EVAL) online --hours $(or $(HOURS),24) --sample $(or $(SAMPLE),0.1)

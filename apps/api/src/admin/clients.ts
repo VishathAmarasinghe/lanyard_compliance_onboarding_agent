@@ -6,6 +6,8 @@
 //   GET, PUT /admin/clients/{id}/settings    settings, saved as a new version
 //   PUT /admin/clients/{id}/automation       the client's kill switch (architecture section 21)
 //   GET, PUT /admin/clients/{id}/rules       rule sets per client, each save a new version
+//                                            (`source_draft_id`: saved from a rule draft,
+//                                            SPEC-36, which marks the draft saved)
 //
 // Settings and rules are validated against the contracts; a failure is a problem response that
 // names the field and the rule. Each save is a new version with its effective date. A running
@@ -35,6 +37,8 @@ import type { AuthContext } from "../auth/service.js";
 import { PG, pgErrorCode, type Database, type Tx } from "../db/database.js";
 import { HttpProblem } from "../http/problem.js";
 import { ADMIN, canonical, ClientParams, conflictAs, iso, LEAD_OR_ADMIN, scope } from "./common.js";
+import { buildEnvelope, writeOutbox } from "../outbox/writer.js";
+import { RULE_DRAFT_QUEUE } from "./rule-drafts.js";
 import { checkNotWeaker, sharedRequirements } from "./rules.js";
 
 type Requirement = z.output<typeof RequirementSchema>;
@@ -97,11 +101,73 @@ function checkSettings(settings: ClientSettings, clientId: string, country: stri
   if (handoffs.has("sheet") && !settings.sheet) {
     errors.push({ path: "body.sheet", message: "the sheet hand-off needs a sheet" });
   }
-  if (handoffs.has("mcp_ticket") && (settings.allowed_mcp_tools ?? []).length === 0) {
-    errors.push({ path: "body.allowed_mcp_tools", message: "the ticket hand-off needs a tool" });
-  }
   if (errors.length) {
     throw new HttpProblem(422, "The settings break a rule; nothing was saved.", { errors });
+  }
+}
+
+/** New or changed MCP actions (SPEC-32) must name a known connection and one of its tools, and
+ * map only inputs the tool has, with every required input filled. An action left as it was is
+ * not checked again, so a tool that changed later never blocks unrelated edits. Whether the tool
+ * is approved and switched on is checked when the action runs. */
+async function checkMcpActions(trx: Tx, settings: ClientSettings, stored: unknown): Promise<void> {
+  const before = new Map(
+    ((stored as { mcp_actions?: { action_id?: string }[] } | null)?.mcp_actions ?? []).map((a) => [
+      a.action_id,
+      canonical(a),
+    ]),
+  );
+  const errors: { path: string; message: string }[] = [];
+  for (const [index, action] of (settings.mcp_actions ?? []).entries()) {
+    if (before.get(action.action_id) === canonical(action)) continue;
+    const path = `body.mcp_actions.${index}`;
+    const connection = await trx
+      .selectFrom("mcp_connections")
+      .select("id")
+      .where("name", "=", action.connection)
+      .executeTakeFirst();
+    if (!connection) {
+      errors.push({
+        path: `${path}.connection`,
+        message: `no MCP connection ${action.connection}`,
+      });
+      continue;
+    }
+    const tool = await trx
+      .selectFrom("mcp_tools")
+      .select(["input_schema", "state"])
+      .where("connection_id", "=", connection.id)
+      .where("name", "=", action.tool)
+      .executeTakeFirst();
+    if (!tool || tool.state === "removed") {
+      errors.push({
+        path: `${path}.tool`,
+        message: `${action.connection} does not offer ${action.tool}`,
+      });
+      continue;
+    }
+    const schema = (tool.input_schema ?? {}) as { properties?: object; required?: unknown };
+    const names = new Set(Object.keys(schema.properties ?? {}));
+    for (const name of Object.keys(action.inputs ?? {})) {
+      if (!names.has(name)) {
+        errors.push({
+          path: `${path}.inputs.${name}`,
+          message: `${action.tool} has no input ${name}`,
+        });
+      }
+    }
+    const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
+    for (const name of required) {
+      const mapping = action.inputs?.[name];
+      if (name !== "idempotency_key" && (!mapping || mapping.source === "empty")) {
+        errors.push({ path: `${path}.inputs.${name}`, message: `${name} is required: map it` });
+      }
+    }
+  }
+  if (errors.length) {
+    throw new HttpProblem(422, "An MCP action does not fit its tool; nothing was saved.", {
+      errors,
+    });
   }
 }
 
@@ -116,6 +182,7 @@ export async function saveSettings(
 ) {
   const client = await clientRow(trx, clientId);
   checkSettings(settings, clientId, client.country);
+  await checkMcpActions(trx, settings, client.settings);
   const latest = await latestSettings(trx, clientId);
   const version = Math.max(latest?.version ?? 0, client.settings_version) + 1;
   const effective = new Date();
@@ -221,6 +288,53 @@ async function ruleSets(trx: Tx, clientId: string) {
   }));
 }
 
+/** Client rule set versions saved from a rule draft (SPEC-36): the draft, its policies and who
+ * saved it, so the history reads "drafted from policy v2, approved by Anjali". */
+async function provenance(trx: Tx, clientId: string) {
+  const rows = await trx
+    .selectFrom("rule_sets")
+    .innerJoin("rule_drafts", "rule_drafts.id", "rule_sets.source_draft_id")
+    .leftJoin("users", "users.id", "rule_drafts.saved_by")
+    .select([
+      "rule_sets.version as version",
+      "rule_drafts.id as draft_id",
+      "rule_drafts.documents as documents",
+      "users.display_name as saved_by_name",
+    ])
+    .where("rule_sets.scope", "=", clientId)
+    .where("rule_sets.layer", "=", "client")
+    .orderBy("rule_sets.version", "desc")
+    .execute();
+  return rows.map((r) => ({
+    version: r.version,
+    draft_id: r.draft_id,
+    documents: Array.isArray(r.documents) ? r.documents : [],
+    saved_by_name: r.saved_by_name,
+  }));
+}
+
+/** The rule draft a save comes from: this client's, ready, never saved before (SPEC-36). */
+async function draftToSave(trx: Tx, clientId: string, draftId: string) {
+  const draft = await trx
+    .selectFrom("rule_drafts")
+    .select(["id", "client_id", "status", "saved_version"])
+    .where("id", "=", draftId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!draft || draft.client_id !== clientId) {
+    throw new HttpProblem(422, "The rule draft is not one of this client's.", {
+      errors: [{ path: "body.source_draft_id", message: "not this client's draft" }],
+    });
+  }
+  if (draft.status === "saved") {
+    throw new HttpProblem(409, `This draft was already saved as version ${draft.saved_version}.`);
+  }
+  if (draft.status !== "ready") {
+    throw new HttpProblem(409, `This draft is ${draft.status}; only a ready draft can be saved.`);
+  }
+  return draft;
+}
+
 function checkRequirements(requirements: Requirement[]): void {
   const seen = new Set<string>();
   const errors: { path: string; message: string }[] = [];
@@ -282,7 +396,7 @@ export function newClientSettings(defaults: ClientDefaults, body: ClientCreate):
     handoff_email: body.hr_contact,
     approval_rules: (defaults.approval_rules ?? []).map((rule) => ({ ...rule })),
     enabled_tools: [...(defaults.enabled_tools?.[body.country] ?? [])],
-    allowed_mcp_tools: [],
+    mcp_actions: [],
     audit_sample_rate: defaults.audit_sample_rate,
     policy_documents: [],
   };
@@ -583,6 +697,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
         return ClientRulesResponseSchema.parse({
           client_id: request.params.id,
           rule_sets: await ruleSets(trx, request.params.id),
+          provenance: await provenance(trx, request.params.id),
         });
       });
     },
@@ -627,6 +742,8 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
             errors: weaker,
           });
         }
+        const sourceDraftId = body.source_draft_id ?? null;
+        if (sourceDraftId) await draftToSave(trx, request.params.id, sourceDraftId);
         const latest = await trx
           .selectFrom("rule_sets")
           .select(["version"])
@@ -652,6 +769,7 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
                 version,
                 effective_date: body.effective_date,
                 content_sha256: sha,
+                source_draft_id: sourceDraftId,
               })
               .returning(["id"])
               .executeTakeFirstOrThrow(),
@@ -683,11 +801,36 @@ export const clientAdminRoutes: FastifyPluginAsyncZod<{ db: Database }> = async 
             effective_date: body.effective_date,
             requirements: body.requirements.map((r) => r.requirement_id),
             content_sha256: sha,
+            source_draft_id: sourceDraftId,
           },
         });
+        if (sourceDraftId) {
+          // Saving is the person's approval of the draft (ADR-0055); the workflow scores how
+          // much of it they kept unchanged on the draft's Langfuse trace.
+          await trx
+            .updateTable("rule_drafts")
+            .set({
+              status: "saved",
+              saved_version: version,
+              saved_by: auth.userId,
+              saved_at: sql`now()`,
+              updated_at: sql`now()`,
+            })
+            .where("id", "=", sourceDraftId)
+            .execute();
+          await writeOutbox(
+            trx,
+            buildEnvelope(
+              RULE_DRAFT_QUEUE,
+              { draft_id: sourceDraftId, kind: "score" },
+              { tenantId: auth.tenantId, idempotencyKey: `rules.draft.score:${sourceDraftId}` },
+            ),
+          );
+        }
         return ClientRulesResponseSchema.parse({
           client_id: request.params.id,
           rule_sets: await ruleSets(trx, request.params.id),
+          provenance: await provenance(trx, request.params.id),
         });
       });
     },

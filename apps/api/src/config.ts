@@ -107,6 +107,14 @@ const EnvSchema = z.object({
   GOOGLE_OAUTH_REDIRECT_URI: z.union([z.url(), z.literal("")]).default(""),
   MAILBOX_TOKEN_KEY: z.string().default("secret://mailbox-token-key"),
   MAILBOX_OAUTH_STATE_TTL_SECONDS: int(60, 3600).default(600),
+  // Open MCP (SPEC-32, ADR-0050): the key that seals what an admin pastes for a connection (the
+  // workflow opens it), where an MCP server's OAuth sends the admin back (the web origin, which
+  // proxies /v1), Lanyard's own MCP server address for the setup snippet, and how long the API
+  // waits for discovery or a sign-in step.
+  MCP_TOKEN_KEY: z.string().default("secret://mcp-token-key"),
+  MCP_OAUTH_REDIRECT_URI: z.url().default("http://localhost:3000/v1/admin/mcp/oauth/callback"),
+  MCP_SERVER_PUBLIC_URL: z.url().default("http://localhost:8095/mcp"),
+  MCP_RPC_TIMEOUT_MS: int(5_000, 120_000).default(45_000),
   // The live activity board (SPEC-29): how long a finished card stays, and when a running one
   // shows as stalled. The scheduler reads ACTIVITY_RETENTION_HOURS too.
   ACTIVITY_RETENTION_HOURS: int(1, 168).default(3),
@@ -196,6 +204,12 @@ export interface Config {
     oauthRedirectUri: string;
     tokenKeyRef: string;
     stateTtlSeconds: number;
+  };
+  mcp: {
+    tokenKeyRef: string;
+    oauthRedirectUri: string;
+    serverUrl: string;
+    rpcTimeoutMs: number;
   };
   activity: { retentionHours: number; stallMinutes: number };
   agentRuns: { showThoughts: boolean };
@@ -324,6 +338,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       oauthRedirectUri: env.GOOGLE_OAUTH_REDIRECT_URI,
       tokenKeyRef: env.MAILBOX_TOKEN_KEY,
       stateTtlSeconds: env.MAILBOX_OAUTH_STATE_TTL_SECONDS,
+    },
+    mcp: {
+      tokenKeyRef: env.MCP_TOKEN_KEY,
+      oauthRedirectUri: env.MCP_OAUTH_REDIRECT_URI,
+      serverUrl: env.MCP_SERVER_PUBLIC_URL,
+      rpcTimeoutMs: env.MCP_RPC_TIMEOUT_MS,
     },
     activity: {
       retentionHours: env.ACTIVITY_RETENTION_HOURS,

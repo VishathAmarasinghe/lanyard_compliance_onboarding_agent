@@ -245,7 +245,15 @@ export interface ApiCaseDocuments {
   filename: string | null;
   name_mismatch: boolean | null;
   pages: number[] | null;
+  parts: Json | null;
   quality_notes: string[] | null;
+  tenant_id: string | null;
+}
+
+export interface ApiCaseDocumentSuggestions {
+  case_id: string | null;
+  seq: number | null;
+  suggestions: Json | null;
   tenant_id: string | null;
 }
 
@@ -403,6 +411,10 @@ export interface ApiPeoplePlacements {
   created_at: Timestamp | null;
   end_date: string | null;
   external_ref: string | null;
+  location: string | null;
+  pay_amount: Numeric | null;
+  pay_currency: string | null;
+  pay_period: string | null;
   placement_id: string | null;
   previous_placement_id: string | null;
   role: string | null;
@@ -583,8 +595,46 @@ export interface InboundEmails {
   to_addresses: string[];
 }
 
+export interface KnowledgeChatActions {
+  /**
+   * CaseAction (contracts)
+   */
+  action: Json;
+  case_id: string;
+  /**
+   * The case version the card was proposed on; a newer case makes it stale
+   */
+  case_version: number;
+  citations: Generated<Json>;
+  conversation_id: string;
+  created_at: Generated<Timestamp>;
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  effects: Generated<Json>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  /**
+   * What happened, in plain words
+   */
+  outcome: string | null;
+  /**
+   * The decision a confirmed card became
+   */
+  review_id: string | null;
+  status: Generated<string>;
+  summary: string;
+  tenant_id: string;
+  turn_id: string;
+  user_id: string;
+}
+
 export interface KnowledgeChats {
   as_of: string;
+  /**
+   * The case a copilot conversation is about; deleted with it
+   */
+  case_id: string | null;
   /**
    * Null: shared policies only
    */
@@ -594,6 +644,10 @@ export interface KnowledgeChats {
   created_at: Generated<Timestamp>;
   document_ids: string[];
   id: Generated<string>;
+  /**
+   * knowledge: the policy test drawer; case: the case copilot (SPEC-35)
+   */
+  kind: Generated<string>;
   tenant_id: string;
   updated_at: Generated<Timestamp>;
   user_id: string;
@@ -692,19 +746,75 @@ export interface MailboxCursors {
   watch_expires_at: Timestamp | null;
 }
 
-export interface McpConnections {
+export interface McpCalls {
+  caller: string;
+  case_id: string | null;
+  client_id: string | null;
+  connection_id: string;
   created_at: Generated<Timestamp>;
+  /**
+   * Short and masked
+   */
+  detail: string | null;
+  duration_ms: number | null;
+  id: Generated<string>;
+  /**
+   * ok, refused, failed, timeout, …
+   */
+  outcome: string;
+  tenant_id: string;
+  tool_id: string | null;
+  tool_name: string;
+}
+
+export interface McpClientTokens {
+  client_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  id: Generated<string>;
+  label: string;
+  last_used_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  revoked_by: string | null;
+  tenant_id: string;
+  token_sha256: string;
+}
+
+export interface McpConnections {
+  /**
+   * Non-secret sign-in settings: header names, prefix, OAuth client and server
+   */
+  auth_config: Generated<Json>;
+  auth_kind: Generated<string>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
   /**
    * Name in the secret store, never a secret
    */
   credential_ref: string | null;
   discovered_at: Timestamp | null;
   id: Generated<string>;
+  last_checked_at: Timestamp | null;
   last_error: string | null;
   name: string;
+  oauth_expires_at: Timestamp | null;
+  oauth_signed_in_at: Timestamp | null;
+  /**
+   * OAuth tokens, sealed by the workflow
+   */
+  oauth_tokens_sealed: string | null;
+  protocol_version: string | null;
+  /**
+   * The pasted token, key, header values or OAuth client secret, sealed
+   */
+  secret_sealed: string | null;
+  secret_set_at: Timestamp | null;
+  server_name: string | null;
+  server_version: string | null;
   status: Generated<string>;
   tenant_id: string;
   transport: Generated<string>;
+  updated_at: Generated<Timestamp>;
   url: string;
 }
 
@@ -727,19 +837,49 @@ export interface McpToolDescriptions {
   tool_name: string;
 }
 
-export interface McpToolGrants {
-  approval: Generated<string>;
-  client_id: string;
-  connection_id: string;
+export interface McpTools {
+  annotations: Generated<Json>;
+  approved_at: Timestamp | null;
+  approved_by: string | null;
   /**
-   * Pinned at review
+   * The contract as approved, shown beside a changed one
    */
-  description_sha256: string;
-  enabled: Generated<boolean>;
-  reviewed_at: Generated<Timestamp>;
-  reviewed_by: string | null;
+  approved_contract: Json | null;
+  approved_group: string | null;
+  approved_kind: string | null;
+  /**
+   * The pin
+   */
+  approved_sha256: string | null;
+  connection_id: string;
+  context_inputs: Generated<Json>;
+  /**
+   * Of what the pin covers
+   */
+  contract_sha256: string;
+  /**
+   * Untrusted data; never a prompt
+   */
+  description: string;
+  first_seen_at: Generated<Timestamp>;
+  id: Generated<string>;
+  input_schema: Generated<Json>;
+  last_seen_at: Generated<Timestamp>;
+  name: string;
+  output_schema: Json | null;
+  rate_per_minute: Generated<number>;
+  removed_at: Timestamp | null;
+  /**
+   * McpToolSuggestion (contracts): a suggestion only
+   */
+  review: Json | null;
+  review_error: string | null;
+  review_status: Generated<string>;
+  state: Generated<string>;
   tenant_id: string;
-  tool_name: string;
+  timeout_s: Generated<Numeric>;
+  title: string | null;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface Outbox {
@@ -783,6 +923,60 @@ export interface Requirements {
   title: string;
 }
 
+export interface RuleDrafts {
+  /**
+   * BacktestResult (contracts)
+   */
+  backtest: Json | null;
+  client_id: string;
+  cost_usd: Numeric | null;
+  created_at: Generated<Timestamp>;
+  diff: Generated<Json>;
+  discarded_at: Timestamp | null;
+  discarded_by: string | null;
+  /**
+   * The policy versions drafted from (knowledge_documents)
+   */
+  document_ids: string[];
+  /**
+   * Their titles and versions when drafted, kept if a version is deleted
+   */
+  documents: Generated<Json>;
+  /**
+   * RuleSetDraft (contracts)
+   */
+  draft: Json | null;
+  /**
+   * Why a draft failed, in plain words
+   */
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  model_calls: Generated<number>;
+  requested_by: string | null;
+  saved_at: Timestamp | null;
+  saved_by: string | null;
+  /**
+   * The client rule set version saved
+   */
+  saved_version: number | null;
+  status: Generated<string>;
+  tenant_id: string;
+  trace_id: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface RuleDraftSteps {
+  created_at: Generated<Timestamp>;
+  detail: string | null;
+  draft_id: string;
+  id: Generated<string>;
+  kind: string;
+  label: string;
+  seq: number;
+  tenant_id: string;
+}
+
 export interface RuleSets {
   content_sha256: string;
   country: string | null;
@@ -794,6 +988,10 @@ export interface RuleSets {
    * Client ID, or 'shared'
    */
   scope: string;
+  /**
+   * The rule draft this version was saved from (SPEC-36)
+   */
+  source_draft_id: string | null;
   tenant_id: string;
   version: number;
 }
@@ -825,8 +1023,10 @@ export interface Tenants {
 export interface ToolEnablement {
   client_id: string;
   enabled: boolean;
+  mcp_tool_id: string | null;
   tenant_id: string;
-  tool_name: string;
+  tool_name: string | null;
+  tool_ref: Generated<string>;
   updated_at: Generated<Timestamp>;
   updated_by: string | null;
 }
@@ -943,6 +1143,7 @@ export interface DB {
   api_batch_rows: ApiBatchRows;
   api_batches: ApiBatches;
   api_case_detail: ApiCaseDetail;
+  api_case_document_suggestions: ApiCaseDocumentSuggestions;
   api_case_documents: ApiCaseDocuments;
   api_case_events: ApiCaseEvents;
   api_case_extractions: ApiCaseExtractions;
@@ -967,17 +1168,22 @@ export interface DB {
   dataset_candidates: DatasetCandidates;
   email_templates: EmailTemplates;
   inbound_emails: InboundEmails;
+  knowledge_chat_actions: KnowledgeChatActions;
   knowledge_chat_steps: KnowledgeChatSteps;
   knowledge_chat_turns: KnowledgeChatTurns;
   knowledge_chats: KnowledgeChats;
   knowledge_documents: KnowledgeDocuments;
   mailbox_connections: MailboxConnections;
   mailbox_cursors: MailboxCursors;
+  mcp_calls: McpCalls;
+  mcp_client_tokens: McpClientTokens;
   mcp_connections: McpConnections;
   mcp_tool_descriptions: McpToolDescriptions;
-  mcp_tool_grants: McpToolGrants;
+  mcp_tools: McpTools;
   outbox: Outbox;
   requirements: Requirements;
+  rule_draft_steps: RuleDraftSteps;
+  rule_drafts: RuleDrafts;
   rule_sets: RuleSets;
   sessions: Sessions;
   tenants: Tenants;

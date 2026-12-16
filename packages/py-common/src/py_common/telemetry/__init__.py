@@ -16,6 +16,7 @@ from py_common.telemetry.context import (
     current_traceparent,
     trace_id_of,
 )
+from py_common.telemetry.io import set_error, set_io
 from py_common.telemetry.setup import (
     TelemetrySettings,
     force_flush,
@@ -33,6 +34,7 @@ from py_common.telemetry.spans import (
     start_span,
     tool_span,
     tracer,
+    verifier_span,
     workflow_span,
 )
 
@@ -51,10 +53,13 @@ __all__ = [
     "retrieval_span",
     "scan_span",
     "set_attributes",
+    "set_error",
+    "set_io",
     "shutdown_telemetry",
     "start_span",
     "tool_span",
     "trace_id_of",
     "tracer",
+    "verifier_span",
     "workflow_span",
 ]

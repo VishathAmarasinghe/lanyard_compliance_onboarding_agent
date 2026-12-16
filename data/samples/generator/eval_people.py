@@ -95,6 +95,10 @@ AKILA = _lk(
     "AKILA DHANUSHKA VITHANA", "VITHANA", "AKILA DHANUSHKA",
     date(1996, 8, 29), "M", 3631, phone="+94 77 000 2112",
 )  # fmt: skip
+SANDUNI = _lk(
+    "SANDUNI NADEESHA WIJERATNE", "WIJERATNE", "SANDUNI NADEESHA",
+    date(1999, 3, 8), "F", 6124, phone="+94 77 000 2113",
+)  # fmt: skip
 
 OLIVER = Person(
     full_name="OLIVER JAMES HARGREAVES",
@@ -143,6 +147,7 @@ EVAL_PEOPLE: dict[str, Person] = {
     "ishara": ISHARA,
     "dulanjali": DULANJALI,
     "akila": AKILA,
+    "sanduni": SANDUNI,
     "oliver": OLIVER,
     "meera": MEERA,
     "tomasz": TOMASZ,

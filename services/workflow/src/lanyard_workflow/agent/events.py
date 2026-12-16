@@ -58,6 +58,9 @@ from lanyard_contracts.agent_run import (
     ToolOutcome,
     TrailItem,
     TrailReason,
+    VerifierEndPayload,
+    VerifierItemPayload,
+    VerifierStartPayload,
 )
 from lanyard_contracts.documents import CheckOutcome
 from lanyard_contracts.proposal import ProposedRoute
@@ -518,6 +521,41 @@ class RunTrail:
         )
         await self._insert(
             K.END, essential=True, label="Run ended", payload=payload.model_dump(mode="json")
+        )
+
+    # ----------------------------------------------------------------- the second check
+
+    async def verifier_start(self, payload: VerifierStartPayload) -> None:
+        """The second check before Ready begins (SPEC-34), after the agent's own `end`."""
+        await self._insert(
+            K.VERIFIER_START, label="Second check", payload=payload.model_dump(mode="json")
+        )
+
+    async def verifier_thought(self, reasoning: str) -> None:
+        """The verifier's reasoning summary: the model's own words, masked plain text."""
+        text_ = plain_text(reasoning, self.max_chars)
+        if text_:
+            await self._insert(K.VERIFIER_THOUGHT, label="Second check: thought", text=text_)
+
+    async def verifier_item(self, payload: VerifierItemPayload) -> None:
+        if payload.problem:
+            payload = payload.model_copy(
+                update={"problem": plain_text(payload.problem, min(self.max_chars, 2000))}
+            )
+        await self._insert(
+            K.VERIFIER_ITEM,
+            label="Objection" if payload.objection else "No objection",
+            requirement_id=payload.requirement_id,
+            ids=payload.citations,
+            payload=payload.model_dump(mode="json"),
+        )
+
+    async def verifier_end(self, payload: VerifierEndPayload) -> None:
+        await self._insert(
+            K.VERIFIER_END,
+            essential=True,
+            label="Second check ended",
+            payload=payload.model_dump(mode="json"),
         )
 
 

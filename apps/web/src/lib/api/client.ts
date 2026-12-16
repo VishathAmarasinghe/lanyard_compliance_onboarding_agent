@@ -11,6 +11,9 @@ import {
   BatchApprovalResponseSchema,
   BatchDetailSchema,
   BatchListResponseSchema,
+  CaseChatAcceptedSchema,
+  CaseChatConversationSchema,
+  CaseChatListSchema,
   CaseDetailSchema,
   CaseListResponseSchema,
   CaseRecordSchema,
@@ -18,6 +21,9 @@ import {
   ClientInfoSchema,
   ClientListResponseSchema,
   ClientRulesResponseSchema,
+  RuleDraftAcceptedSchema,
+  RuleDraftListSchema,
+  RuleDraftViewSchema,
   ClientSettingsResponseSchema,
   ClientTemplatesResponseSchema,
   CurrentUserSchema,
@@ -32,10 +38,16 @@ import {
   LoginResponseSchema,
   MailboxConnectResponseSchema,
   MailboxConnectionViewSchema,
+  CaseClientActionListSchema,
+  McpApproveResponseSchema,
+  McpClientTokenCreatedSchema,
+  McpClientTokenListSchema,
+  McpClientTokenSchema,
   McpConnectionDetailSchema,
   McpConnectionListSchema,
   McpConnectionSchema,
   McpDiscoverResponseSchema,
+  McpOAuthStartResponseSchema,
   PeopleImportResponseSchema,
   PersonDetailSchema,
   PersonListResponseSchema,
@@ -46,6 +58,9 @@ import {
   UploadResponseSchema,
   UserListResponseSchema,
   type ApprovalDecision,
+  type CaseActionConfirm,
+  type CaseChatFeedback,
+  type RescanRequest,
   type CaseListQuery,
   type CaseReviewDecision,
   type ClientContact,
@@ -60,8 +75,10 @@ import {
   type KnowledgeChatRequest,
   type KnowledgeSearchRequest,
   type LoginRequest,
-  type McpAllowlistRequest,
+  type McpApproveRequest,
+  type McpClientTokenCreate,
   type McpConnectionCreate,
+  type McpConnectionUpdate,
   type PersonCreate,
   type PersonUpdate,
   type PlacementCreate,
@@ -165,8 +182,12 @@ export const api = {
   case: (id: string, signal?: AbortSignal) =>
     request(`/cases/${enc(id)}`, CaseDetailSchema, { signal }),
   caseRecord: (id: string) => request(`/cases/${enc(id)}/record`, CaseRecordSchema),
-  documentUrl: (caseId: string, documentId: string) =>
-    request(`/cases/${enc(caseId)}/documents/${enc(documentId)}/url`, SignedUrlResponseSchema),
+  documentUrl: (caseId: string, documentId: string, partFileId?: string) =>
+    request(
+      `/cases/${enc(caseId)}/documents/${enc(documentId)}/url` +
+        (partFileId ? `?part=${enc(partFileId)}` : ""),
+      SignedUrlResponseSchema,
+    ),
   review: (caseId: string, decision: CaseReviewDecision) =>
     request(`/cases/${enc(caseId)}/review`, DecisionAcceptedSchema, {
       method: "POST",
@@ -178,6 +199,14 @@ export const api = {
     request(`/cases/${enc(caseId)}/corrections`, DecisionAcceptedSchema, {
       method: "POST",
       body,
+    }),
+  // Rescans (SPEC-35): check the case again, or read one document again
+  rescan: (caseId: string, body: RescanRequest) =>
+    request(`/cases/${enc(caseId)}/rescan`, DecisionAcceptedSchema, { method: "POST", body }),
+  rescanDocument: (caseId: string, documentId: string, reason: string) =>
+    request(`/cases/${enc(caseId)}/documents/${enc(documentId)}/rescan`, DecisionAcceptedSchema, {
+      method: "POST",
+      body: { reason },
     }),
   reopen: (caseId: string, reason: string) =>
     request(`/cases/${enc(caseId)}/reopen`, DecisionAcceptedSchema, {
@@ -280,16 +309,56 @@ export const api = {
       method: "PUT",
       body: { client_id: clientId, enabled },
     }),
+  // Open MCP (SPEC-32): connections, the AI review, approval, per-client switches, tokens.
   mcpConnections: () => request("/admin/mcp", McpConnectionListSchema),
   mcpConnection: (id: string) => request(`/admin/mcp/${enc(id)}`, McpConnectionDetailSchema),
   createMcpConnection: (body: McpConnectionCreate) =>
     request("/admin/mcp", McpConnectionSchema, { method: "POST", body }),
+  updateMcpConnection: (id: string, body: McpConnectionUpdate) =>
+    request(`/admin/mcp/${enc(id)}`, McpConnectionSchema, { method: "PATCH", body }),
+  deleteMcpConnection: (id: string) => request(`/admin/mcp/${enc(id)}`, null, { method: "DELETE" }),
   discoverMcp: (id: string) =>
     request(`/admin/mcp/${enc(id)}/discover`, McpDiscoverResponseSchema, { method: "POST" }),
-  allowlistMcp: (id: string, body: McpAllowlistRequest) =>
-    request(`/admin/mcp/${enc(id)}/allowlist`, McpConnectionDetailSchema, {
-      method: "PUT",
+  reviewMcp: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/review`, z.object({ requested: z.number() }), {
+      method: "POST",
+    }),
+  approveMcpTools: (id: string, body: McpApproveRequest) =>
+    request(`/admin/mcp/${enc(id)}/tools/approve`, McpApproveResponseSchema, {
+      method: "POST",
       body,
+    }),
+  approveMcpSuggested: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/tools/approve-suggested`, McpApproveResponseSchema, {
+      method: "POST",
+    }),
+  declineMcpTools: (id: string, toolIds: string[]) =>
+    request(`/admin/mcp/${enc(id)}/tools/decline`, McpApproveResponseSchema, {
+      method: "POST",
+      body: { tool_ids: toolIds },
+    }),
+  setMcpToolEnabled: (toolId: string, clientId: string, enabled: boolean) =>
+    request(`/admin/mcp/tools/${enc(toolId)}/enablement`, McpConnectionDetailSchema, {
+      method: "PUT",
+      body: { client_id: clientId, enabled },
+    }),
+  setMcpServerEnabled: (id: string, clientId: string, enabled: boolean) =>
+    request(`/admin/mcp/${enc(id)}/enablement`, McpConnectionDetailSchema, {
+      method: "PUT",
+      body: { client_id: clientId, enabled },
+    }),
+  startMcpSignIn: (id: string) =>
+    request(`/admin/mcp/${enc(id)}/oauth/start`, McpOAuthStartResponseSchema, { method: "POST" }),
+  mcpClientTokens: () => request("/admin/mcp/client-tokens", McpClientTokenListSchema),
+  issueMcpClientToken: (body: McpClientTokenCreate) =>
+    request("/admin/mcp/client-tokens", McpClientTokenCreatedSchema, { method: "POST", body }),
+  revokeMcpClientToken: (id: string) =>
+    request(`/admin/mcp/client-tokens/${enc(id)}`, McpClientTokenSchema, { method: "DELETE" }),
+  caseClientActions: (caseId: string) =>
+    request(`/cases/${enc(caseId)}/client-actions`, CaseClientActionListSchema),
+  runClientAction: (caseId: string, actionId: string) =>
+    request(`/cases/${enc(caseId)}/client-actions/${enc(actionId)}/run`, DecisionAcceptedSchema, {
+      method: "POST",
     }),
 
   // Client set-up (SPEC-31 build 2): contacts, email wording, hand-off test
@@ -347,6 +416,23 @@ export const api = {
     return postForm("/people/import", form, PeopleImportResponseSchema);
   },
 
+  // Rule drafts from a client's policy (SPEC-36): start, list, read, discard. Saving goes
+  // through saveClientRules with `source_draft_id`.
+  ruleDrafts: (clientId: string, signal?: AbortSignal) =>
+    request(`/admin/clients/${enc(clientId)}/rule-drafts`, RuleDraftListSchema, { signal }),
+  ruleDraft: (draftId: string, signal?: AbortSignal) =>
+    request(`/admin/rule-drafts/${enc(draftId)}`, RuleDraftViewSchema, { signal }),
+  startRuleDraft: (clientId: string, documentIds: string[] | null) =>
+    request(`/admin/clients/${enc(clientId)}/rule-drafts`, RuleDraftAcceptedSchema, {
+      method: "POST",
+      body: { document_ids: documentIds },
+    }),
+  discardRuleDraft: (draftId: string) =>
+    request(`/admin/rule-drafts/${enc(draftId)}/discard`, RuleDraftViewSchema, {
+      method: "POST",
+      body: {},
+    }),
+
   // The knowledge test agent (SPEC-31 build 5)
   knowledgeChatSources: (clientId: string | null, asOf: string) =>
     request(
@@ -365,6 +451,38 @@ export const api = {
         method: "POST",
         body,
       },
+    ),
+
+  // The case copilot (SPEC-35): ask, read, feedback, and the person's answer to each card
+  caseChats: (caseId: string, signal?: AbortSignal) =>
+    request(`/cases/${enc(caseId)}/chat`, CaseChatListSchema, { signal }),
+  caseChat: (caseId: string, chatId: string, signal?: AbortSignal) =>
+    request(`/cases/${enc(caseId)}/chat/${enc(chatId)}`, CaseChatConversationSchema, { signal }),
+  askCase: (caseId: string, body: { conversation_id: string | null; message: string }) =>
+    request(`/cases/${enc(caseId)}/chat`, CaseChatAcceptedSchema, { method: "POST", body }),
+  caseChatFeedback: (caseId: string, turnId: string, body: CaseChatFeedback) =>
+    request(
+      `/cases/${enc(caseId)}/chat/turns/${enc(turnId)}/feedback`,
+      CaseChatConversationSchema,
+      { method: "POST", body },
+    ),
+  confirmCard: (caseId: string, chatId: string, actionId: string, body: CaseActionConfirm) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/confirm`,
+      CaseChatConversationSchema,
+      { method: "POST", body },
+    ),
+  applyCard: (caseId: string, chatId: string, actionId: string) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/apply`,
+      CaseChatConversationSchema,
+      { method: "POST" },
+    ),
+  cancelCard: (caseId: string, chatId: string, actionId: string) =>
+    request(
+      `/cases/${enc(caseId)}/chat/${enc(chatId)}/actions/${enc(actionId)}/cancel`,
+      CaseChatConversationSchema,
+      { method: "POST" },
     ),
 
   // Settings → Email (SPEC-28)

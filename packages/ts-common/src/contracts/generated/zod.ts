@@ -38,6 +38,13 @@ export const ActivityStatusSchema = z.enum(["running", "done", "not_accepted", "
 
 export const ActivityStepStatusSchema = z.enum(["running", "done", "warning", "failed"]) satisfies z.ZodType<T.ActivityStepStatus>;
 
+/** How a period written in the policy became a number of days (a fixed table, in code). */
+export const AgeConversionSchema = z.strictObject({
+  field: z.enum(["max_age_days", "pending_allowed_until_day"]),
+  phrase: z.string().min(1).max(200),
+  days: z.number().int().gte(1),
+}) satisfies z.ZodType<T.AgeConversion>;
+
 /**
  * A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the
  * same transaction as the write; IDs only.
@@ -51,7 +58,7 @@ export const AgentRunChangedSchema = z.strictObject({
 }) satisfies z.ZodType<T.AgentRunChanged>;
 
 /** What one line of the trail is. */
-export const AgentRunEventKindSchema = z.enum(["start", "plan", "thought", "note", "tool", "checklist", "rejected", "repair", "proposal", "gate", "end", "truncated"]) satisfies z.ZodType<T.AgentRunEventKind>;
+export const AgentRunEventKindSchema = z.enum(["start", "plan", "thought", "note", "tool", "checklist", "rejected", "repair", "proposal", "gate", "end", "truncated", "verifier_start", "verifier_thought", "verifier_item", "verifier_end"]) satisfies z.ZodType<T.AgentRunEventKind>;
 
 export const AgentRunStatusSchema = z.enum(["running", "proposed", "invalid_output", "model_refused", "budget", "model_unavailable"]) satisfies z.ZodType<T.AgentRunStatus>;
 
@@ -117,6 +124,18 @@ export const AutomationSwitchSchema = z.strictObject({
   note: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.AutomationSwitch>;
 
+/**
+ * What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional
+ * certificate, or the Registrar's letter confirming the degree was completed.
+ */
+export const AwardStatusSchema = z.enum(["final", "provisional", "completion_letter"]) satisfies z.ZodType<T.AwardStatus>;
+
+/**
+ * The gate's status for one item, or `not_required` when no rule asks for it, or
+ * `pending` when it is missing but may still arrive after the start.
+ */
+export const BacktestOutcomeSchema = z.enum(["satisfied", "not_accepted", "missing", "pending", "uncertain", "not_required"]) satisfies z.ZodType<T.BacktestOutcome>;
+
 /** Body of `POST /approvals/batch`: approve many drafted candidate requests at once. */
 export const BatchApprovalRequestSchema = z.strictObject({
   approval_ids: z.array(z.uuid()).min(1).max(200),
@@ -134,12 +153,52 @@ export const BatchRowStatusSchema = z.enum(["case_created", "merged_duplicate", 
 /** Where a roster import is. */
 export const BatchStatusSchema = z.enum(["processing", "completed", "failed"]) satisfies z.ZodType<T.BatchStatus>;
 
+/** Which edge of a requirement a synthetic boundary case tests. */
+export const BoundaryKindSchema = z.enum(["accepted", "inside_age", "outside_age", "wrong_type", "missing", "pending", "contract_in", "contract_out", "coordinator_verified", "coordinator_unverified"]) satisfies z.ZodType<T.BoundaryKind>;
+
 /** The candidate, as shown to staff. */
 export const CandidateSummarySchema = z.strictObject({
   candidate_id: z.uuid(),
   full_name: z.string().min(1).max(200),
   email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
 }) satisfies z.ZodType<T.CandidateSummary>;
+
+/** Where an action card is. */
+export const CaseActionStatusSchema = z.enum(["proposed", "confirmed", "applied", "cancelled", "stale", "failed"]) satisfies z.ZodType<T.CaseActionStatus>;
+
+/** `202`: the turn is queued; `case_chat.changed` frames follow on the stream. */
+export const CaseChatAcceptedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+}) satisfies z.ZodType<T.CaseChatAccepted>;
+
+/** `POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one. */
+export const CaseChatRequestSchema = z.strictObject({
+  conversation_id: z.uuid().nullable().default(null),
+  message: z.string().min(2).max(2000),
+}) satisfies z.ZodType<T.CaseChatRequest>;
+
+/**
+ * Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+ * read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+ * feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+ * turn's trace.
+ */
+export const CaseChatRequestedSchema = z.strictObject({
+  conversation_id: z.uuid(),
+  turn_id: z.uuid(),
+  kind: z.enum(["answer", "feedback", "action"]).default("answer"),
+  action_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatRequested>;
+
+/** What a step of the copilot's "What I did" trail was. */
+export const CaseChatStepKindSchema = z.enum(["case", "trail", "values", "rules", "search", "read", "what_if", "propose", "model", "check"]) satisfies z.ZodType<T.CaseChatStepKind>;
+
+/** What an answer's citation points at. */
+export const CaseCitationKindSchema = z.enum(["reason", "rule", "policy", "check", "document", "trail", "what_if"]) satisfies z.ZodType<T.CaseCitationKind>;
+
+/** A value of the case an MCP tool's input can be filled from (SPEC-32 section 7). */
+export const CaseFieldSchema = z.enum(["candidate_name", "candidate_first_name", "candidate_email", "role", "start_date", "end_date", "contract_type", "country", "location", "case_id", "client_name", "placement_ref"]) satisfies z.ZodType<T.CaseField>;
 
 /** The seven case states (architecture section 8). Only the workflow changes state. */
 export const CaseStateSchema = z.enum(["received", "checking", "waiting_on_candidate", "needs_review", "client_signoff", "ready", "closed"]) satisfies z.ZodType<T.CaseState>;
@@ -182,8 +241,46 @@ export const DecisionAcceptedSchema = z.strictObject({
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
 }) satisfies z.ZodType<T.DecisionAccepted>;
 
+/**
+ * One file's pages of a document that spans several files (SPEC-37): the photos of one
+ * form sent as separate pictures.
+ */
+export const DocumentPartSchema = z.strictObject({
+  file_id: z.uuid(),
+  pages: z.array(z.number().int().gte(1)).min(1),
+}) satisfies z.ZodType<T.DocumentPart>;
+
+/** One file of a document that spans several files (SPEC-37). */
+export const DocumentPartSummarySchema = z.strictObject({
+  file_id: z.uuid(),
+  filename: z.string().min(1).max(255),
+  pages: z.array(z.number().int().gte(1)).min(1),
+}) satisfies z.ZodType<T.DocumentPartSummary>;
+
+/** Body of `POST /cases/{id}/documents/{document_id}/rescan`. */
+export const DocumentRescanRequestSchema = z.strictObject({
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.DocumentRescanRequest>;
+
 /** Every kind of document Lanyard recognises (architecture section 11, PRD C8). */
-export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
+export const DocumentTypeSchema = z.enum(["passport", "nic", "brp", "share_code_result", "right_to_work_evidence", "degree_certificate", "police_clearance", "signed_nda", "background_check_consent", "bank_details", "offer_contract", "emergency_contact", "supporting_document", "joiner_roster", "unknown"]) satisfies z.ZodType<T.DocumentType>;
+
+/**
+ * A clause a drafted requirement or a policy point rests on, with the words it quotes.
+ * Every quote appears in the chunk's text (checked in code before the draft is accepted).
+ */
+export const DraftCitationSchema = z.strictObject({
+  chunk_id: z.string().min(1).max(200),
+  document_id: z.uuid().nullable().default(null),
+  document_title: z.string().min(1).max(200),
+  document_version: z.string().min(1).max(200),
+  section_path: z.array(z.string().min(1).max(200)).optional(),
+  clause: z.string().min(1).max(100).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  chunk_index: z.number().int().gte(0).nullable().default(null),
+  quotes: z.array(z.string().min(3).max(300)).min(1).max(5),
+  text: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DraftCitation>;
 
 /** A reviewer's edit of a drafted email. Recipients cannot be edited (scope P7). */
 export const EmailEditSchema = z.strictObject({
@@ -214,6 +311,13 @@ export const EvidenceSourceSchema = z.enum(["file", "email_body"]) satisfies z.Z
 /** Why a file was refused. Closed list: anything else is a scanner error and retries. */
 export const FailureReasonSchema = z.enum(["infected", "encrypted", "unsupported", "too_large", "corrupt", "macro", "active_content", "archive_limit", "rejected_at_intake"]) satisfies z.ZodType<T.FailureReason>;
 
+/** One field that differs, as text for people. */
+export const FieldChangeSchema = z.strictObject({
+  field: z.string().min(1).max(100),
+  before: z.string().max(500).nullable().default(null),
+  after: z.string().max(500).nullable().default(null),
+}) satisfies z.ZodType<T.FieldChange>;
+
 /** Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason. */
 export const FieldCorrectionSchema = z.strictObject({
   document_id: z.uuid(),
@@ -235,7 +339,7 @@ export const FieldStatusSchema = z.enum(["found", "not_found", "unreadable"]) sa
 export const FileSourceSchema = z.enum(["attachment", "inline_image", "archive_member", "forwarded_attachment", "manual_upload"]) satisfies z.ZodType<T.FileSource>;
 
 /** Where a Ready case is handed off (PRD F23). */
-export const HandoffDestinationSchema = z.enum(["sheet", "mcp_ticket", "email", "slack"]) satisfies z.ZodType<T.HandoffDestination>;
+export const HandoffDestinationSchema = z.enum(["sheet", "email", "slack"]) satisfies z.ZodType<T.HandoffDestination>;
 
 /** `GET /healthz`. */
 export const HealthResponseSchema = z.strictObject({
@@ -261,6 +365,13 @@ export const InboxSortSchema = z.enum(["urgency", "newest"]) satisfies z.ZodType
 
 /** Where a policy document is in the scan and ingestion path. */
 export const IngestionStatusSchema = z.enum(["scanning", "ingesting", "ready", "failed"]) satisfies z.ZodType<T.IngestionStatus>;
+
+/** The country or agency item a drafted requirement tightens (it reuses that item's ID). */
+export const InheritedItemSchema = z.strictObject({
+  layer: z.enum(["country", "agency"]),
+  version: z.number().int().gte(1),
+  title: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.InheritedItem>;
 
 /** What happened to a file when it arrived. */
 export const IntakeFileStatusSchema = z.enum(["queued_for_scan", "rejected_at_intake"]) satisfies z.ZodType<T.IntakeFileStatus>;
@@ -334,6 +445,15 @@ export const KnowledgePatchSchema = z.strictObject({
 /** The queue lane a case runs on (ADR-007: lanes, not message priorities). */
 export const LaneSchema = z.enum(["urgent", "normal", "bulk"]) satisfies z.ZodType<T.Lane>;
 
+/**
+ * A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+ * changes, and the answer is recorded with the suggestion it answered.
+ */
+export const LeaveDocumentUnknownSchema = z.strictObject({
+  kind: z.literal("leave_document_unknown"),
+  document_id: z.uuid(),
+}) satisfies z.ZodType<T.LeaveDocumentUnknown>;
+
 /** Kind of link found in an email body. Links are recorded, never fetched. */
 export const LinkKindSchema = z.enum(["google_drive", "onedrive", "dropbox", "wetransfer", "other_file_sharing", "other"]) satisfies z.ZodType<T.LinkKind>;
 
@@ -351,24 +471,191 @@ export const MailboxConnectResponseSchema = z.strictObject({
 /** State of the agency's mailbox connection (SPEC-28, ADR-0045). */
 export const MailboxStatusSchema = z.enum(["not_connected", "connected", "needs_reconnect"]) satisfies z.ZodType<T.MailboxStatus>;
 
-/** `POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret. */
-export const McpConnectionCreateSchema = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  credential_ref: z.string().min(1).max(200).nullable().default(null),
-}) satisfies z.ZodType<T.McpConnectionCreate>;
+/** When a mapped MCP write action runs for a case (SPEC-32 section 7). */
+export const McpActionTriggerSchema = z.enum(["ready", "needs_review", "closed", "manual"]) satisfies z.ZodType<T.McpActionTrigger>;
 
-/** State of an MCP connection. */
-export const McpConnectionStatusSchema = z.enum(["registered", "discovered", "disabled"]) satisfies z.ZodType<T.McpConnectionStatus>;
+export const McpAuthApiKeySchema = z.strictObject({
+  kind: z.literal("api_key"),
+  header: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/).default("X-API-Key"),
+  prefix: z.string().max(40).nullable().default(null),
+  value: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthApiKey>;
 
-/** A discovered MCP tool. The description is untrusted data, pinned by its hash. */
-export const McpToolDescriptionSchema = z.strictObject({
-  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  description: z.string().max(10000),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  read_only: z.boolean().nullable().default(null),
-}) satisfies z.ZodType<T.McpToolDescription>;
+export const McpAuthBearerSchema = z.strictObject({
+  kind: z.literal("bearer"),
+  token: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthBearer>;
+
+/** How a connection signs in. */
+export const McpAuthKindSchema = z.enum(["none", "bearer", "api_key", "headers", "oauth", "secret_ref"]) satisfies z.ZodType<T.McpAuthKind>;
+
+export const McpAuthNoneSchema = z.strictObject({
+  kind: z.literal("none"),
+}) satisfies z.ZodType<T.McpAuthNone>;
+
+/**
+ * OAuth per the MCP authorization specification. With no client ID, Lanyard registers
+ * itself with the authorization server when the server allows it.
+ */
+export const McpAuthOAuthSchema = z.strictObject({
+  kind: z.literal("oauth"),
+  client_id: z.string().min(1).max(500).nullable().default(null),
+  client_secret: z.string().min(1).max(8000).nullable().default(null),
+  scopes: z.string().max(1000).nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthOAuth>;
+
+export const McpAuthSecretRefSchema = z.strictObject({
+  kind: z.literal("secret_ref"),
+  reference: z.string().regex(/^secret:\/\/[a-z0-9][a-z0-9_-]{0,62}$/),
+}) satisfies z.ZodType<T.McpAuthSecretRef>;
+
+export const McpClientTokenSchema = z.strictObject({
+  token_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  created_by: z.string().nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  last_used_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  revoked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.McpClientToken>;
+
+/** `POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client. */
+export const McpClientTokenCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.McpClientTokenCreate>;
+
+/** The token itself, shown once. */
+export const McpClientTokenCreatedSchema = z.strictObject({
+  token_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  created_by: z.string().nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  last_used_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  revoked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  token: z.string().min(20).max(200),
+  endpoint: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+}) satisfies z.ZodType<T.McpClientTokenCreated>;
+
+export const McpConfidenceSchema = z.enum(["high", "medium", "low"]) satisfies z.ZodType<T.McpConfidence>;
+
+/** Where a connection is, in plain words on the screen. */
+export const McpConnectionStateSchema = z.enum(["registered", "connected", "needs_sign_in", "unreachable", "disabled"]) satisfies z.ZodType<T.McpConnectionState>;
+
+/** `POST /admin/mcp/{id}/tools/decline`. */
+export const McpDeclineRequestSchema = z.strictObject({
+  tool_ids: z.array(z.uuid()).min(1).max(200),
+}) satisfies z.ZodType<T.McpDeclineRequest>;
+
+/** Switch one MCP tool, or every approved tool of a server, on or off for a client. */
+export const McpEnablementRequestSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  enabled: z.boolean(),
+}) satisfies z.ZodType<T.McpEnablementRequest>;
+
+/** One custom header. `value` may be left out on an edit to keep the stored one. */
+export const McpHeaderInputSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/),
+  value: z.string().min(1).max(8000).nullable().default(null),
+}) satisfies z.ZodType<T.McpHeaderInput>;
+
+/** One input of a tool's schema, as a readable line for the admin. */
+export const McpInputFieldSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/),
+  type: z.string().max(100).default("any"),
+  required: z.boolean().default(false),
+  description: z.string().max(1000).nullable().default(null),
+  choices: z.array(z.string().max(200)).max(50).optional(),
+}) satisfies z.ZodType<T.McpInputField>;
+
+/** Where one input of a mapped MCP tool gets its value. */
+export const McpInputSourceSchema = z.enum(["case_field", "document_field", "fixed", "empty"]) satisfies z.ZodType<T.McpInputSource>;
+
+/** RPC `rpc.mcp.oauth` (finish): the callback's code and state. */
+export const McpOAuthFinishSchema = z.strictObject({
+  op: z.literal("finish").default("finish"),
+  state: z.string().min(16).max(200),
+  code: z.string().min(1).max(4000).nullable().default(null),
+  error: z.string().max(500).nullable().default(null),
+  iss: z.string().max(2000).nullable().default(null),
+  user_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthFinish>;
+
+export const McpOAuthResultSchema = z.strictObject({
+  connection_id: z.uuid().nullable().default(null),
+  ok: z.boolean(),
+  error: z.string().max(500).nullable().default(null),
+  authorization_url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/).nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthResult>;
+
+/** RPC `rpc.mcp.oauth` (start), from the API to the workflow. */
+export const McpOAuthStartSchema = z.strictObject({
+  op: z.literal("start").default("start"),
+  connection_id: z.uuid(),
+  redirect_uri: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  user_id: z.uuid().nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthStart>;
+
+/** `POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser. */
+export const McpOAuthStartResponseSchema = z.strictObject({
+  authorization_url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+}) satisfies z.ZodType<T.McpOAuthStartResponse>;
+
+export const McpOAuthSummarySchema = z.strictObject({
+  client_id: z.string().nullable().default(null),
+  registered: z.boolean().default(false),
+  scopes: z.string().nullable().default(null),
+  authorization_server: z.string().nullable().default(null),
+  signed_in_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  expires_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.McpOAuthSummary>;
+
+/**
+ * Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+ * are read from `mcp_tools`, never from the message; an empty list means every tool whose
+ * review is pending.
+ */
+export const McpReviewRequestedSchema = z.strictObject({
+  connection_id: z.uuid(),
+  tool_ids: z.array(z.uuid()).max(200).optional(),
+}) satisfies z.ZodType<T.McpReviewRequested>;
+
+export const McpReviewStatusSchema = z.enum(["none", "pending", "done", "failed"]) satisfies z.ZodType<T.McpReviewStatus>;
+
+export const McpRiskFlagSchema = z.enum(["sends_messages", "deletes_or_cancels", "moves_money", "sends_personal_data", "open_internet"]) satisfies z.ZodType<T.McpRiskFlag>;
+
+export const McpSkippedSchema = z.strictObject({
+  tool_id: z.uuid(),
+  reason: z.string().min(1).max(600),
+}) satisfies z.ZodType<T.McpSkipped>;
+
+export const McpToolClientSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  enabled: z.boolean(),
+}) satisfies z.ZodType<T.McpToolClient>;
+
+/** Where a tool sits on the Tools page. */
+export const McpToolGroupSchema = z.enum(["reading_the_case", "checks", "rules_and_policy", "outcome"]) satisfies z.ZodType<T.McpToolGroup>;
+
+/** The server's own annotations: hints, never trusted on their own. */
+export const McpToolHintsSchema = z.strictObject({
+  title: z.string().nullable().default(null),
+  read_only_hint: z.boolean().nullable().default(null),
+  destructive_hint: z.boolean().nullable().default(null),
+  idempotent_hint: z.boolean().nullable().default(null),
+  open_world_hint: z.boolean().nullable().default(null),
+}) satisfies z.ZodType<T.McpToolHints>;
+
+export const McpToolKindSchema = z.enum(["read", "write"]) satisfies z.ZodType<T.McpToolKind>;
+
+export const McpToolStateSchema = z.enum(["pending", "approved", "changed", "removed", "declined"]) satisfies z.ZodType<T.McpToolState>;
+
+/** How Lanyard talks to the server. */
+export const McpTransportSchema = z.enum(["streamable_http", "sse"]) satisfies z.ZodType<T.McpTransport>;
+
+/** Which sides of an identity card the image shows (SPEC-37). */
+export const NicSidesSchema = z.enum(["front", "back", "both"]) satisfies z.ZodType<T.NicSides>;
 
 /** Post a message to a Slack channel. The text is masked before it is sent. */
 export const NotifySlackActionSchema = z.strictObject({
@@ -463,6 +750,19 @@ export const ReopenRequestSchema = z.strictObject({
   reason: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.ReopenRequest>;
 
+/** How a requirement of the draft compares with the rules in force. */
+export const RequirementChangeSchema = z.enum(["added", "tightens", "changed", "unchanged", "kept", "repeats"]) satisfies z.ZodType<T.RequirementChange>;
+
+/** Read one document again with its current type, then check the case (SPEC-35). */
+export const RescanDocumentSchema = z.strictObject({
+  kind: z.literal("rescan_document"),
+  document_id: z.uuid(),
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanDocument>;
+
+/** What a case rescan does (SPEC-35). */
+export const RescanModeSchema = z.enum(["recheck", "reread"]) satisfies z.ZodType<T.RescanMode>;
+
 /** What a retention period counts from. */
 export const RetentionBasisSchema = z.enum(["days_after_close", "days_after_start"]) satisfies z.ZodType<T.RetentionBasis>;
 
@@ -499,6 +799,14 @@ export const RowIssueSchema = z.strictObject({
   message: z.string().min(1).max(2000),
 }) satisfies z.ZodType<T.RowIssue>;
 
+/**
+ * Record the official UK right-to-work check. The card holds no values: the person who
+ * performed the check types the method, reference and result (Lanyard never performs it).
+ */
+export const RtwCheckCardSchema = z.strictObject({
+  kind: z.literal("rtw_check"),
+}) satisfies z.ZodType<T.RtwCheckCard>;
+
 /** What a candidate offered as UK right-to-work evidence. */
 export const RtwEvidenceKindSchema = z.enum(["passport", "share_code", "brp", "other"]) satisfies z.ZodType<T.RtwEvidenceKind>;
 
@@ -517,8 +825,54 @@ export const RuleCitationSchema = z.strictObject({
   version: z.string().min(1).max(200).nullable().default(null),
 }) satisfies z.ZodType<T.RuleCitation>;
 
+/** `202`: the draft is queued; `rule_draft.changed` frames follow on the stream. */
+export const RuleDraftAcceptedSchema = z.strictObject({
+  draft_id: z.uuid(),
+}) satisfies z.ZodType<T.RuleDraftAccepted>;
+
+/** A policy version a draft was made from. */
+export const RuleDraftDocumentSchema = z.strictObject({
+  document_id: z.uuid(),
+  title: z.string().min(1).max(200),
+  version: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.RuleDraftDocument>;
+
+/**
+ * `POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the
+ * client, or from every active one when `document_ids` is left out.
+ */
+export const RuleDraftRequestSchema = z.strictObject({
+  document_ids: z.array(z.uuid()).min(1).max(20).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftRequest>;
+
+/**
+ * Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+ * versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+ * of drafted requirements a person saved unchanged to Langfuse, on the draft's trace.
+ */
+export const RuleDraftRequestedSchema = z.strictObject({
+  draft_id: z.uuid(),
+  kind: z.enum(["draft", "score"]).default("draft"),
+}) satisfies z.ZodType<T.RuleDraftRequested>;
+
+/** Where a draft is. Only `ready` drafts can be opened in the form. */
+export const RuleDraftStatusSchema = z.enum(["drafting", "ready", "failed", "discarded", "saved"]) satisfies z.ZodType<T.RuleDraftStatus>;
+
+/** What a step of the drafting trail was. */
+export const RuleDraftStepKindSchema = z.enum(["rules", "sections", "search", "read", "draft", "note", "refused", "propose", "check", "backtest", "model"]) satisfies z.ZodType<T.RuleDraftStepKind>;
+
 /** The three layers of rules. A higher layer can add requirements, never remove them. */
 export const RuleLayerSchema = z.enum(["country", "agency", "client"]) satisfies z.ZodType<T.RuleLayer>;
+
+/**
+ * Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+ * the case page or a confirmed copilot card. The arguments come from the mapping, never from
+ * a person or a model; the action goes through the outbox and approvals.
+ */
+export const RunClientActionSchema = z.strictObject({
+  kind: z.literal("run_client_action"),
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+}) satisfies z.ZodType<T.RunClientAction>;
 
 /** Write the final case record to the placement. */
 export const SaveRecordActionSchema = z.strictObject({
@@ -557,6 +911,13 @@ export const StartPayloadSchema = z.strictObject({
   case_version: z.number().int().gte(1),
   required_items: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
 }) satisfies z.ZodType<T.StartPayload>;
+
+/**
+ * What a supporting document is (SPEC-37). A closed list kept in code, so page text can
+ * never add to it. The reader and the agent may set the first six; only a person may set
+ * `other`, with a short label of their own.
+ */
+export const SupportingKindSchema = z.enum(["cover_letter", "cv", "academic_transcript", "reference_letter", "service_letter", "professional_certificate", "other"]) satisfies z.ZodType<T.SupportingKind>;
 
 /** What a scheduled job is for (architecture section 8, SPEC-18). */
 export const TimerKindSchema = z.enum(["reminder", "chase_limit", "review_timeout", "signoff_timeout", "pending_deadline", "start_date_escalation", "placement_started", "retention"]) satisfies z.ZodType<T.TimerKind>;
@@ -614,6 +975,30 @@ export const UploadPurposeSchema = z.enum(["case", "policy"]) satisfies z.ZodTyp
 /** Account roles (REVIEW C09). Client HR has no account; it uses signed links. */
 export const UserRoleSchema = z.enum(["coordinator", "compliance_lead", "admin"]) satisfies z.ZodType<T.UserRole>;
 
+export const VerifierItemPayloadSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  objection: z.boolean(),
+  problem: z.string().max(2000).nullable().default(null),
+  citations: z.array(z.string().min(1).max(200)).optional(),
+}) satisfies z.ZodType<T.VerifierItemPayload>;
+
+/** One reason a satisfied item should not count, with what it rests on. */
+export const VerifierObjectionSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  problem: z.string().min(1).max(2000),
+  citations: z.array(z.string().min(1).max(200)).min(1),
+}) satisfies z.ZodType<T.VerifierObjection>;
+
+/** How the second check (SPEC-34) ended. */
+export const VerifierOutcomeSchema = z.enum(["kept_ready", "sent_to_review", "shadow_objected", "unavailable", "off"]) satisfies z.ZodType<T.VerifierOutcome>;
+
+export const VerifierStartPayloadSchema = z.strictObject({
+  items: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
+  model: z.string().min(1).max(200),
+  fallback: z.boolean().default(false),
+  mode: z.string().min(1).max(200),
+}) satisfies z.ZodType<T.VerifierStartPayload>;
+
 /** Every version a run used, so any decision can be replayed (architecture section 14). */
 export const VersionsUsedSchema = z.strictObject({
   rule_set_version: z.number().int().gte(1).nullable().default(null),
@@ -624,6 +1009,15 @@ export const VersionsUsedSchema = z.strictObject({
   policy_versions: z.record(z.string().min(1).max(200), z.string().min(1).max(200)).optional(),
   tool_versions: z.record(z.string().min(1).max(200), z.string().min(1).max(200)).optional(),
 }) satisfies z.ZodType<T.VersionsUsed>;
+
+/**
+ * One way a higher layer's requirement would be looser than the lower layer's item with
+ * the same ID (architecture section 2: a higher layer may add, never remove or weaken).
+ */
+export const WeakeningSchema = z.strictObject({
+  field: z.string().min(1).max(100),
+  message: z.string().min(1).max(500),
+}) satisfies z.ZodType<T.Weakening>;
 
 /** The candidate withdrew; the case closes. */
 export const WithdrawSchema = z.strictObject({
@@ -736,6 +1130,21 @@ export const BatchSummarySchema = z.strictObject({
 }) satisfies z.ZodType<T.BatchSummary>;
 
 /**
+ * One synthetic reading at a requirement's edge, judged by the gate's own item rules under
+ * the rules in force and under the draft. `passed` when the draft gives what is expected.
+ */
+export const BoundaryRowSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  kind: BoundaryKindSchema,
+  case: z.string().min(1).max(200),
+  expected: BacktestOutcomeSchema,
+  current: BacktestOutcomeSchema,
+  draft: BacktestOutcomeSchema,
+  passed: z.boolean(),
+  detail: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.BoundaryRow>;
+
+/**
  * A case changed state or version. The workflow sends it with Postgres NOTIFY on
  * `lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).
  * Carries no personal data: the client refetches what it shows.
@@ -748,6 +1157,69 @@ export const CaseChangedSchema = z.strictObject({
   version: z.number().int().gte(0),
   changed_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.CaseChanged>;
+
+/** `case_chat.changed` on `/stream`, sent only to the user who asked. */
+export const CaseChatChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  user_id: z.uuid(),
+  conversation_id: z.uuid(),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  turn_id: z.uuid().nullable().default(null),
+  action_id: z.uuid().nullable().default(null),
+  status: KnowledgeChatStatusSchema.nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatChanged>;
+
+/** `POST /cases/{id}/chat/turns/{turn_id}/feedback`. */
+export const CaseChatFeedbackSchema = z.strictObject({
+  value: KnowledgeChatFeedbackValueSchema,
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatFeedback>;
+
+/** Envelope for `case.chat.requested`. */
+export const CaseChatRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("case.chat.requested"),
+  payload: CaseChatRequestedSchema,
+}) satisfies z.ZodType<T.CaseChatRequestedEnvelope>;
+
+/** One line of the trail: what the copilot looked at, in words for people. */
+export const CaseChatStepSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: CaseChatStepKindSchema,
+  label: z.string().min(1).max(300),
+  detail: z.string().max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.CaseChatStep>;
+
+/** One thing an answer rests on, numbered `[n]` in the answer in this order. */
+export const CaseCitationSchema = z.strictObject({
+  kind: CaseCitationKindSchema,
+  label: z.string().min(1).max(200),
+  detail: z.string().min(1).max(2000).nullable().default(null),
+  document_id: z.uuid().nullable().default(null),
+  chunk_id: z.string().min(1).max(200).nullable().default(null),
+  chunk_index: z.number().int().gte(0).nullable().default(null),
+  page: z.number().int().gte(1).nullable().default(null),
+  run_id: z.uuid().nullable().default(null),
+  seq: z.number().int().gte(0).nullable().default(null),
+}) satisfies z.ZodType<T.CaseCitation>;
+
+/** One of the case's client's mapped MCP actions, for Run now on the case page. */
+export const CaseClientActionSchema = z.strictObject({
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  trigger: McpActionTriggerSchema,
+  approval: z.enum(["automatic", "approval_required"]),
+}) satisfies z.ZodType<T.CaseClientAction>;
 
 /** One entry of the case's append-only history. */
 export const CaseEventSchema = z.strictObject({
@@ -835,6 +1307,18 @@ export const ClientInfoSchema = z.strictObject({
   updated_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.ClientInfo>;
 
+/**
+ * The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+ *
+ * Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+ * against the stored action card before forwarding, so `followed` is never the browser's word.
+ */
+export const CopilotSuggestionSeenSchema = z.strictObject({
+  action_id: z.uuid(),
+  suggestion: ReasonVerdictSchema,
+  followed: z.boolean(),
+}) satisfies z.ZodType<T.CopilotSuggestionSeen>;
+
 /** A field correction, as forwarded to the workflow. */
 export const CorrectFieldSchema = z.strictObject({
   kind: z.literal("correct_field"),
@@ -850,7 +1334,50 @@ export const CurrentUserSchema = z.strictObject({
   client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)),
 }) satisfies z.ZodType<T.CurrentUser>;
 
-/** A document on a case: a passed file, or one document split out of it. */
+/**
+ * A suggested decision on one reason. Confirming fills that reason on the review form; it
+ * never submits a review.
+ */
+export const DecideReasonCardSchema = z.strictObject({
+  kind: z.literal("decide_reason"),
+  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
+  reason_index: z.number().int().gte(0),
+  decision: ReasonVerdictSchema,
+  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DecideReasonCard>;
+
+/** One line of the diff against the rules in force. */
+export const DiffEntrySchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  title: z.string().min(1).max(200),
+  change: RequirementChangeSchema,
+  layer: RuleLayerSchema.nullable().default(null),
+  fields: z.array(FieldChangeSchema).optional(),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DiffEntry>;
+
+/**
+ * What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same
+ * as a reason: it changes no state and no gate reason. A person files the page, or not.
+ *
+ * Defined here, beside `Reason`, because both the proposal and the case detail carry it.
+ */
+export const DocumentSuggestionSchema = z.strictObject({
+  document_id: z.uuid(),
+  label: z.string().min(1).max(60),
+  kind: SupportingKindSchema.nullable().default(null),
+  sensitive: z.boolean().default(false),
+  reason: z.string().min(5).max(600),
+  citations: z.array(z.string().min(1).max(200)).min(1),
+}) satisfies z.ZodType<T.DocumentSuggestion>;
+
+/**
+ * A document on a case: a passed file, or one document split out of it.
+ *
+ * A document made of several photos lists them in `parts`, in page order; `file_id`,
+ * `filename` and `pages` are then its first part.
+ */
 export const DocumentSummarySchema = z.strictObject({
   document_id: z.uuid(),
   file_id: z.uuid(),
@@ -859,7 +1386,23 @@ export const DocumentSummarySchema = z.strictObject({
   pages: z.array(z.number().int().gte(1)).min(1),
   quality_notes: z.array(z.string().min(1).max(200)).optional(),
   name_mismatch: z.boolean().default(false),
+  supporting_kind: SupportingKindSchema.nullable().default(null),
+  supporting_label: z.string().min(1).max(60).nullable().default(null),
+  award_status: z.enum(["final", "provisional", "completion_letter"]).nullable().default(null),
+  parts: z.array(DocumentPartSummarySchema).optional(),
 }) satisfies z.ZodType<T.DocumentSummary>;
+
+/**
+ * Where the policy is weaker than an inherited rule, or says something the draft cannot
+ * encode. The inherited rule stays; the reviewer decides what to do.
+ */
+export const DraftConflictSchema = z.strictObject({
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
+  layer: RuleLayerSchema.nullable().default(null),
+  field: z.string().min(1).max(100).nullable().default(null),
+  text: z.string().min(1).max(2000),
+  citations: z.array(DraftCitationSchema).max(5).optional(),
+}) satisfies z.ZodType<T.DraftConflict>;
 
 /** One purpose: custom wording, or `custom: false` to go back to the default. */
 export const EmailTemplateUpdateSchema = z.strictObject({
@@ -933,6 +1476,19 @@ export const FailedVerdictSchema = z.strictObject({
   true_type: z.string().regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/).nullable().default(null),
   detail: z.string().min(1).max(2000).nullable().default(null),
 }) satisfies z.ZodType<T.FailedVerdict>;
+
+/**
+ * A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+ * again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+ * chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+ * by the workflow and recorded with the answer (`document_filed`), never taken from here.
+ */
+export const FileAsSupportingSchema = z.strictObject({
+  kind: z.literal("file_as_supporting"),
+  document_id: z.uuid(),
+  supporting_kind: SupportingKindSchema,
+  label: z.string().min(1).max(60).nullable().default(null),
+}) satisfies z.ZodType<T.FileAsSupporting>;
 
 /** `POST /admin/clients/{id}/handoff-test`: send a synthetic message to one destination. */
 export const HandoffTestRequestSchema = z.strictObject({
@@ -1069,36 +1625,91 @@ export const MailboxConnectionViewSchema = z.strictObject({
   oauth_configured: z.boolean(),
 }) satisfies z.ZodType<T.MailboxConnectionView>;
 
-/** A registered MCP server. */
-export const McpConnectionSchema = z.strictObject({
-  connection_id: z.uuid(),
-  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  status: McpConnectionStatusSchema,
-  created_at: z.iso.datetime({ offset: true }),
-}) satisfies z.ZodType<T.McpConnection>;
+export const McpApproveResponseSchema = z.strictObject({
+  approved: z.array(z.uuid()).optional(),
+  skipped: z.array(McpSkippedSchema).optional(),
+}) satisfies z.ZodType<T.McpApproveResponse>;
 
-/** `POST /admin/mcp/{id}/discover`. */
+export const McpAuthHeadersSchema = z.strictObject({
+  kind: z.literal("headers"),
+  headers: z.array(McpHeaderInputSchema).min(1).max(20),
+}) satisfies z.ZodType<T.McpAuthHeaders>;
+
+/** What the screen may show about a sign-in: never a secret. */
+export const McpAuthSummarySchema = z.strictObject({
+  kind: McpAuthKindSchema,
+  header: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/).nullable().default(null),
+  prefix: z.string().nullable().default(null),
+  header_names: z.array(z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/)).optional(),
+  reference: z.string().regex(/^secret:\/\/[a-z0-9][a-z0-9_-]{0,62}$/).nullable().default(null),
+  secret_set_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  oauth: McpOAuthSummarySchema.nullable().default(null),
+}) satisfies z.ZodType<T.McpAuthSummary>;
+
+export const McpClientTokenListSchema = z.strictObject({
+  items: z.array(McpClientTokenSchema),
+}) satisfies z.ZodType<T.McpClientTokenList>;
+
+/** `POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review. */
 export const McpDiscoverResponseSchema = z.strictObject({
   connection_id: z.uuid(),
-  tools: z.array(McpToolDescriptionSchema),
+  state: McpConnectionStateSchema,
+  tools_found: z.number().int().default(0),
+  new: z.number().int().default(0),
+  changed: z.number().int().default(0),
+  removed: z.number().int().default(0),
+  review_requested: z.boolean().default(false),
+  error: z.string().nullable().default(null),
 }) satisfies z.ZodType<T.McpDiscoverResponse>;
 
-/** A tool on an MCP connection that a client may use, with its approval rule. */
-export const McpToolGrantSchema = z.strictObject({
-  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  approval: ApprovalModeSchema.default("approval_required"),
-}) satisfies z.ZodType<T.McpToolGrant>;
+/** One input of an MCP tool, filled by code from the case, never by the model (rule 8). */
+export const McpInputMappingSchema = z.strictObject({
+  source: McpInputSourceSchema,
+  field: CaseFieldSchema.nullable().default(null),
+  document_field: z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/).nullable().default(null),
+  value: z.union([z.string().max(500), z.number(), z.boolean()]).nullable().default(null),
+}) satisfies z.ZodType<T.McpInputMapping>;
 
-/** One client's grant of a tool. */
-export const McpToolGrantInfoSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  approval: ApprovalModeSchema,
-  enabled: z.boolean(),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-}) satisfies z.ZodType<T.McpToolGrantInfo>;
+/** Envelope for `mcp.review.requested`. */
+export const McpReviewRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("mcp.review.requested"),
+  payload: McpReviewRequestedSchema,
+}) satisfies z.ZodType<T.McpReviewRequestedEnvelope>;
+
+/**
+ * A tool as the server describes it: what the pin covers (with the server identity).
+ * The schemas travel as JSON text (shown as plain text); `inputs` is the readable list.
+ */
+export const McpToolContractSchema = z.strictObject({
+  title: z.string().nullable().default(null),
+  description: z.string().max(10000).default(""),
+  input_schema_json: z.string().max(200000).default("{}"),
+  output_schema_json: z.string().max(200000).nullable().default(null),
+  inputs: z.array(McpInputFieldSchema).max(200).optional(),
+  hints: McpToolHintsSchema.optional(),
+}) satisfies z.ZodType<T.McpToolContract>;
+
+/** An MCP tool on the Tools page. */
+export const McpToolInfoSchema = z.strictObject({
+  tool_id: z.uuid(),
+  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  title: z.string().nullable().default(null),
+  summary: z.string().nullable().default(null),
+  kind: McpToolKindSchema.nullable().default(null),
+  group: McpToolGroupSchema.nullable().default(null),
+  state: McpToolStateSchema,
+  timeout_s: z.number().nullable().default(null),
+  rate_per_minute: z.number().int().nullable().default(null),
+  clients: z.array(McpToolClientSchema).optional(),
+}) satisfies z.ZodType<T.McpToolInfo>;
 
 /** A file that passed every check; its clean copy is in the clean bucket. */
 export const PassedVerdictSchema = z.strictObject({
@@ -1160,30 +1771,6 @@ export const PersonSummarySchema = z.strictObject({
   placements: z.number().int().gte(0),
 }) satisfies z.ZodType<T.PersonSummary>;
 
-/** A placement: one person at one client for one role and start date. */
-export const PlacementCreateSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  role: z.string().min(1).max(200),
-  contract_type: ContractTypeSchema.default("contractor"),
-  start_date: z.iso.date(),
-  end_date: z.iso.date().nullable().default(null),
-}) satisfies z.ZodType<T.PlacementCreate>;
-
-/** A placement on the person view. */
-export const PlacementInfoSchema = z.strictObject({
-  placement_id: z.uuid(),
-  external_ref: z.string().min(1).max(200),
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  client_name: z.string().min(1).max(200),
-  role: z.string().min(1).max(200),
-  contract_type: ContractTypeSchema,
-  country: CountrySchema,
-  start_date: z.iso.date(),
-  end_date: z.iso.date().nullable().default(null),
-  status: PlacementStatusSchema,
-  previous_placement_id: z.uuid().nullable().default(null),
-}) satisfies z.ZodType<T.PlacementInfo>;
-
 /** The placement in the case record. */
 export const PlacementRecordSchema = z.strictObject({
   placement_id: z.uuid().nullable().default(null),
@@ -1207,15 +1794,6 @@ export const PlacementSummarySchema = z.strictObject({
   end_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.PlacementSummary>;
 
-/** `PATCH /placements/{id}`: only the fields given change. */
-export const PlacementUpdateSchema = z.strictObject({
-  role: z.string().min(1).max(200).nullable().default(null),
-  contract_type: ContractTypeSchema.nullable().default(null),
-  start_date: z.iso.date().nullable().default(null),
-  end_date: z.iso.date().nullable().default(null),
-  status: PlacementStatusSchema.nullable().default(null),
-}) satisfies z.ZodType<T.PlacementUpdate>;
-
 /** One section chunk of one policy document version, as stored on its Qdrant point. */
 export const PolicyChunkPayloadSchema = z.strictObject({
   tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
@@ -1237,6 +1815,15 @@ export const PolicyChunkPayloadSchema = z.strictObject({
   header: z.string().max(1000),
   text: z.string().min(1).max(20000),
 }) satisfies z.ZodType<T.PolicyChunkPayload>;
+
+/**
+ * A clause that matters but is not a hard rule (an accepted alternative, a process step).
+ * It stays in the knowledge base for the case agent; the draft lists it so nothing is lost.
+ */
+export const PolicyPointSchema = z.strictObject({
+  text: z.string().min(1).max(2000),
+  citations: z.array(DraftCitationSchema).min(1).max(5),
+}) satisfies z.ZodType<T.PolicyPoint>;
 
 /** An error response (`application/problem+json`, RFC 9457). */
 export const ProblemSchema = z.strictObject({
@@ -1263,15 +1850,6 @@ export const ReadinessResponseSchema = z.strictObject({
   checks: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/), ReadinessStatusSchema),
 }) satisfies z.ZodType<T.ReadinessResponse>;
 
-/** One reason's decision: approve clears it, edit clears it with a note, reject keeps it. */
-export const ReasonDecisionSchema = z.strictObject({
-  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
-  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
-  decision: ReasonVerdictSchema,
-  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
-  note: z.string().min(1).max(2000).nullable().default(null),
-}) satisfies z.ZodType<T.ReasonDecision>;
-
 /** A next action in the case record. */
 export const RecordActionSchema = z.strictObject({
   type: ActionTypeSchema,
@@ -1296,12 +1874,35 @@ export const RecordDocumentSchema = z.strictObject({
   quality: z.string().min(1).max(200).nullable().default(null),
 }) satisfies z.ZodType<T.RecordDocument>;
 
+/** A past case whose item outcome would change under the draft. */
+export const ReplayChangeSchema = z.strictObject({
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/),
+  title: z.string().min(1).max(200),
+  before: BacktestOutcomeSchema,
+  after: BacktestOutcomeSchema,
+  detail: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.ReplayChange>;
+
 /** Extra conditions on a required item. */
 export const RequirementConditionsSchema = z.strictObject({
   max_age_days: z.number().int().gte(1).nullable().default(null),
   accepted_types: z.array(DocumentTypeSchema).optional(),
   pending_allowed_until_day: z.number().int().gte(1).nullable().default(null),
 }) satisfies z.ZodType<T.RequirementConditions>;
+
+/** Check the case again, as forwarded to the workflow (SPEC-35). */
+export const RescanCaseSchema = z.strictObject({
+  kind: z.literal("rescan_case"),
+  mode: RescanModeSchema,
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanCase>;
+
+/** Body of `POST /cases/{id}/rescan`. */
+export const RescanRequestSchema = z.strictObject({
+  mode: RescanModeSchema,
+  reason: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.RescanRequest>;
 
 /** When a client's candidate documents are deleted. The audit log is kept. */
 export const RetentionRuleSchema = z.strictObject({
@@ -1350,6 +1951,64 @@ export const RtwCheckRequestSchema = z.strictObject({
   reference: z.string().min(1).max(100),
   follow_up_date: z.iso.date().nullable().default(null),
 }) satisfies z.ZodType<T.RtwCheckRequest>;
+
+/** `rule_draft.changed` on `/stream`, sent only to the person who asked for the draft. */
+export const RuleDraftChangedSchema = z.strictObject({
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  user_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  draft_id: z.uuid(),
+  status: RuleDraftStatusSchema,
+}) satisfies z.ZodType<T.RuleDraftChanged>;
+
+/** Envelope for `rules.draft.requested`. */
+export const RuleDraftRequestedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/).nullable().default(null),
+  expected_case_version: z.number().int().gte(0).nullable().default(null),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("rules.draft.requested"),
+  payload: RuleDraftRequestedSchema,
+}) satisfies z.ZodType<T.RuleDraftRequestedEnvelope>;
+
+/** One line of the drafting trail. */
+export const RuleDraftStepSchema = z.strictObject({
+  seq: z.number().int().gte(0),
+  kind: RuleDraftStepKindSchema,
+  label: z.string().min(1).max(300),
+  detail: z.string().max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.RuleDraftStep>;
+
+/** One draft in the list. */
+export const RuleDraftSummarySchema = z.strictObject({
+  draft_id: z.uuid(),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  status: RuleDraftStatusSchema,
+  documents: z.array(RuleDraftDocumentSchema).optional(),
+  requested_by: z.uuid().nullable().default(null),
+  requested_by_name: z.string().min(1).max(200).nullable().default(null),
+  requirements: z.number().int().gte(0).default(0),
+  conflicts: z.number().int().gte(0).default(0),
+  boundary_passed: z.boolean().nullable().default(null),
+  saved_version: z.number().int().gte(1).nullable().default(null),
+  saved_by_name: z.string().min(1).max(200).nullable().default(null),
+  error: z.string().min(1).max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftSummary>;
+
+/** Where a saved client rule set version came from: a draft, its policies and who saved it. */
+export const RuleSetProvenanceSchema = z.strictObject({
+  version: z.number().int().gte(1),
+  draft_id: z.uuid(),
+  documents: z.array(RuleDraftDocumentSchema).optional(),
+  saved_by_name: z.string().min(1).max(200).nullable().default(null),
+}) satisfies z.ZodType<T.RuleSetProvenance>;
 
 /** Send an approved email, threaded onto the case's conversation. */
 export const SendEmailActionSchema = z.strictObject({
@@ -1468,6 +2127,29 @@ export const UserUpdateSchema = z.strictObject({
   client_ids: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
 }) satisfies z.ZodType<T.UserUpdate>;
 
+export const VerifierEndPayloadSchema = z.strictObject({
+  outcome: VerifierOutcomeSchema,
+  objections: z.number().int().gte(0),
+  dropped: z.number().int().gte(0).default(0),
+  dropped_why: z.array(z.string().min(1).max(500)).optional(),
+  model: z.string().min(1).max(200).nullable().default(null),
+  fallback: z.boolean().default(false),
+  duration_ms: z.number().int().gte(0),
+  cost_usd: z.string().regex(/^[0-9]+(\.[0-9]{1,6})?$/),
+}) satisfies z.ZodType<T.VerifierEndPayload>;
+
+/** The second check's answer (SPEC-34): no objections means it found no reason. */
+export const VerifierVerdictSchema = z.strictObject({
+  items_reviewed: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)),
+  objections: z.array(VerifierObjectionSchema).optional(),
+}) satisfies z.ZodType<T.VerifierVerdict>;
+
+/** A review request the agent took back at the end of its run, kept for the audit. */
+export const WithdrawnReviewSchema = z.strictObject({
+  reason: ReasonSchema,
+  why: z.string().min(1).max(2000),
+}) satisfies z.ZodType<T.WithdrawnReview>;
+
 /** The parameters of one outbound action, chosen by `type`. */
 export const ActionParamsSchema = z.discriminatedUnion("type", [SaveRecordActionSchema, SendEmailActionSchema, NotifySlackActionSchema, AppendSheetRowActionSchema, UpdateClientSystemActionSchema]) satisfies z.ZodType<T.ActionParams>;
 
@@ -1503,6 +2185,16 @@ export const ApprovalListResponseSchema = z.strictObject({
   next_cursor: z.string().min(1).max(500).nullable().default(null),
 }) satisfies z.ZodType<T.ApprovalListResponse>;
 
+/** Whether degree evidence is final, provisional or a completion letter. */
+export const AwardStatusFieldSchema = z.strictObject({
+  value: AwardStatusSchema.nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.AwardStatusField>;
+
 /** `GET /batches/{id}`: the batch and every row. */
 export const BatchDetailSchema = z.strictObject({
   batch_id: z.uuid(),
@@ -1536,6 +2228,11 @@ export const BoolFieldSchema = z.strictObject({
   checks: z.array(CheckResultSchema).optional(),
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.BoolField>;
+
+/** `GET /cases/{id}/client-actions`. */
+export const CaseClientActionListSchema = z.strictObject({
+  items: z.array(CaseClientActionSchema).optional(),
+}) satisfies z.ZodType<T.CaseClientActionList>;
 
 /** A page of the inbox. */
 export const CaseListResponseSchema = z.strictObject({
@@ -1588,35 +2285,6 @@ export const ClientListResponseSchema = z.strictObject({
   items: z.array(ClientInfoSchema),
 }) satisfies z.ZodType<T.ClientListResponse>;
 
-/** One client's settings, validated before anything is written (scope A4). */
-export const ClientSettingsSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  name: z.string().min(1).max(200),
-  country: CountrySchema,
-  auto_approval_allowed: z.boolean(),
-  automation_enabled: z.boolean(),
-  default_confidence_threshold: z.number().gte(0).lte(1),
-  confidence_thresholds: z.record(z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/), z.number().gte(0).lte(1)).optional(),
-  signoff: SignoffSettingsSchema,
-  urgent_window_working_days: z.number().int().gte(0).lte(60),
-  reminder_interval_working_days: z.number().int().gte(1).lte(30),
-  chase_limit: z.number().int().gte(0).lte(20),
-  review_time_limit_hours: z.number().int().gte(1).lte(720),
-  escalation_working_days_before_start: z.number().int().gte(0).lte(60),
-  retention: RetentionRuleSchema,
-  tone: ToneSchema,
-  template_set: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  handoff_destinations: z.array(HandoffDestinationSchema).min(1),
-  sheet: SheetSettingsSchema.nullable().default(null),
-  slack_channel: z.string().regex(/^#?[a-z0-9][a-z0-9_-]{0,79}$/).nullable().default(null),
-  handoff_email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  approval_rules: z.array(ApprovalRuleSchema).optional(),
-  enabled_tools: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).optional(),
-  allowed_mcp_tools: z.array(McpToolGrantSchema).optional(),
-  audit_sample_rate: z.number().gte(0).lte(1).default(0),
-  policy_documents: z.array(PolicyDocumentRefSchema).optional(),
-}) satisfies z.ZodType<T.ClientSettings>;
-
 /** `GET /admin/clients/{id}/templates`: every editable purpose and the allowed placeholders. */
 export const ClientTemplatesResponseSchema = z.strictObject({
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
@@ -1658,11 +2326,12 @@ export const DecideApprovalSchema = z.strictObject({
   decision: ApprovalDecisionSchema,
 }) satisfies z.ZodType<T.DecideApproval>;
 
-/** One decision per reason in the review packet. */
-export const DecideReasonsSchema = z.strictObject({
-  kind: z.literal("decide_reasons"),
-  decisions: z.array(ReasonDecisionSchema).min(1),
-}) satisfies z.ZodType<T.DecideReasons>;
+/** Approve, edit or reject one pending outbound message of this case. */
+export const DecideMessageCardSchema = z.strictObject({
+  kind: z.literal("decide_message"),
+  approval_id: z.uuid(),
+  decision: ApprovalDecisionSchema,
+}) satisfies z.ZodType<T.DecideMessageCard>;
 
 /** The scan result for one file: passed with a clean copy, or failed with a reason. */
 export const FileVerdictSchema = z.discriminatedUnion("status", [PassedVerdictSchema, FailedVerdictSchema]) satisfies z.ZodType<T.FileVerdict>;
@@ -1707,6 +2376,16 @@ export const IngestRequestedSchema = z.strictObject({
   files: z.array(PassedVerdictSchema).optional(),
   refused: z.array(FailedVerdictSchema).optional(),
 }) satisfies z.ZodType<T.IngestRequested>;
+
+/** An extracted whole number, such as a count of pages. */
+export const IntFieldSchema = z.strictObject({
+  value: z.number().int().nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.IntField>;
 
 /** Status of one required item of the client's rule set, with its evidence. */
 export const ItemStatusSchema = z.strictObject({
@@ -1768,28 +2447,105 @@ export const LoginResponseSchema = z.strictObject({
   csrf_token: z.string().min(16).max(200),
 }) satisfies z.ZodType<T.LoginResponse>;
 
-/** `PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection. */
-export const McpAllowlistRequestSchema = z.strictObject({
-  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
-  tools: z.array(McpToolGrantSchema),
-}) satisfies z.ZodType<T.McpAllowlistRequest>;
+/**
+ * A client's mapped MCP write action: which approved write tool, when, and where each
+ * input comes from. The arguments are built by code from the case (rule 8); the call goes
+ * through the outbox, approvals and the gateway like every outbound action.
+ */
+export const McpActionSchema = z.strictObject({
+  action_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  label: z.string().min(1).max(200),
+  connection: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  trigger: McpActionTriggerSchema.default("ready"),
+  inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  approval: ApprovalModeSchema.default("approval_required"),
+}) satisfies z.ZodType<T.McpAction>;
 
-/** `GET /admin/mcp`. */
-export const McpConnectionListSchema = z.strictObject({
-  items: z.array(McpConnectionSchema),
-}) satisfies z.ZodType<T.McpConnectionList>;
+/** How an MCP connection signs in, chosen by `kind` (SPEC-32). */
+export const McpAuthInputSchema = z.discriminatedUnion("kind", [McpAuthNoneSchema, McpAuthBearerSchema, McpAuthApiKeySchema, McpAuthHeadersSchema, McpAuthOAuthSchema, McpAuthSecretRefSchema]) satisfies z.ZodType<T.McpAuthInput>;
 
-/** A discovered tool as the admin reviews it: the pinned text beside the current one. */
-export const McpToolReviewSchema = z.strictObject({
-  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
-  description: z.string().max(10000),
-  description_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  read_only: z.boolean().nullable().default(null),
-  pinned_description: z.string().max(10000).nullable().default(null),
-  pinned_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
-  changed: z.boolean().default(false),
-  grants: z.array(McpToolGrantInfoSchema).optional(),
-}) satisfies z.ZodType<T.McpToolReview>;
+/** A connection in the list. */
+export const McpConnectionSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  transport: McpTransportSchema,
+  state: McpConnectionStateSchema,
+  last_error: z.string().max(500).nullable().default(null),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  server_name: z.string().nullable().default(null),
+  server_version: z.string().nullable().default(null),
+  protocol_version: z.string().nullable().default(null),
+  auth: McpAuthSummarySchema,
+  tools_total: z.number().int().default(0),
+  tools_pending: z.number().int().default(0),
+  tools_approved: z.number().int().default(0),
+  tools_changed: z.number().int().default(0),
+  clients: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpConnection>;
+
+/** One MCP server as a group on the Tools page. */
+export const McpServerToolsSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  state: McpConnectionStateSchema,
+  needs_review: z.number().int().default(0),
+  tools: z.array(McpToolInfoSchema).optional(),
+}) satisfies z.ZodType<T.McpServerTools>;
+
+export const McpToolApprovalSchema = z.strictObject({
+  kind: McpToolKindSchema,
+  group: McpToolGroupSchema,
+  timeout_s: z.number().lte(120).gt(0),
+  rate_per_minute: z.number().int().gte(1).lte(600),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  approved_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  approved_by: z.string().nullable().default(null),
+  approved_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpToolApproval>;
+
+export const McpToolApproveItemSchema = z.strictObject({
+  tool_id: z.uuid(),
+  kind: McpToolKindSchema,
+  group: McpToolGroupSchema,
+  timeout_s: z.number().lte(120).gt(0).default(15),
+  rate_per_minute: z.number().int().gte(1).lte(600).default(30),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).nullable().default(null),
+  description_read: z.boolean().default(false),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}) satisfies z.ZodType<T.McpToolApproveItem>;
+
+/** The AI review of one tool: a suggestion an admin approves or changes. */
+export const McpToolSuggestionSchema = z.strictObject({
+  summary: z.string().min(1).max(300),
+  kind: McpToolKindSchema,
+  ai_kind: McpToolKindSchema,
+  confidence: McpConfidenceSchema,
+  reason: z.string().min(1).max(600),
+  risk_flags: z.array(McpRiskFlagSchema).optional(),
+  group: McpToolGroupSchema,
+  check_this: z.boolean().default(false),
+  guard_notes: z.array(z.string().min(1).max(600)).optional(),
+  input_mapping: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  trigger: McpActionTriggerSchema.nullable().default(null),
+  context_inputs: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/), McpInputMappingSchema).optional(),
+  model: z.string().nullable().default(null),
+  reviewed_at: z.iso.datetime({ offset: true }),
+  for_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}) satisfies z.ZodType<T.McpToolSuggestion>;
+
+/** Which sides of an identity card are shown. */
+export const NicSidesFieldSchema = z.strictObject({
+  value: NicSidesSchema.nullable().default(null),
+  status: FieldStatusSchema,
+  evidence: EvidenceSchema.nullable().default(null),
+  model_confidence: z.number().gte(0).lte(1),
+  checks: z.array(CheckResultSchema).optional(),
+  confidence: z.number().gte(0).lte(1),
+}) satisfies z.ZodType<T.NicSidesField>;
 
 /** An extracted pay figure. */
 export const PayFieldSchema = z.strictObject({
@@ -1801,37 +2557,49 @@ export const PayFieldSchema = z.strictObject({
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.PayField>;
 
-/**
- * `POST /people`: a candidate with a first placement. The identity number is encrypted and
- * keyed-hashed by the workflow, as a roster row is (SPEC-31).
- */
-export const PersonCreateSchema = z.strictObject({
-  full_name: z.string().min(1).max(200),
-  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  phone: z.string().min(3).max(40).nullable().default(null),
-  identity_kind: IdentityKindSchema.nullable().default(null),
-  identity_number: z.string().min(5).max(20).regex(/^[A-Za-z0-9]+$/).nullable().default(null),
-  placement: PlacementCreateSchema,
-}) satisfies z.ZodType<T.PersonCreate>;
-
-/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
-export const PersonDetailSchema = z.strictObject({
-  person_id: z.uuid(),
-  external_ref: z.string().min(1).max(200),
-  full_name: z.string().min(1).max(200),
-  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
-  phone: z.string().min(1).max(200).nullable().default(null),
-  nic_masked: z.string().min(1).max(200).nullable().default(null),
-  passport_masked: z.string().min(1).max(200).nullable().default(null),
-  placements: z.array(PlacementInfoSchema),
-  cases: z.array(PersonCaseSchema),
-  created_at: z.iso.datetime({ offset: true }),
-}) satisfies z.ZodType<T.PersonDetail>;
-
 /** `GET /people`. */
 export const PersonListResponseSchema = z.strictObject({
   items: z.array(PersonSummarySchema),
 }) satisfies z.ZodType<T.PersonListResponse>;
+
+/** A placement: one person at one client for one role and start date. */
+export const PlacementCreateSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema.default("contractor"),
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementCreate>;
+
+/** A placement on the person view. */
+export const PlacementInfoSchema = z.strictObject({
+  placement_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  client_name: z.string().min(1).max(200),
+  role: z.string().min(1).max(200),
+  contract_type: ContractTypeSchema,
+  country: CountrySchema,
+  start_date: z.iso.date(),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema,
+  previous_placement_id: z.uuid().nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementInfo>;
+
+/** `PATCH /placements/{id}`: only the fields given change. */
+export const PlacementUpdateSchema = z.strictObject({
+  role: z.string().min(1).max(200).nullable().default(null),
+  contract_type: ContractTypeSchema.nullable().default(null),
+  start_date: z.iso.date().nullable().default(null),
+  end_date: z.iso.date().nullable().default(null),
+  status: PlacementStatusSchema.nullable().default(null),
+  location: z.string().min(1).max(200).nullable().default(null),
+  pay: PaySchema.nullable().default(null),
+}) satisfies z.ZodType<T.PlacementUpdate>;
 
 export const ProposalPayloadSchema = z.strictObject({
   route: RouteSchema,
@@ -1839,6 +2607,16 @@ export const ProposalPayloadSchema = z.strictObject({
   reasons: z.array(TrailReasonSchema).optional(),
   drafts: z.number().int().gte(0).default(0),
 }) satisfies z.ZodType<T.ProposalPayload>;
+
+/** One reason's decision: approve clears it, edit clears it with a note, reject keeps it. */
+export const ReasonDecisionSchema = z.strictObject({
+  reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
+  requirement_id: z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/).nullable().default(null),
+  decision: ReasonVerdictSchema,
+  reject_reason_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).nullable().default(null),
+  note: z.string().min(1).max(2000).nullable().default(null),
+  copilot: CopilotSuggestionSeenSchema.nullable().default(null),
+}) satisfies z.ZodType<T.ReasonDecision>;
 
 /** A right-to-work check record, as forwarded to the workflow. */
 export const RecordRtwCheckSchema = z.strictObject({
@@ -1853,6 +2631,15 @@ export const RecordValueSchema = z.strictObject({
   confidence: z.number().gte(0).lte(1),
   status: FieldStatusSchema,
 }) satisfies z.ZodType<T.RecordValue>;
+
+/** The client's past cases re-judged on their stored readings (no model, nothing written). */
+export const ReplayResultSchema = z.strictObject({
+  cases_checked: z.number().int().gte(0),
+  readings: z.number().int().gte(0),
+  changes: z.array(ReplayChangeSchema).max(500).optional(),
+  limited: z.boolean().default(false),
+  note: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.ReplayResult>;
 
 /** One required item, for example a photo ID or a signed contract. */
 export const RequirementSchema = z.strictObject({
@@ -1874,6 +2661,11 @@ export const RtwEvidenceKindFieldSchema = z.strictObject({
   checks: z.array(CheckResultSchema).optional(),
   confidence: z.number().gte(0).lte(1),
 }) satisfies z.ZodType<T.RtwEvidenceKindField>;
+
+/** `GET /admin/clients/{id}/rule-drafts`, newest first. */
+export const RuleDraftListSchema = z.strictObject({
+  items: z.array(RuleDraftSummarySchema),
+}) satisfies z.ZodType<T.RuleDraftList>;
 
 /** One file was refused. */
 export const ScanFailedSchema = z.strictObject({
@@ -2023,6 +2815,9 @@ export const AgentRunEventSchema = z.strictObject({
   proposal: ProposalPayloadSchema.nullable().default(null),
   gate: GatePayloadSchema.nullable().default(null),
   end: EndPayloadSchema.nullable().default(null),
+  verifier_start: VerifierStartPayloadSchema.nullable().default(null),
+  verifier_item: VerifierItemPayloadSchema.nullable().default(null),
+  verifier_end: VerifierEndPayloadSchema.nullable().default(null),
 }) satisfies z.ZodType<T.AgentRunEvent>;
 
 /** A background-check consent form. */
@@ -2033,6 +2828,17 @@ export const BackgroundCheckConsentDataSchema = z.strictObject({
   signed: BoolFieldSchema,
   signed_date: DateFieldSchema,
 }) satisfies z.ZodType<T.BackgroundCheckConsentData>;
+
+/**
+ * Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not
+ * behave as written'.
+ */
+export const BacktestResultSchema = z.strictObject({
+  boundary: z.array(BoundaryRowSchema).max(600).optional(),
+  boundary_passed: z.boolean(),
+  failing_requirements: z.array(z.string().regex(/^[a-z][a-z0-9_.-]{0,95}$/)).optional(),
+  replay: ReplayResultSchema.nullable().default(null),
+}) satisfies z.ZodType<T.BacktestResult>;
 
 /** A bank letter or bank details form. */
 export const BankDetailsDataSchema = z.strictObject({
@@ -2067,22 +2873,51 @@ export const CandidateRecordSchema = z.strictObject({
   passport_number: RecordValueSchema.nullable().default(null),
 }) satisfies z.ZodType<T.CandidateRecord>;
 
-/** Body of `POST /cases/{id}/review`. */
-export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
+/** Every action the copilot may propose on its case, chosen by `kind` (SPEC-35). */
+export const CaseActionSchema = z.discriminatedUnion("kind", [RescanCaseSchema, RescanDocumentSchema, SetDocumentTypeSchema, CorrectFieldSchema, DecideReasonCardSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, DecideMessageCardSchema, RtwCheckCardSchema, ReopenCaseSchema, RunClientActionSchema]) satisfies z.ZodType<T.CaseAction>;
 
 /** `PUT /admin/clients/{id}/rules`: a new version of the client's rule set. */
 export const ClientRulesUpdateSchema = z.strictObject({
   effective_date: z.iso.date(),
   requirements: z.array(RequirementSchema).min(1),
   contract_type: ContractTypeSchema.nullable().default(null),
+  source_draft_id: z.uuid().nullable().default(null),
 }) satisfies z.ZodType<T.ClientRulesUpdate>;
 
-/** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
-export const ClientSettingsResponseSchema = z.strictObject({
-  version: z.number().int().gte(1),
-  effective_from: z.iso.datetime({ offset: true }),
-  settings: ClientSettingsSchema,
-}) satisfies z.ZodType<T.ClientSettingsResponse>;
+/** One client's settings, validated before anything is written (scope A4). */
+export const ClientSettingsSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  name: z.string().min(1).max(200),
+  country: CountrySchema,
+  auto_approval_allowed: z.boolean(),
+  automation_enabled: z.boolean(),
+  default_confidence_threshold: z.number().gte(0).lte(1),
+  confidence_thresholds: z.record(z.string().regex(/^[a-z_]+\.[a-z_][a-z0-9_]*$/), z.number().gte(0).lte(1)).optional(),
+  signoff: SignoffSettingsSchema,
+  urgent_window_working_days: z.number().int().gte(0).lte(60),
+  reminder_interval_working_days: z.number().int().gte(1).lte(30),
+  chase_limit: z.number().int().gte(0).lte(20),
+  review_time_limit_hours: z.number().int().gte(1).lte(720),
+  escalation_working_days_before_start: z.number().int().gte(0).lte(60),
+  retention: RetentionRuleSchema,
+  tone: ToneSchema,
+  template_set: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  handoff_destinations: z.array(HandoffDestinationSchema).optional(),
+  sheet: SheetSettingsSchema.nullable().default(null),
+  slack_channel: z.string().regex(/^#?[a-z0-9][a-z0-9_-]{0,79}$/).nullable().default(null),
+  handoff_email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  approval_rules: z.array(ApprovalRuleSchema).optional(),
+  enabled_tools: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).optional(),
+  mcp_actions: z.array(McpActionSchema).max(20).optional(),
+  audit_sample_rate: z.number().gte(0).lte(1).default(0),
+  policy_documents: z.array(PolicyDocumentRefSchema).optional(),
+}) satisfies z.ZodType<T.ClientSettings>;
+
+/** One decision per reason in the review packet. */
+export const DecideReasonsSchema = z.strictObject({
+  kind: z.literal("decide_reasons"),
+  decisions: z.array(ReasonDecisionSchema).min(1),
+}) satisfies z.ZodType<T.DecideReasons>;
 
 /** A degree certificate. */
 export const DegreeCertificateDataSchema = z.strictObject({
@@ -2093,7 +2928,19 @@ export const DegreeCertificateDataSchema = z.strictObject({
   university: StrFieldSchema,
   award_date: DateFieldSchema,
   certificate_number: StrFieldSchema,
+  award_status: AwardStatusFieldSchema.optional(),
+  completion_date: DateFieldSchema.optional(),
+  final_certificate_expected: StrFieldSchema.optional(),
 }) satisfies z.ZodType<T.DegreeCertificateData>;
+
+/** One drafted requirement with the clauses it rests on. */
+export const DraftRequirementSchema = z.strictObject({
+  requirement: RequirementSchema,
+  citations: z.array(DraftCitationSchema).min(1).max(5),
+  conversions: z.array(AgeConversionSchema).optional(),
+  tightens: InheritedItemSchema.nullable().default(null),
+  rationale: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.DraftRequirement>;
 
 /** An emergency contact, from a form or from the email body (REVIEW C14). */
 export const EmergencyContactDataSchema = z.strictObject({
@@ -2101,6 +2948,10 @@ export const EmergencyContactDataSchema = z.strictObject({
   name: StrFieldSchema,
   relationship: StrFieldSchema,
   phone: StrFieldSchema,
+  form_reference: StrFieldSchema.optional(),
+  agreed_to_be_named: BoolFieldSchema.optional(),
+  signed: BoolFieldSchema.optional(),
+  signed_date: DateFieldSchema.optional(),
 }) satisfies z.ZodType<T.EmergencyContactData>;
 
 /** Every file of a case upload is settled. Valid with no files (an email with no attachment). */
@@ -2133,18 +2984,49 @@ export const KnowledgeChatConversationSchema = z.strictObject({
   turns: z.array(KnowledgeChatTurnSchema),
 }) satisfies z.ZodType<T.KnowledgeChatConversation>;
 
-/** `GET /admin/mcp/{id}`: the connection and every discovered tool for review. */
-export const McpConnectionDetailSchema = z.strictObject({
-  connection_id: z.uuid(),
+/** `POST /admin/mcp/{id}/tools/approve`. */
+export const McpApproveRequestSchema = z.strictObject({
+  tools: z.array(McpToolApproveItemSchema).min(1).max(200),
+}) satisfies z.ZodType<T.McpApproveRequest>;
+
+/** `POST /admin/mcp`: add a server. Secrets are sealed and never returned. */
+export const McpConnectionCreateSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
-  transport: z.literal("streamable_http").default("streamable_http"),
-  status: McpConnectionStatusSchema,
-  created_at: z.iso.datetime({ offset: true }),
-  credential_ref: z.string().max(200).nullable().default(null),
-  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
-  tools: z.array(McpToolReviewSchema).optional(),
-}) satisfies z.ZodType<T.McpConnectionDetail>;
+  transport: McpTransportSchema.default("streamable_http"),
+  auth: McpAuthInputSchema.optional(),
+}) satisfies z.ZodType<T.McpConnectionCreate>;
+
+/** `GET /admin/mcp`. */
+export const McpConnectionListSchema = z.strictObject({
+  items: z.array(McpConnectionSchema),
+}) satisfies z.ZodType<T.McpConnectionList>;
+
+/** `PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret. */
+export const McpConnectionUpdateSchema = z.strictObject({
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/).nullable().default(null),
+  transport: McpTransportSchema.nullable().default(null),
+  auth: McpAuthInputSchema.nullable().default(null),
+  enabled: z.boolean().nullable().default(null),
+}) satisfies z.ZodType<T.McpConnectionUpdate>;
+
+/** One discovered tool, as an admin reviews it. */
+export const McpToolSchema = z.strictObject({
+  tool_id: z.uuid(),
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  contract: McpToolContractSchema,
+  contract_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  state: McpToolStateSchema,
+  review_status: McpReviewStatusSchema,
+  review_error: z.string().nullable().default(null),
+  suggestion: McpToolSuggestionSchema.nullable().default(null),
+  approval: McpToolApprovalSchema.nullable().default(null),
+  approved_contract: McpToolContractSchema.nullable().default(null),
+  clients: z.array(McpToolClientSchema).optional(),
+  first_seen_at: z.iso.datetime({ offset: true }),
+  last_seen_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.McpTool>;
 
 /** A Sri Lankan national identity card (old or new number format). */
 export const NicDataSchema = z.strictObject({
@@ -2155,6 +3037,8 @@ export const NicDataSchema = z.strictObject({
   sex: SexFieldSchema,
   address: StrFieldSchema,
   issue_date: DateFieldSchema,
+  sides_shown: NicSidesFieldSchema.optional(),
+  photo_visible: BoolFieldSchema.optional(),
 }) satisfies z.ZodType<T.NicData>;
 
 /** An offer letter or contract (REVIEW G04). */
@@ -2170,6 +3054,10 @@ export const OfferContractDataSchema = z.strictObject({
   signed: BoolFieldSchema,
   signed_date: DateFieldSchema,
   pay: PayFieldSchema,
+  pages_initialled: IntFieldSchema.optional(),
+  pages_total: IntFieldSchema.optional(),
+  initialled_every_page: BoolFieldSchema.optional(),
+  esign_certificate: BoolFieldSchema.optional(),
 }) satisfies z.ZodType<T.OfferContractData>;
 
 /** A passport's data page, including the machine-readable lines. */
@@ -2189,18 +3077,31 @@ export const PassportDataSchema = z.strictObject({
 }) satisfies z.ZodType<T.PassportData>;
 
 /**
- * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
- * already checked the user may see the client; the workflow holds the identity keys.
+ * `POST /people`: a candidate with a first placement. The identity number is encrypted and
+ * keyed-hashed by the workflow, as a roster row is (SPEC-31).
  */
-export const PeopleRpcRequestSchema = z.strictObject({
-  op: PeopleRpcOpSchema,
-  person_id: z.uuid().nullable().default(null),
-  placement_id: z.uuid().nullable().default(null),
-  person: PersonCreateSchema.nullable().default(null),
-  placement: PlacementCreateSchema.nullable().default(null),
-  person_update: PersonUpdateSchema.nullable().default(null),
-  placement_update: PlacementUpdateSchema.nullable().default(null),
-}) satisfies z.ZodType<T.PeopleRpcRequest>;
+export const PersonCreateSchema = z.strictObject({
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(3).max(40).nullable().default(null),
+  identity_kind: IdentityKindSchema.nullable().default(null),
+  identity_number: z.string().min(5).max(20).regex(/^[A-Za-z0-9]+$/).nullable().default(null),
+  placement: PlacementCreateSchema,
+}) satisfies z.ZodType<T.PersonCreate>;
+
+/** `GET /people/{id}`: identity numbers are shown masked (last three characters). */
+export const PersonDetailSchema = z.strictObject({
+  person_id: z.uuid(),
+  external_ref: z.string().min(1).max(200),
+  full_name: z.string().min(1).max(200),
+  email: z.string().max(320).regex(/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/).nullable().default(null),
+  phone: z.string().min(1).max(200).nullable().default(null),
+  nic_masked: z.string().min(1).max(200).nullable().default(null),
+  passport_masked: z.string().min(1).max(200).nullable().default(null),
+  placements: z.array(PlacementInfoSchema),
+  cases: z.array(PersonCaseSchema),
+  created_at: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<T.PersonDetail>;
 
 /** A Sri Lankan police clearance certificate. */
 export const PoliceClearanceDataSchema = z.strictObject({
@@ -2218,10 +3119,9 @@ export const ProposedRouteSchema = z.strictObject({
   items: z.array(ItemStatusSchema),
   reasons: z.array(ReasonSchema).min(1),
   actions: z.array(ProposedActionSchema).optional(),
+  document_suggestions: z.array(DocumentSuggestionSchema).optional(),
+  withdrawn_reviews: z.array(WithdrawnReviewSchema).optional(),
 }) satisfies z.ZodType<T.ProposedRoute>;
-
-/** Every decision a person can send to a case, as carried by `case.review_decided`. */
-export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema]) satisfies z.ZodType<T.ReviewDecision>;
 
 /** What a candidate sent as UK right-to-work evidence (PRD data captured). */
 export const RightToWorkEvidenceDataSchema = z.strictObject({
@@ -2327,9 +3227,26 @@ export const SignoffDecidedEnvelopeSchema = z.strictObject({
   payload: SignoffDecidedSchema,
 }) satisfies z.ZodType<T.SignoffDecidedEnvelope>;
 
-/** `GET /admin/tools`. */
+/**
+ * A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):
+ * a cover letter, CV, transcript, reference or service letter, or a professional certificate.
+ * Nothing but the holder's name is read: a CV's work history is not data Lanyard needs.
+ *
+ * `kind` comes from code (the page's classification) or from a person, never from what the
+ * page says about itself. `other` carries a person's label and is for people only: the reader
+ * and the agent can never set it.
+ */
+export const SupportingDocumentDataSchema = z.strictObject({
+  document_type: z.literal("supporting_document"),
+  holder_name: StrFieldSchema,
+  kind: SupportingKindSchema,
+  label: z.string().min(1).max(60).nullable().default(null),
+}) satisfies z.ZodType<T.SupportingDocumentData>;
+
+/** `GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32). */
 export const ToolListResponseSchema = z.strictObject({
   items: z.array(ToolInfoSchema),
+  servers: z.array(McpServerToolsSchema).optional(),
 }) satisfies z.ZodType<T.ToolListResponse>;
 
 /** Envelope for `action.requested`. */
@@ -2354,6 +3271,35 @@ export const AgentRunEventsSchema = z.strictObject({
 }) satisfies z.ZodType<T.AgentRunEvents>;
 
 /**
+ * `POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.
+ *
+ * `action` is the card as the person edited it; only the fields a person owns may change
+ * (a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required
+ * for, and only allowed on, a right-to-work card.
+ */
+export const CaseActionConfirmSchema = z.strictObject({
+  action: CaseActionSchema.nullable().default(null),
+  rtw_check: RtwCheckRequestSchema.nullable().default(null),
+}) satisfies z.ZodType<T.CaseActionConfirm>;
+
+/** One action card, as the drawer shows it. */
+export const CaseActionProposalSchema = z.strictObject({
+  action_id: z.uuid(),
+  turn_id: z.uuid(),
+  action: CaseActionSchema,
+  summary: z.string().min(1).max(200),
+  effects: z.array(z.string().min(1).max(200)).max(8).optional(),
+  citations: z.array(z.number().int()).optional(),
+  status: CaseActionStatusSchema,
+  case_version: z.number().int().gte(0),
+  expires_at: z.iso.datetime({ offset: true }),
+  created_at: z.iso.datetime({ offset: true }),
+  decided_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  review_id: z.uuid().nullable().default(null),
+  outcome: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.CaseActionProposal>;
+
+/**
  * The case as one JSON record: what was found, checked against which rule, and why the
  * case took its route (PRD "Data captured", REVIEW G04). Written to the placement on save.
  */
@@ -2376,14 +3322,25 @@ export const CaseRecordSchema = z.strictObject({
   generated_at: z.iso.datetime({ offset: true }),
 }) satisfies z.ZodType<T.CaseRecord>;
 
+/** Body of `POST /cases/{id}/review`. */
+export const CaseReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, FileAsSupportingSchema, LeaveDocumentUnknownSchema]) satisfies z.ZodType<T.CaseReviewDecision>;
+
 /** `GET /admin/clients/{id}/rules`: the client's rule sets, newest version first. */
 export const ClientRulesResponseSchema = z.strictObject({
   client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
   rule_sets: z.array(RuleSetSchema),
+  provenance: z.array(RuleSetProvenanceSchema).optional(),
 }) satisfies z.ZodType<T.ClientRulesResponse>;
 
+/** `GET /admin/clients/{id}/settings`. A `PUT` takes `ClientSettings` and saves a version. */
+export const ClientSettingsResponseSchema = z.strictObject({
+  version: z.number().int().gte(1),
+  effective_from: z.iso.datetime({ offset: true }),
+  settings: ClientSettingsSchema,
+}) satisfies z.ZodType<T.ClientSettingsResponse>;
+
 /** The typed data of one document, chosen by `document_type`. */
-export const DocumentDataSchema = z.discriminatedUnion("document_type", [PassportDataSchema, NicDataSchema, BrpDataSchema, ShareCodeResultDataSchema, RightToWorkEvidenceDataSchema, DegreeCertificateDataSchema, PoliceClearanceDataSchema, SignedNdaDataSchema, BackgroundCheckConsentDataSchema, BankDetailsDataSchema, OfferContractDataSchema, EmergencyContactDataSchema, JoinerRosterDataSchema, UnknownDocumentDataSchema]) satisfies z.ZodType<T.DocumentData>;
+export const DocumentDataSchema = z.discriminatedUnion("document_type", [PassportDataSchema, NicDataSchema, BrpDataSchema, ShareCodeResultDataSchema, RightToWorkEvidenceDataSchema, DegreeCertificateDataSchema, PoliceClearanceDataSchema, SignedNdaDataSchema, BackgroundCheckConsentDataSchema, BankDetailsDataSchema, OfferContractDataSchema, EmergencyContactDataSchema, SupportingDocumentDataSchema, JoinerRosterDataSchema, UnknownDocumentDataSchema]) satisfies z.ZodType<T.DocumentData>;
 
 /** Envelope for `case.files_ready`; `case_id` is set when a manual upload names a case. */
 export const FilesReadyEnvelopeSchema = z.strictObject({
@@ -2399,20 +3356,92 @@ export const FilesReadyEnvelopeSchema = z.strictObject({
   payload: FilesReadySchema,
 }) satisfies z.ZodType<T.FilesReadyEnvelope>;
 
-/** A person decided something on a case; the workflow resumes the paused thread with it. */
-export const ReviewDecidedSchema = z.strictObject({
-  review_id: z.uuid(),
-  reviewer_id: z.uuid(),
-  decided_at: z.iso.datetime({ offset: true }),
-  decision: ReviewDecisionSchema,
-}) satisfies z.ZodType<T.ReviewDecided>;
+/** `GET /admin/mcp/{id}`. */
+export const McpConnectionDetailSchema = z.strictObject({
+  connection_id: z.uuid(),
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  url: z.string().max(2000).regex(/^https?:\/\/[^\s]+$/),
+  transport: McpTransportSchema,
+  state: McpConnectionStateSchema,
+  last_error: z.string().max(500).nullable().default(null),
+  last_checked_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  discovered_at: z.iso.datetime({ offset: true }).nullable().default(null),
+  server_name: z.string().nullable().default(null),
+  server_version: z.string().nullable().default(null),
+  protocol_version: z.string().nullable().default(null),
+  auth: McpAuthSummarySchema,
+  tools_total: z.number().int().default(0),
+  tools_pending: z.number().int().default(0),
+  tools_approved: z.number().int().default(0),
+  tools_changed: z.number().int().default(0),
+  clients: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  tools: z.array(McpToolSchema).optional(),
+}) satisfies z.ZodType<T.McpConnectionDetail>;
+
+/**
+ * `rpc.people`: one write (or the masked identity numbers) for a person. The API has
+ * already checked the user may see the client; the workflow holds the identity keys.
+ */
+export const PeopleRpcRequestSchema = z.strictObject({
+  op: PeopleRpcOpSchema,
+  person_id: z.uuid().nullable().default(null),
+  placement_id: z.uuid().nullable().default(null),
+  person: PersonCreateSchema.nullable().default(null),
+  placement: PlacementCreateSchema.nullable().default(null),
+  person_update: PersonUpdateSchema.nullable().default(null),
+  placement_update: PlacementUpdateSchema.nullable().default(null),
+}) satisfies z.ZodType<T.PeopleRpcRequest>;
+
+/** Every decision a person can send to a case, as carried by `case.review_decided`. */
+export const ReviewDecisionSchema = z.discriminatedUnion("kind", [DecideReasonsSchema, AskForMoreSchema, WithdrawSchema, RejectCaseSchema, AssignPlacementSchema, SetDocumentTypeSchema, FileAsSupportingSchema, LeaveDocumentUnknownSchema, CorrectFieldSchema, RecordRtwCheckSchema, DecideApprovalSchema, ReopenCaseSchema, RescanCaseSchema, RescanDocumentSchema, RunClientActionSchema]) satisfies z.ZodType<T.ReviewDecision>;
+
+/**
+ * The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).
+ *
+ * `requirements` may be empty: a policy that adds nothing to the inherited layers drafts no
+ * requirement. A new requirement's ID starts with the client's ID; a requirement that tightens
+ * an inherited item keeps that item's ID (ADR-0055).
+ */
+export const RuleSetDraftSchema = z.strictObject({
+  client_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  country: CountrySchema.nullable().default(null),
+  base_version: z.number().int().gte(1).nullable().default(null),
+  requirements: z.array(DraftRequirementSchema).max(60).optional(),
+  policy_points: z.array(PolicyPointSchema).max(60).optional(),
+  conflicts: z.array(DraftConflictSchema).max(60).optional(),
+  summary: z.string().min(1).max(2000).nullable().default(null),
+}) satisfies z.ZodType<T.RuleSetDraft>;
 
 /** `GET /admin/rules/history`: every version of one layer, newest first. */
 export const RuleSetHistorySchema = z.strictObject({
   items: z.array(RuleSetSchema),
 }) satisfies z.ZodType<T.RuleSetHistory>;
 
-/** One document read from a file: its pages, its typed data and any security flags. */
+/** One question, its answer and its cards. */
+export const CaseChatTurnSchema = z.strictObject({
+  turn_id: z.uuid(),
+  question: z.string().min(2).max(2000),
+  status: KnowledgeChatStatusSchema,
+  answer: z.string().max(20000).nullable().default(null),
+  citations: z.array(CaseCitationSchema).optional(),
+  steps: z.array(CaseChatStepSchema).optional(),
+  actions: z.array(CaseActionProposalSchema).optional(),
+  model_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.number().gte(0).nullable().default(null),
+  feedback: KnowledgeChatFeedbackValueSchema.nullable().default(null),
+  feedback_note: z.string().min(1).max(2000).nullable().default(null),
+  created_at: z.iso.datetime({ offset: true }),
+  finished_at: z.iso.datetime({ offset: true }).nullable().default(null),
+}) satisfies z.ZodType<T.CaseChatTurn>;
+
+/**
+ * One document read from a file: its pages, its typed data and any security flags.
+ *
+ * A document made of several photos of one upload has `parts`, in page order; `file_id` and
+ * `pages` are then its first part, so every reader of those two still works. Evidence carries
+ * its own `file_id`, so a signature found on the second photo cites that photo.
+ */
 export const ExtractionSchema = z.strictObject({
   document_id: z.uuid(),
   file_id: z.uuid(),
@@ -2421,21 +3450,34 @@ export const ExtractionSchema = z.strictObject({
   data: DocumentDataSchema,
   identities_detected: z.number().int().gte(1).default(1),
   security_flags: z.array(SecurityFlagSchema).optional(),
+  parts: z.array(DocumentPartSchema).optional(),
 }) satisfies z.ZodType<T.Extraction>;
 
-/** Envelope for `case.review_decided`. */
-export const ReviewDecidedEnvelopeSchema = z.strictObject({
-  message_id: z.uuid(),
-  schema_version: z.literal(1).default(1),
-  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+/** A person decided something on a case; the workflow resumes the paused thread with it. */
+export const ReviewDecidedSchema = z.strictObject({
+  review_id: z.uuid(),
+  reviewer_id: z.uuid(),
+  decided_at: z.iso.datetime({ offset: true }),
+  decision: ReviewDecisionSchema,
+}) satisfies z.ZodType<T.ReviewDecided>;
+
+/** `GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail. */
+export const RuleDraftViewSchema = z.strictObject({
+  summary: RuleDraftSummarySchema,
+  draft: RuleSetDraftSchema.nullable().default(null),
+  diff: z.array(DiffEntrySchema).optional(),
+  backtest: BacktestResultSchema.nullable().default(null),
+  steps: z.array(RuleDraftStepSchema).optional(),
+  model_calls: z.number().int().gte(0).default(0),
+  cost_usd: z.number().gte(0).nullable().default(null),
+}) satisfies z.ZodType<T.RuleDraftView>;
+
+/** `GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only). */
+export const CaseChatConversationSchema = z.strictObject({
+  conversation_id: z.uuid(),
   case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
-  expected_case_version: z.number().int().gte(0),
-  occurred_at: z.iso.datetime({ offset: true }),
-  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
-  idempotency_key: z.string().min(1).max(255),
-  type: z.literal("case.review_decided"),
-  payload: ReviewDecidedSchema,
-}) satisfies z.ZodType<T.ReviewDecidedEnvelope>;
+  turns: z.array(CaseChatTurnSchema),
+}) satisfies z.ZodType<T.CaseChatConversation>;
 
 /** Everything the case page shows (architecture section 18, SPEC-17 R17-2). */
 export const CaseDetailSchema = z.strictObject({
@@ -2476,7 +3518,27 @@ export const CaseDetailSchema = z.strictObject({
   closed_reason: z.string().min(1).max(2000).nullable().default(null),
   rule_set_version: z.number().int().gte(1).nullable().default(null),
   sender_verified: z.boolean().nullable().default(null),
+  document_suggestions: z.array(DocumentSuggestionSchema).optional(),
 }) satisfies z.ZodType<T.CaseDetail>;
 
+/** Envelope for `case.review_decided`. */
+export const ReviewDecidedEnvelopeSchema = z.strictObject({
+  message_id: z.uuid(),
+  schema_version: z.literal(1).default(1),
+  tenant_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  case_id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$/),
+  expected_case_version: z.number().int().gte(0),
+  occurred_at: z.iso.datetime({ offset: true }),
+  traceparent: z.string().regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/).nullable().default(null),
+  idempotency_key: z.string().min(1).max(255),
+  type: z.literal("case.review_decided"),
+  payload: ReviewDecidedSchema,
+}) satisfies z.ZodType<T.ReviewDecidedEnvelope>;
+
+/** `GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first. */
+export const CaseChatListSchema = z.strictObject({
+  items: z.array(CaseChatConversationSchema),
+}) satisfies z.ZodType<T.CaseChatList>;
+
 /** Any message on the wire, parsed into its envelope class by `type`. */
-export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;
+export const EnvelopeSchema = z.discriminatedUnion("type", [ScanRequestedEnvelopeSchema, ScanPassedEnvelopeSchema, ScanFailedEnvelopeSchema, FilesReadyEnvelopeSchema, ReviewDecidedEnvelopeSchema, SignoffDecidedEnvelopeSchema, TimerFiredEnvelopeSchema, ActionRequestedEnvelopeSchema, IngestRequestedEnvelopeSchema, KnowledgeChatRequestedEnvelopeSchema, CaseChatRequestedEnvelopeSchema, RuleDraftRequestedEnvelopeSchema, McpReviewRequestedEnvelopeSchema]) satisfies z.ZodType<T.Envelope>;

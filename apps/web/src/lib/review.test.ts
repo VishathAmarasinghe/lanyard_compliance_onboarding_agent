@@ -79,6 +79,23 @@ describe("the review screen's submit rule", () => {
     ]);
   });
 
+  it("records the copilot's suggestion beside each reason, but sends the reviewer's choice", () => {
+    const drafts = Object.fromEntries(reasons.map((r, i) => [reasonKey(r, i), approve]));
+    const suggestions = new Map([
+      [0, { actionId: "0193a1b2-0000-7000-8000-0000000000a5", suggestion: "approve" as const }],
+      [2, { actionId: "0193a1b2-0000-7000-8000-0000000000a6", suggestion: "reject" as const }],
+    ]);
+    const sent = toDecisions(reasons, drafts, suggestions);
+    expect(sent.map((d) => d.decision)).toEqual(["approve", "approve", "approve"]);
+    expect(sent[0]?.copilot).toEqual({
+      action_id: "0193a1b2-0000-7000-8000-0000000000a5",
+      suggestion: "approve",
+      followed: true,
+    });
+    expect(sent[1]).not.toHaveProperty("copilot");
+    expect(sent[2]?.copilot?.followed).toBe(false);
+  });
+
   it("names citations in plain words", () => {
     expect(citationLabel("rule:lumio.nda")).toEqual({ kind: "rule", label: "Rule lumio.nda" });
     expect(citationLabel("roster:abc:row:24").label).toBe("Roster row 24");

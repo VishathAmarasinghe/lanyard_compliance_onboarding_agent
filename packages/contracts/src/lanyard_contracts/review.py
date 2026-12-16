@@ -24,7 +24,10 @@ from lanyard_contracts.common import (
     ReasonCode,
     RequirementId,
     ScalarValue,
+    Slug,
+    SupportingKind,
 )
+from lanyard_contracts.documents import SupportingLabel
 
 FieldPath = Annotated[
     str,
@@ -47,6 +50,18 @@ class ReasonVerdict(StrEnum):
     REJECT = "reject"
 
 
+class CopilotSuggestionSeen(ContractModel):
+    """The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).
+
+    Only a record: the reviewer's own `decision` is what counts. The API checks the suggestion
+    against the stored action card before forwarding, so `followed` is never the browser's word.
+    """
+
+    action_id: UUID = Field(description="The decision card (`decide_reason`) that suggested it.")
+    suggestion: ReasonVerdict
+    followed: bool = Field(description="The reviewer's decision matches the suggestion.")
+
+
 class ReasonDecision(ContractModel):
     """One reason's decision: approve clears it, edit clears it with a note, reject keeps it."""
 
@@ -59,9 +74,16 @@ class ReasonDecision(ContractModel):
         default=None, description="Why the item is not acceptable; required to reject."
     )
     note: Note | None = Field(default=None, description="Required to edit.")
+    copilot: CopilotSuggestionSeen | None = Field(
+        default=None, description="The copilot suggestion shown beside this reason, if any."
+    )
 
     @model_validator(mode="after")
     def _decision_has_what_it_needs(self) -> Self:
+        if self.copilot is not None and self.copilot.followed != (
+            self.copilot.suggestion is self.decision
+        ):
+            raise ValueError("copilot.followed must say whether the decision matches it")
         if self.decision is ReasonVerdict.REJECT and self.reject_reason_code is None:
             raise ValueError("a reject decision needs reject_reason_code")
         if self.decision is not ReasonVerdict.REJECT and self.reject_reason_code is not None:
@@ -119,11 +141,48 @@ class SetDocumentType(ContractModel):
     def _not_unknown(self) -> Self:
         if self.document_type is DocumentType.UNKNOWN:
             raise ValueError("document_type must name a known type, not 'unknown'")
+        if self.document_type is DocumentType.SUPPORTING_DOCUMENT:
+            raise ValueError("file a supporting document with file_as_supporting and its kind")
         return self
 
 
+class FileAsSupporting(ContractModel):
+    """A person files an `unknown` document as a supporting document (SPEC-37): it is not read
+    again; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be
+    chosen, `other` with the person's own label. The agent's suggestion it answers is looked up
+    by the workflow and recorded with the answer (`document_filed`), never taken from here."""
+
+    kind: Literal["file_as_supporting"] = "file_as_supporting"
+    document_id: UUID
+    supporting_kind: SupportingKind
+    label: SupportingLabel | None = Field(default=None, description="Required for 'other'.")
+
+    @model_validator(mode="after")
+    def _label_only_for_other(self) -> Self:
+        if self.supporting_kind is SupportingKind.OTHER and self.label is None:
+            raise ValueError("filing as 'other' needs a label, for example 'Proof of address'")
+        if self.supporting_kind is not SupportingKind.OTHER and self.label is not None:
+            raise ValueError("only 'other' takes a label")
+        return self
+
+
+class LeaveDocumentUnknown(ContractModel):
+    """A person declines the agent's suggestion for an unknown document (SPEC-37): nothing
+    changes, and the answer is recorded with the suggestion it answered."""
+
+    kind: Literal["leave_document_unknown"] = "leave_document_unknown"
+    document_id: UUID
+
+
 CaseReviewDecision = Annotated[
-    DecideReasons | AskForMore | Withdraw | RejectCase | AssignPlacement | SetDocumentType,
+    DecideReasons
+    | AskForMore
+    | Withdraw
+    | RejectCase
+    | AssignPlacement
+    | SetDocumentType
+    | FileAsSupporting
+    | LeaveDocumentUnknown,
     Field(discriminator="kind"),
 ]
 """Body of `POST /cases/{id}/review`."""
@@ -134,6 +193,56 @@ class ReopenCase(ContractModel):
 
     kind: Literal["reopen"] = "reopen"
     reason: Note
+
+
+# ------------------------------------------------------------------------------- rescans
+
+
+class RescanMode(StrEnum):
+    """What a case rescan does (SPEC-35)."""
+
+    RECHECK = "recheck"
+    """Keep every reading; run the agent, the checks and the gate again."""
+    REREAD = "reread"
+    """Read every live document again, then run."""
+
+
+class RescanRequest(ContractModel):
+    """Body of `POST /cases/{id}/rescan`."""
+
+    mode: RescanMode
+    reason: Note
+
+
+class DocumentRescanRequest(ContractModel):
+    """Body of `POST /cases/{id}/documents/{document_id}/rescan`."""
+
+    reason: Note
+
+
+class RescanCase(ContractModel):
+    """Check the case again, as forwarded to the workflow (SPEC-35)."""
+
+    kind: Literal["rescan_case"] = "rescan_case"
+    mode: RescanMode
+    reason: Note
+
+
+class RescanDocument(ContractModel):
+    """Read one document again with its current type, then check the case (SPEC-35)."""
+
+    kind: Literal["rescan_document"] = "rescan_document"
+    document_id: UUID
+    reason: Note
+
+
+class RunClientAction(ContractModel):
+    """Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on
+    the case page or a confirmed copilot card. The arguments come from the mapping, never from
+    a person or a model; the action goes through the outbox and approvals."""
+
+    kind: Literal["run_client_action"] = "run_client_action"
+    action_id: Slug
 
 
 # -------------------------------------------------------------------- corrections and RTW
@@ -269,10 +378,15 @@ ReviewDecision = Annotated[
     | RejectCase
     | AssignPlacement
     | SetDocumentType
+    | FileAsSupporting
+    | LeaveDocumentUnknown
     | CorrectField
     | RecordRtwCheck
     | DecideApproval
-    | ReopenCase,
+    | ReopenCase
+    | RescanCase
+    | RescanDocument
+    | RunClientAction,
     Field(discriminator="kind"),
 ]
 """Every decision a person can send to a case, as carried by `case.review_decided`."""
@@ -308,22 +422,31 @@ __all__ = [
     "AssignPlacement",
     "BatchApprovalRequest",
     "CaseReviewDecision",
+    "CopilotSuggestionSeen",
     "CorrectField",
     "DecideApproval",
     "DecideReasons",
+    "DocumentRescanRequest",
     "EmailEdit",
     "FieldCorrection",
     "FieldPath",
+    "FileAsSupporting",
+    "LeaveDocumentUnknown",
     "ReasonDecision",
     "ReasonVerdict",
     "RecordRtwCheck",
     "RejectCase",
     "ReopenCase",
+    "RescanCase",
+    "RescanDocument",
+    "RescanMode",
+    "RescanRequest",
     "ReviewDecision",
     "RtwCheckRecord",
     "RtwCheckRequest",
     "RtwMethod",
     "RtwResult",
+    "RunClientAction",
     "SetDocumentType",
     "SignoffDecision",
     "SignoffVerdict",

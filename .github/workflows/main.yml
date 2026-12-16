@@ -1,12 +1,13 @@
-# On every merge to main: one image per service, tagged with the commit SHA, with an SBOM
-# (SPEC-24; architecture sections 20 and 25). Release tags deploy these SHAs (SPEC-25).
+# On every push to main or dev: one image per service, tagged with the commit SHA, with an SBOM
+# (SPEC-24; architecture sections 20 and 25). release.yml deploys these SHAs (SPEC-25): a release
+# tag's commit, or the newest commit of dev or main (2026-12-11).
 #
 # The image scan (Trivy) is removed for the moment (SPEC-24 decisions log, 2026-11-28).
 name: main
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions: {}
 

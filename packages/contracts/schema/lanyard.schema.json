@@ -543,6 +543,36 @@
       "title": "ActivityStepStatus",
       "type": "string"
     },
+    "AgeConversion": {
+      "additionalProperties": false,
+      "description": "How a period written in the policy became a number of days (a fixed table, in code).",
+      "properties": {
+        "field": {
+          "enum": [
+            "max_age_days",
+            "pending_allowed_until_day"
+          ],
+          "type": "string"
+        },
+        "phrase": {
+          "description": "As written, for example '3 months'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "days": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field",
+        "phrase",
+        "days"
+      ],
+      "title": "AgeConversion",
+      "type": "object"
+    },
     "AgentRunChanged": {
       "additionalProperties": false,
       "description": "A run's trail changed. Sent with Postgres NOTIFY on `lanyard_agent_run_changed` in the\nsame transaction as the write; IDs only.",
@@ -766,6 +796,39 @@
             }
           ],
           "default": null
+        },
+        "verifier_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStartPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verifier_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierItemPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verifier_end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierEndPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -791,7 +854,11 @@
         "proposal",
         "gate",
         "end",
-        "truncated"
+        "truncated",
+        "verifier_start",
+        "verifier_thought",
+        "verifier_item",
+        "verifier_end"
       ],
       "title": "AgentRunEventKind",
       "type": "string"
@@ -1572,6 +1639,72 @@
       "title": "AutomationSwitch",
       "type": "object"
     },
+    "AwardStatus": {
+      "description": "What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional\ncertificate, or the Registrar's letter confirming the degree was completed.",
+      "enum": [
+        "final",
+        "provisional",
+        "completion_letter"
+      ],
+      "title": "AwardStatus",
+      "type": "string"
+    },
+    "AwardStatusField": {
+      "additionalProperties": false,
+      "description": "Whether degree evidence is final, provisional or a completion letter.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AwardStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "AwardStatusField",
+      "type": "object"
+    },
     "BackgroundCheckConsentData": {
       "additionalProperties": false,
       "description": "A background-check consent form.",
@@ -1601,6 +1734,59 @@
         "signed_date"
       ],
       "title": "BackgroundCheckConsentData",
+      "type": "object"
+    },
+    "BacktestOutcome": {
+      "description": "The gate's status for one item, or `not_required` when no rule asks for it, or\n`pending` when it is missing but may still arrive after the start.",
+      "enum": [
+        "satisfied",
+        "not_accepted",
+        "missing",
+        "pending",
+        "uncertain",
+        "not_required"
+      ],
+      "title": "BacktestOutcome",
+      "type": "string"
+    },
+    "BacktestResult": {
+      "additionalProperties": false,
+      "description": "Both backtests. A draft whose boundary rows do not all pass is flagged 'a rule does not\nbehave as written'.",
+      "properties": {
+        "boundary": {
+          "items": {
+            "$ref": "#/$defs/BoundaryRow"
+          },
+          "maxItems": 600,
+          "type": "array"
+        },
+        "boundary_passed": {
+          "type": "boolean"
+        },
+        "failing_requirements": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "replay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplayResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "boundary_passed"
+      ],
+      "title": "BacktestResult",
       "type": "object"
     },
     "BankDetailsData": {
@@ -2090,6 +2276,79 @@
       "title": "BoolField",
       "type": "object"
     },
+    "BoundaryKind": {
+      "description": "Which edge of a requirement a synthetic boundary case tests.",
+      "enum": [
+        "accepted",
+        "inside_age",
+        "outside_age",
+        "wrong_type",
+        "missing",
+        "pending",
+        "contract_in",
+        "contract_out",
+        "coordinator_verified",
+        "coordinator_unverified"
+      ],
+      "title": "BoundaryKind",
+      "type": "string"
+    },
+    "BoundaryRow": {
+      "additionalProperties": false,
+      "description": "One synthetic reading at a requirement's edge, judged by the gate's own item rules under\nthe rules in force and under the draft. `passed` when the draft gives what is expected.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BoundaryKind"
+        },
+        "case": {
+          "description": "The synthetic case in words, for example 'Issued 89 days before the start'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "current": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "draft": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement_id",
+        "kind",
+        "case",
+        "expected",
+        "current",
+        "draft",
+        "passed"
+      ],
+      "title": "BoundaryRow",
+      "type": "object"
+    },
     "BrpData": {
       "additionalProperties": false,
       "description": "A UK biometric residence permit. Not accepted as right-to-work evidence since April 2022.",
@@ -2261,6 +2520,219 @@
       "title": "CandidateSummary",
       "type": "object"
     },
+    "CaseAction": {
+      "description": "Every action the copilot may propose on its case, chosen by `kind` (SPEC-35).",
+      "discriminator": {
+        "mapping": {
+          "ask_for_more": "#/$defs/AskForMore",
+          "assign_placement": "#/$defs/AssignPlacement",
+          "correct_field": "#/$defs/CorrectField",
+          "decide_message": "#/$defs/DecideMessageCard",
+          "decide_reason": "#/$defs/DecideReasonCard",
+          "reject": "#/$defs/RejectCase",
+          "reopen": "#/$defs/ReopenCase",
+          "rescan_case": "#/$defs/RescanCase",
+          "rescan_document": "#/$defs/RescanDocument",
+          "rtw_check": "#/$defs/RtwCheckCard",
+          "run_client_action": "#/$defs/RunClientAction",
+          "set_document_type": "#/$defs/SetDocumentType",
+          "withdraw": "#/$defs/Withdraw"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RescanCase"
+        },
+        {
+          "$ref": "#/$defs/RescanDocument"
+        },
+        {
+          "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/CorrectField"
+        },
+        {
+          "$ref": "#/$defs/DecideReasonCard"
+        },
+        {
+          "$ref": "#/$defs/AskForMore"
+        },
+        {
+          "$ref": "#/$defs/Withdraw"
+        },
+        {
+          "$ref": "#/$defs/RejectCase"
+        },
+        {
+          "$ref": "#/$defs/AssignPlacement"
+        },
+        {
+          "$ref": "#/$defs/DecideMessageCard"
+        },
+        {
+          "$ref": "#/$defs/RtwCheckCard"
+        },
+        {
+          "$ref": "#/$defs/ReopenCase"
+        },
+        {
+          "$ref": "#/$defs/RunClientAction"
+        }
+      ],
+      "title": "CaseAction"
+    },
+    "CaseActionConfirm": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat/{chat}/actions/{action}/confirm`.\n\n`action` is the card as the person edited it; only the fields a person owns may change\n(a correction's value and reason, a note, an email edit, a reason). `rtw_check` is required\nfor, and only allowed on, a right-to-work card.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rtw_check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RtwCheckRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "CaseActionConfirm",
+      "type": "object"
+    },
+    "CaseActionProposal": {
+      "additionalProperties": false,
+      "description": "One action card, as the drawer shows it.",
+      "properties": {
+        "action_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/CaseAction"
+        },
+        "summary": {
+          "description": "One line, written by the copilot.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "effects": {
+          "description": "What it will cause, worked out by code.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "citations": {
+          "description": "Numbers of the turn's citations that led to it.",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/CaseActionStatus"
+        },
+        "case_version": {
+          "description": "The case version the card was proposed on.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "review_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The decision it became."
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What happened, in plain words."
+        }
+      },
+      "required": [
+        "action_id",
+        "turn_id",
+        "action",
+        "summary",
+        "status",
+        "case_version",
+        "expires_at",
+        "created_at"
+      ],
+      "title": "CaseActionProposal",
+      "type": "object"
+    },
+    "CaseActionStatus": {
+      "description": "Where an action card is.",
+      "enum": [
+        "proposed",
+        "confirmed",
+        "applied",
+        "cancelled",
+        "stale",
+        "failed"
+      ],
+      "title": "CaseActionStatus",
+      "type": "string"
+    },
     "CaseChanged": {
       "additionalProperties": false,
       "description": "A case changed state or version. The workflow sends it with Postgres NOTIFY on\n`lanyard_case_changed`; the API streams it to the web app over SSE (SPEC-05, SPEC-09).\nCarries no personal data: the client refetches what it shows.",
@@ -2309,6 +2781,676 @@
         "changed_at"
       ],
       "title": "CaseChanged",
+      "type": "object"
+    },
+    "CaseChatAccepted": {
+      "additionalProperties": false,
+      "description": "`202`: the turn is queued; `case_chat.changed` frames follow on the stream.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "CaseChatAccepted",
+      "type": "object"
+    },
+    "CaseChatChanged": {
+      "additionalProperties": false,
+      "description": "`case_chat.changed` on `/stream`, sent only to the user who asked.",
+      "properties": {
+        "tenant_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "turn_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeChatStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "conversation_id",
+        "case_id"
+      ],
+      "title": "CaseChatChanged",
+      "type": "object"
+    },
+    "CaseChatConversation": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/chat/{conversation_id}` (the signed-in user's own only).",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/CaseChatTurn"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "case_id",
+        "turns"
+      ],
+      "title": "CaseChatConversation",
+      "type": "object"
+    },
+    "CaseChatFeedback": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat/turns/{turn_id}/feedback`.",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "CaseChatFeedback",
+      "type": "object"
+    },
+    "CaseChatList": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/chat`: the signed-in user's conversations on this case, newest first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CaseChatConversation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CaseChatList",
+      "type": "object"
+    },
+    "CaseChatRequest": {
+      "additionalProperties": false,
+      "description": "`POST /cases/{id}/chat`: one question. Without `conversation_id` it starts a new one.",
+      "properties": {
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 2,
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "CaseChatRequest",
+      "type": "object"
+    },
+    "CaseChatRequested": {
+      "additionalProperties": false,
+      "description": "Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are\nread from the stored turn, never from the message. `kind: feedback` sends the turn's stored\nfeedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the\nturn's trace.",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "default": "answer",
+          "enum": [
+            "answer",
+            "feedback",
+            "action"
+          ],
+          "type": "string"
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set for `kind: action`."
+        }
+      },
+      "required": [
+        "conversation_id",
+        "turn_id"
+      ],
+      "title": "CaseChatRequested",
+      "type": "object"
+    },
+    "CaseChatRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `case.chat.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "case.chat.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CaseChatRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "CaseChatRequestedEnvelope",
+      "type": "object"
+    },
+    "CaseChatStep": {
+      "additionalProperties": false,
+      "description": "One line of the trail: what the copilot looked at, in words for people.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/CaseChatStepKind"
+        },
+        "label": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "label",
+        "created_at"
+      ],
+      "title": "CaseChatStep",
+      "type": "object"
+    },
+    "CaseChatStepKind": {
+      "description": "What a step of the copilot's \"What I did\" trail was.",
+      "enum": [
+        "case",
+        "trail",
+        "values",
+        "rules",
+        "search",
+        "read",
+        "what_if",
+        "propose",
+        "model",
+        "check"
+      ],
+      "title": "CaseChatStepKind",
+      "type": "string"
+    },
+    "CaseChatTurn": {
+      "additionalProperties": false,
+      "description": "One question, its answer and its cards.",
+      "properties": {
+        "turn_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 2000,
+          "minLength": 2,
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/KnowledgeChatStatus"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/CaseCitation"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/CaseChatStep"
+          },
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CaseActionProposal"
+          },
+          "type": "array"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeChatFeedbackValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feedback_note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "turn_id",
+        "question",
+        "status",
+        "created_at"
+      ],
+      "title": "CaseChatTurn",
+      "type": "object"
+    },
+    "CaseCitation": {
+      "additionalProperties": false,
+      "description": "One thing an answer rests on, numbered `[n]` in the answer in this order.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/CaseCitationKind"
+        },
+        "label": {
+          "description": "What it is, in words, for example 'Passport: expiry'.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The cited text or value (masked where personal)."
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A case document (values) or a policy version (passages)."
+        },
+        "chunk_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agent run of a trail step."
+        },
+        "seq": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The trail step's number."
+        }
+      },
+      "required": [
+        "kind",
+        "label"
+      ],
+      "title": "CaseCitation",
+      "type": "object"
+    },
+    "CaseCitationKind": {
+      "description": "What an answer's citation points at.",
+      "enum": [
+        "reason",
+        "rule",
+        "policy",
+        "check",
+        "document",
+        "trail",
+        "what_if"
+      ],
+      "title": "CaseCitationKind",
+      "type": "string"
+    },
+    "CaseClientAction": {
+      "additionalProperties": false,
+      "description": "One of the case's client's mapped MCP actions, for Run now on the case page.",
+      "properties": {
+        "action_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "connection": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tool": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/McpActionTrigger"
+        },
+        "approval": {
+          "enum": [
+            "automatic",
+            "approval_required"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "label",
+        "connection",
+        "tool",
+        "trigger",
+        "approval"
+      ],
+      "title": "CaseClientAction",
+      "type": "object"
+    },
+    "CaseClientActionList": {
+      "additionalProperties": false,
+      "description": "`GET /cases/{id}/client-actions`.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CaseClientAction"
+          },
+          "type": "array"
+        }
+      },
+      "title": "CaseClientActionList",
       "type": "object"
     },
     "CaseDetail": {
@@ -2620,6 +3762,13 @@
           ],
           "default": null,
           "description": "Whether the latest email on the case came from an authenticated sender (DKIM or SPF aligned, SPEC-30); null when the case has no email."
+        },
+        "document_suggestions": {
+          "description": "What the agent thinks each still-unknown document is (SPEC-37).",
+          "items": {
+            "$ref": "#/$defs/DocumentSuggestion"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -2683,6 +3832,25 @@
       ],
       "title": "CaseEvent",
       "type": "object"
+    },
+    "CaseField": {
+      "description": "A value of the case an MCP tool's input can be filled from (SPEC-32 section 7).",
+      "enum": [
+        "candidate_name",
+        "candidate_first_name",
+        "candidate_email",
+        "role",
+        "start_date",
+        "end_date",
+        "contract_type",
+        "country",
+        "location",
+        "case_id",
+        "client_name",
+        "placement_ref"
+      ],
+      "title": "CaseField",
+      "type": "string"
     },
     "CaseListQuery": {
       "additionalProperties": false,
@@ -2883,6 +4051,8 @@
           "ask_for_more": "#/$defs/AskForMore",
           "assign_placement": "#/$defs/AssignPlacement",
           "decide_reasons": "#/$defs/DecideReasons",
+          "file_as_supporting": "#/$defs/FileAsSupporting",
+          "leave_document_unknown": "#/$defs/LeaveDocumentUnknown",
           "reject": "#/$defs/RejectCase",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
@@ -2907,6 +4077,12 @@
         },
         {
           "$ref": "#/$defs/SetDocumentType"
+        },
+        {
+          "$ref": "#/$defs/FileAsSupporting"
+        },
+        {
+          "$ref": "#/$defs/LeaveDocumentUnknown"
         }
       ],
       "title": "CaseReviewDecision"
@@ -3507,6 +4683,13 @@
             "$ref": "#/$defs/RuleSet"
           },
           "type": "array"
+        },
+        "provenance": {
+          "description": "Versions saved from a rule draft: the draft, its policies and who saved it.",
+          "items": {
+            "$ref": "#/$defs/RuleSetProvenance"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -3543,6 +4726,19 @@
           ],
           "default": null,
           "description": "Shown for context; requirements carry their contract types."
+        },
+        "source_draft_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rule draft this version was opened from (SPEC-36); saving it is the person's approval of that draft."
         }
       },
       "required": [
@@ -3636,7 +4832,6 @@
           "items": {
             "$ref": "#/$defs/HandoffDestination"
           },
-          "minItems": 1,
           "type": "array"
         },
         "sheet": {
@@ -3690,10 +4885,12 @@
           },
           "type": "array"
         },
-        "allowed_mcp_tools": {
+        "mcp_actions": {
+          "description": "Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card.",
           "items": {
-            "$ref": "#/$defs/McpToolGrant"
+            "$ref": "#/$defs/McpAction"
           },
+          "maxItems": 20,
           "type": "array"
         },
         "audit_sample_rate": {
@@ -3725,8 +4922,7 @@
         "escalation_working_days_before_start",
         "retention",
         "tone",
-        "template_set",
-        "handoff_destinations"
+        "template_set"
       ],
       "title": "ClientSettings",
       "type": "object"
@@ -3872,6 +5068,31 @@
         "confidence"
       ],
       "title": "ContractTypeField",
+      "type": "object"
+    },
+    "CopilotSuggestionSeen": {
+      "additionalProperties": false,
+      "description": "The copilot's suggestion a reviewer saw beside a reason when deciding it (SPEC-35).\n\nOnly a record: the reviewer's own `decision` is what counts. The API checks the suggestion\nagainst the stored action card before forwarding, so `followed` is never the browser's word.",
+      "properties": {
+        "action_id": {
+          "description": "The decision card (`decide_reason`) that suggested it.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "suggestion": {
+          "$ref": "#/$defs/ReasonVerdict"
+        },
+        "followed": {
+          "description": "The reviewer's decision matches the suggestion.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action_id",
+        "suggestion",
+        "followed"
+      ],
+      "title": "CopilotSuggestionSeen",
       "type": "object"
     },
     "CorrectField": {
@@ -4079,6 +5300,87 @@
       "title": "DecideApproval",
       "type": "object"
     },
+    "DecideMessageCard": {
+      "additionalProperties": false,
+      "description": "Approve, edit or reject one pending outbound message of this case.",
+      "properties": {
+        "kind": {
+          "const": "decide_message",
+          "type": "string"
+        },
+        "approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision"
+        }
+      },
+      "required": [
+        "kind",
+        "approval_id",
+        "decision"
+      ],
+      "title": "DecideMessageCard",
+      "type": "object"
+    },
+    "DecideReasonCard": {
+      "additionalProperties": false,
+      "description": "A suggested decision on one reason. Confirming fills that reason on the review form; it\nnever submits a review.",
+      "properties": {
+        "kind": {
+          "const": "decide_reason",
+          "type": "string"
+        },
+        "reason_code": {
+          "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "type": "string"
+        },
+        "reason_index": {
+          "description": "The reason's place in the packet (0-based).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decision": {
+          "$ref": "#/$defs/ReasonVerdict"
+        },
+        "reject_reason_code": {
+          "anyOf": [
+            {
+              "description": "Upper-snake reason code, for example 'DOC_NOT_ACCEPTED'.",
+              "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "reason_code",
+        "reason_index",
+        "decision"
+      ],
+      "title": "DecideReasonCard",
+      "type": "object"
+    },
     "DecideReasons": {
       "additionalProperties": false,
       "description": "One decision per reason in the review packet.",
@@ -4153,6 +5455,18 @@
         },
         "certificate_number": {
           "$ref": "#/$defs/StrField"
+        },
+        "award_status": {
+          "$ref": "#/$defs/AwardStatusField",
+          "description": "final, provisional, or completion_letter for the Registrar's letter confirming the degree was completed (SPEC-37)."
+        },
+        "completion_date": {
+          "$ref": "#/$defs/DateField",
+          "description": "The date the degree took effect or was completed."
+        },
+        "final_certificate_expected": {
+          "$ref": "#/$defs/StrField",
+          "description": "When the final certificate is due, as printed, e.g. 'March 2027 convocation'."
         }
       },
       "required": [
@@ -4165,6 +5479,63 @@
         "certificate_number"
       ],
       "title": "DegreeCertificateData",
+      "type": "object"
+    },
+    "DiffEntry": {
+      "additionalProperties": false,
+      "description": "One line of the diff against the rules in force.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/$defs/RequirementChange"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The inherited layer, for `tightens` and `repeats`."
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldChange"
+          },
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement_id",
+        "title",
+        "change"
+      ],
+      "title": "DiffEntry",
       "type": "object"
     },
     "DocumentData": {
@@ -4184,6 +5555,7 @@
           "right_to_work_evidence": "#/$defs/RightToWorkEvidenceData",
           "share_code_result": "#/$defs/ShareCodeResultData",
           "signed_nda": "#/$defs/SignedNdaData",
+          "supporting_document": "#/$defs/SupportingDocumentData",
           "unknown": "#/$defs/UnknownDocumentData"
         },
         "propertyName": "document_type"
@@ -4226,6 +5598,9 @@
           "$ref": "#/$defs/EmergencyContactData"
         },
         {
+          "$ref": "#/$defs/SupportingDocumentData"
+        },
+        {
           "$ref": "#/$defs/JoinerRosterData"
         },
         {
@@ -4234,9 +5609,139 @@
       ],
       "title": "DocumentData"
     },
+    "DocumentPart": {
+      "additionalProperties": false,
+      "description": "One file's pages of a document that spans several files (SPEC-37): the photos of one\nform sent as separate pictures.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_id",
+        "pages"
+      ],
+      "title": "DocumentPart",
+      "type": "object"
+    },
+    "DocumentPartSummary": {
+      "additionalProperties": false,
+      "description": "One file of a document that spans several files (SPEC-37).",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "description": "1-based page number.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "pages"
+      ],
+      "title": "DocumentPartSummary",
+      "type": "object"
+    },
+    "DocumentRescanRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/documents/{document_id}/rescan`.",
+      "properties": {
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "DocumentRescanRequest",
+      "type": "object"
+    },
+    "DocumentSuggestion": {
+      "additionalProperties": false,
+      "description": "What the agent thinks an unknown document is (SPEC-37). Data shown to people, the same\nas a reason: it changes no state and no gate reason. A person files the page, or not.\n\nDefined here, beside `Reason`, because both the proposal and the case detail carry it.",
+      "properties": {
+        "document_id": {
+          "description": "The document still `unknown` at the end of the run.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the agent thinks it is, with no personal details, at most 60 characters.",
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SupportingKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The matching supporting kind, or none when it fits no kind."
+        },
+        "sensitive": {
+          "default": false,
+          "description": "The page holds health, pay or family details.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "One or two sentences citing what on the page shows it.",
+          "maxLength": 600,
+          "minLength": 5,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "description": "A retrieved chunk ID or a code-check ID.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "label",
+        "reason",
+        "citations"
+      ],
+      "title": "DocumentSuggestion",
+      "type": "object"
+    },
     "DocumentSummary": {
       "additionalProperties": false,
-      "description": "A document on a case: a passed file, or one document split out of it.",
+      "description": "A document on a case: a passed file, or one document split out of it.\n\nA document made of several photos lists them in `parts`, in page order; `file_id`,\n`filename` and `pages` are then its first part.",
       "properties": {
         "document_id": {
           "format": "uuid",
@@ -4275,6 +5780,57 @@
         "name_mismatch": {
           "default": false,
           "type": "boolean"
+        },
+        "supporting_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SupportingKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For a supporting document: what kind it is."
+        },
+        "supporting_label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A person's label for a supporting document of kind 'other'."
+        },
+        "award_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "final",
+                "provisional",
+                "completion_letter"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For degree evidence: final, provisional or completion letter."
+        },
+        "parts": {
+          "description": "Set only when the document spans several files.",
+          "items": {
+            "$ref": "#/$defs/DocumentPartSummary"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -4302,11 +5858,237 @@
         "bank_details",
         "offer_contract",
         "emergency_contact",
+        "supporting_document",
         "joiner_roster",
         "unknown"
       ],
       "title": "DocumentType",
       "type": "string"
+    },
+    "DraftCitation": {
+      "additionalProperties": false,
+      "description": "A clause a drafted requirement or a policy point rests on, with the words it quotes.\nEvery quote appears in the chunk's text (checked in code before the draft is accepted).",
+      "properties": {
+        "chunk_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "document_version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section_path": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "page": {
+          "anyOf": [
+            {
+              "description": "1-based page number.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "chunk_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quotes": {
+          "items": {
+            "maxLength": 300,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The clause's text (up to 2000 characters), for the reviewer."
+        }
+      },
+      "required": [
+        "chunk_id",
+        "document_title",
+        "document_version",
+        "quotes"
+      ],
+      "title": "DraftCitation",
+      "type": "object"
+    },
+    "DraftConflict": {
+      "additionalProperties": false,
+      "description": "Where the policy is weaker than an inherited rule, or says something the draft cannot\nencode. The inherited rule stays; the reviewer decides what to do.",
+      "properties": {
+        "requirement_id": {
+          "anyOf": [
+            {
+              "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+              "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "type": "array"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "DraftConflict",
+      "type": "object"
+    },
+    "DraftRequirement": {
+      "additionalProperties": false,
+      "description": "One drafted requirement with the clauses it rests on.",
+      "properties": {
+        "requirement": {
+          "$ref": "#/$defs/Requirement"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "conversions": {
+          "items": {
+            "$ref": "#/$defs/AgeConversion"
+          },
+          "type": "array"
+        },
+        "tightens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InheritedItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when it reuses an inherited item's ID to make it stricter."
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requirement",
+        "citations"
+      ],
+      "title": "DraftRequirement",
+      "type": "object"
     },
     "EmailEdit": {
       "additionalProperties": false,
@@ -4510,6 +6292,22 @@
         "phone": {
           "$ref": "#/$defs/StrField",
           "x-lanyard-sensitive": true
+        },
+        "form_reference": {
+          "$ref": "#/$defs/StrField",
+          "description": "The form's reference, for example 'TB-F-03'."
+        },
+        "agreed_to_be_named": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The contact agreed to be named, as the form says."
+        },
+        "signed": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The candidate signed the form's declaration."
+        },
+        "signed_date": {
+          "$ref": "#/$defs/DateField",
+          "description": "The date beside the declaration's signature."
         }
       },
       "required": [
@@ -4667,12 +6465,15 @@
       "discriminator": {
         "mapping": {
           "action.requested": "#/$defs/ActionRequestedEnvelope",
+          "case.chat.requested": "#/$defs/CaseChatRequestedEnvelope",
           "case.files_ready": "#/$defs/FilesReadyEnvelope",
           "case.review_decided": "#/$defs/ReviewDecidedEnvelope",
           "case.signoff_decided": "#/$defs/SignoffDecidedEnvelope",
           "case.timer_fired": "#/$defs/TimerFiredEnvelope",
           "ingest.requested": "#/$defs/IngestRequestedEnvelope",
           "knowledge.chat.requested": "#/$defs/KnowledgeChatRequestedEnvelope",
+          "mcp.review.requested": "#/$defs/McpReviewRequestedEnvelope",
+          "rules.draft.requested": "#/$defs/RuleDraftRequestedEnvelope",
           "scan.failed": "#/$defs/ScanFailedEnvelope",
           "scan.passed": "#/$defs/ScanPassedEnvelope",
           "scan.requested": "#/$defs/ScanRequestedEnvelope"
@@ -4709,6 +6510,15 @@
         },
         {
           "$ref": "#/$defs/KnowledgeChatRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/CaseChatRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/RuleDraftRequestedEnvelope"
+        },
+        {
+          "$ref": "#/$defs/McpReviewRequestedEnvelope"
         }
       ],
       "title": "Envelope"
@@ -4802,7 +6612,7 @@
     },
     "Extraction": {
       "additionalProperties": false,
-      "description": "One document read from a file: its pages, its typed data and any security flags.",
+      "description": "One document read from a file: its pages, its typed data and any security flags.\n\nA document made of several photos of one upload has `parts`, in page order; `file_id` and\n`pages` are then its first part, so every reader of those two still works. Evidence carries\nits own `file_id`, so a signature found on the second photo cites that photo.",
       "properties": {
         "document_id": {
           "format": "uuid",
@@ -4838,6 +6648,13 @@
         "security_flags": {
           "items": {
             "$ref": "#/$defs/SecurityFlag"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "description": "Set only when the document spans several files; the first is `file_id`.",
+          "items": {
+            "$ref": "#/$defs/DocumentPart"
           },
           "type": "array"
         }
@@ -4976,6 +6793,46 @@
       "title": "FailureReason",
       "type": "string"
     },
+    "FieldChange": {
+      "additionalProperties": false,
+      "description": "One field that differs, as text for people.",
+      "properties": {
+        "field": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "after": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "FieldChange",
+      "type": "object"
+    },
     "FieldCorrection": {
       "additionalProperties": false,
       "description": "Body of `POST /cases/{id}/corrections`: change one extracted value, with a reason.",
@@ -5055,6 +6912,45 @@
       ],
       "title": "FieldStatus",
       "type": "string"
+    },
+    "FileAsSupporting": {
+      "additionalProperties": false,
+      "description": "A person files an `unknown` document as a supporting document (SPEC-37): it is not read\nagain; it counts as identified and its UNKNOWN_DOCUMENT citation clears. Any kind may be\nchosen, `other` with the person's own label. The agent's suggestion it answers is looked up\nby the workflow and recorded with the answer (`document_filed`), never taken from here.",
+      "properties": {
+        "kind": {
+          "const": "file_as_supporting",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "supporting_kind": {
+          "$ref": "#/$defs/SupportingKind"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for 'other'."
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "supporting_kind"
+      ],
+      "title": "FileAsSupporting",
+      "type": "object"
     },
     "FileSource": {
       "description": "Where a file came from inside an email or upload.",
@@ -5262,7 +7158,6 @@
       "description": "Where a Ready case is handed off (PRD F23).",
       "enum": [
         "sheet",
-        "mcp_ticket",
         "email",
         "slack"
       ],
@@ -5648,6 +7543,91 @@
       ],
       "title": "IngestionStatus",
       "type": "string"
+    },
+    "InheritedItem": {
+      "additionalProperties": false,
+      "description": "The country or agency item a drafted requirement tightens (it reuses that item's ID).",
+      "properties": {
+        "layer": {
+          "enum": [
+            "country",
+            "agency"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "version",
+        "title"
+      ],
+      "title": "InheritedItem",
+      "type": "object"
+    },
+    "IntField": {
+      "additionalProperties": false,
+      "description": "An extracted whole number, such as a count of pages.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "IntField",
+      "type": "object"
     },
     "IntakeFileReceipt": {
       "additionalProperties": false,
@@ -6735,6 +8715,26 @@
       "title": "Lane",
       "type": "string"
     },
+    "LeaveDocumentUnknown": {
+      "additionalProperties": false,
+      "description": "A person declines the agent's suggestion for an unknown document (SPEC-37): nothing\nchanges, and the answer is recorded with the suggestion it answered.",
+      "properties": {
+        "kind": {
+          "const": "leave_document_unknown",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id"
+      ],
+      "title": "LeaveDocumentUnknown",
+      "type": "object"
+    },
     "LinkFound": {
       "additionalProperties": false,
       "description": "A link in an email body: only its host and kind are kept, never the full URL.",
@@ -6948,91 +8948,134 @@
       "title": "MailboxStatus",
       "type": "string"
     },
-    "McpAllowlistRequest": {
+    "McpAction": {
       "additionalProperties": false,
-      "description": "`PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection.",
+      "description": "A client's mapped MCP write action: which approved write tool, when, and where each\ninput comes from. The arguments are built by code from the case (rule 8); the call goes\nthrough the outbox, approvals and the gateway like every outbound action.",
       "properties": {
-        "client_id": {
-          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+        "action_id": {
+          "description": "Stable within the client, for example 'starter-ticket'.",
           "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "connection": {
+          "description": "The MCP connection's name.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "tool": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/McpActionTrigger",
+          "default": "ready"
+        },
+        "inputs": {
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalMode",
+          "default": "approval_required"
+        }
+      },
+      "required": [
+        "action_id",
+        "label",
+        "connection",
+        "tool"
+      ],
+      "title": "McpAction",
+      "type": "object"
+    },
+    "McpActionTrigger": {
+      "description": "When a mapped MCP write action runs for a case (SPEC-32 section 7).",
+      "enum": [
+        "ready",
+        "needs_review",
+        "closed",
+        "manual"
+      ],
+      "title": "McpActionTrigger",
+      "type": "string"
+    },
+    "McpApproveRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/{id}/tools/approve`.",
+      "properties": {
         "tools": {
           "items": {
-            "$ref": "#/$defs/McpToolGrant"
+            "$ref": "#/$defs/McpToolApproveItem"
           },
+          "maxItems": 200,
+          "minItems": 1,
           "type": "array"
         }
       },
       "required": [
-        "client_id",
         "tools"
       ],
-      "title": "McpAllowlistRequest",
+      "title": "McpApproveRequest",
       "type": "object"
     },
-    "McpConnection": {
+    "McpApproveResponse": {
       "additionalProperties": false,
-      "description": "A registered MCP server.",
       "properties": {
-        "connection_id": {
-          "format": "uuid",
-          "type": "string"
+        "approved": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
         },
-        "name": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "type": "string"
-        },
-        "url": {
-          "maxLength": 2000,
-          "pattern": "^https?://[^\\s]+$",
-          "type": "string"
-        },
-        "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/McpConnectionStatus"
-        },
-        "created_at": {
-          "format": "date-time",
-          "type": "string"
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/McpSkipped"
+          },
+          "type": "array"
         }
       },
-      "required": [
-        "connection_id",
-        "name",
-        "url",
-        "status",
-        "created_at"
-      ],
-      "title": "McpConnection",
+      "title": "McpApproveResponse",
       "type": "object"
     },
-    "McpConnectionCreate": {
+    "McpAuthApiKey": {
       "additionalProperties": false,
-      "description": "`POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret.",
       "properties": {
-        "name": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+        "kind": {
+          "const": "api_key",
           "type": "string"
         },
-        "url": {
-          "maxLength": 2000,
-          "pattern": "^https?://[^\\s]+$",
+        "header": {
+          "default": "X-API-Key",
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
           "type": "string"
         },
-        "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
-        },
-        "credential_ref": {
+        "prefix": {
           "anyOf": [
             {
-              "maxLength": 200,
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Put before the key, for example 'Token '."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
               "minLength": 1,
               "type": "string"
             },
@@ -7041,19 +9084,475 @@
             }
           ],
           "default": null,
-          "description": "Name of the credential in the secret store."
+          "description": "Left out on an edit: keep it."
         }
       },
       "required": [
-        "name",
-        "url"
+        "kind"
       ],
-      "title": "McpConnectionCreate",
+      "title": "McpAuthApiKey",
       "type": "object"
     },
-    "McpConnectionDetail": {
+    "McpAuthBearer": {
       "additionalProperties": false,
-      "description": "`GET /admin/mcp/{id}`: the connection and every discovered tool for review.",
+      "properties": {
+        "kind": {
+          "const": "bearer",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Left out on an edit: keep it."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthBearer",
+      "type": "object"
+    },
+    "McpAuthHeaders": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "headers",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/McpHeaderInput"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "headers"
+      ],
+      "title": "McpAuthHeaders",
+      "type": "object"
+    },
+    "McpAuthInput": {
+      "description": "How an MCP connection signs in, chosen by `kind` (SPEC-32).",
+      "discriminator": {
+        "mapping": {
+          "api_key": "#/$defs/McpAuthApiKey",
+          "bearer": "#/$defs/McpAuthBearer",
+          "headers": "#/$defs/McpAuthHeaders",
+          "none": "#/$defs/McpAuthNone",
+          "oauth": "#/$defs/McpAuthOAuth",
+          "secret_ref": "#/$defs/McpAuthSecretRef"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/McpAuthNone"
+        },
+        {
+          "$ref": "#/$defs/McpAuthBearer"
+        },
+        {
+          "$ref": "#/$defs/McpAuthApiKey"
+        },
+        {
+          "$ref": "#/$defs/McpAuthHeaders"
+        },
+        {
+          "$ref": "#/$defs/McpAuthOAuth"
+        },
+        {
+          "$ref": "#/$defs/McpAuthSecretRef"
+        }
+      ],
+      "title": "McpAuthInput"
+    },
+    "McpAuthKind": {
+      "description": "How a connection signs in.",
+      "enum": [
+        "none",
+        "bearer",
+        "api_key",
+        "headers",
+        "oauth",
+        "secret_ref"
+      ],
+      "title": "McpAuthKind",
+      "type": "string"
+    },
+    "McpAuthNone": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "none",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthNone",
+      "type": "object"
+    },
+    "McpAuthOAuth": {
+      "additionalProperties": false,
+      "description": "OAuth per the MCP authorization specification. With no client ID, Lanyard registers\nitself with the authorization server when the server allows it.",
+      "properties": {
+        "kind": {
+          "const": "oauth",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "client_secret": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scopes": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Space-separated; empty means what the server asks for."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthOAuth",
+      "type": "object"
+    },
+    "McpAuthSecretRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "secret_ref",
+          "type": "string"
+        },
+        "reference": {
+          "pattern": "^secret://[a-z0-9][a-z0-9_-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "title": "McpAuthSecretRef",
+      "type": "object"
+    },
+    "McpAuthSummary": {
+      "additionalProperties": false,
+      "description": "What the screen may show about a sign-in: never a secret.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/McpAuthKind"
+        },
+        "header": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "header_names": {
+          "items": {
+            "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "pattern": "^secret://[a-z0-9][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "secret_set_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "oauth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpOAuthSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "McpAuthSummary",
+      "type": "object"
+    },
+    "McpClientToken": {
+      "additionalProperties": false,
+      "properties": {
+        "token_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "token_id",
+        "client_id",
+        "label",
+        "created_at"
+      ],
+      "title": "McpClientToken",
+      "type": "object"
+    },
+    "McpClientTokenCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/client-tokens`: a token for an outside assistant, for one client.",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "label"
+      ],
+      "title": "McpClientTokenCreate",
+      "type": "object"
+    },
+    "McpClientTokenCreated": {
+      "additionalProperties": false,
+      "description": "The token itself, shown once.",
+      "properties": {
+        "token_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_used_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "token": {
+          "maxLength": 200,
+          "minLength": 20,
+          "type": "string"
+        },
+        "endpoint": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token_id",
+        "client_id",
+        "label",
+        "created_at",
+        "token",
+        "endpoint"
+      ],
+      "title": "McpClientTokenCreated",
+      "type": "object"
+    },
+    "McpClientTokenList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/McpClientToken"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "McpClientTokenList",
+      "type": "object"
+    },
+    "McpConfidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "McpConfidence",
+      "type": "string"
+    },
+    "McpConnection": {
+      "additionalProperties": false,
+      "description": "A connection in the list.",
       "properties": {
         "connection_id": {
           "format": "uuid",
@@ -7069,21 +9568,27 @@
           "type": "string"
         },
         "transport": {
-          "const": "streamable_http",
-          "default": "streamable_http",
-          "type": "string"
+          "$ref": "#/$defs/McpTransport"
         },
-        "status": {
-          "$ref": "#/$defs/McpConnectionStatus"
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
         },
-        "created_at": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "credential_ref": {
+        "last_error": {
           "anyOf": [
             {
-              "maxLength": 200,
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -7104,9 +9609,239 @@
           ],
           "default": null
         },
+        "server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protocol_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthSummary"
+        },
+        "tools_total": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_pending": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_approved": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "clients": {
+          "description": "Clients at least one of its tools is switched on for.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "url",
+        "transport",
+        "state",
+        "auth",
+        "created_at"
+      ],
+      "title": "McpConnection",
+      "type": "object"
+    },
+    "McpConnectionCreate": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp`: add a server. Secrets are sealed and never returned.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport",
+          "default": "streamable_http"
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthInput"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "McpConnectionCreate",
+      "type": "object"
+    },
+    "McpConnectionDetail": {
+      "additionalProperties": false,
+      "description": "`GET /admin/mcp/{id}`.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/$defs/McpTransport"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discovered_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "server_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protocol_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auth": {
+          "$ref": "#/$defs/McpAuthSummary"
+        },
+        "tools_total": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_pending": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_approved": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tools_changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "clients": {
+          "description": "Clients at least one of its tools is switched on for.",
+          "items": {
+            "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
         "tools": {
           "items": {
-            "$ref": "#/$defs/McpToolReview"
+            "$ref": "#/$defs/McpTool"
           },
           "type": "array"
         }
@@ -7115,7 +9850,9 @@
         "connection_id",
         "name",
         "url",
-        "status",
+        "transport",
+        "state",
+        "auth",
         "created_at"
       ],
       "title": "McpConnectionDetail",
@@ -7138,55 +9875,58 @@
       "title": "McpConnectionList",
       "type": "object"
     },
-    "McpConnectionStatus": {
-      "description": "State of an MCP connection.",
+    "McpConnectionState": {
+      "description": "Where a connection is, in plain words on the screen.",
       "enum": [
         "registered",
-        "discovered",
+        "connected",
+        "needs_sign_in",
+        "unreachable",
         "disabled"
       ],
-      "title": "McpConnectionStatus",
+      "title": "McpConnectionState",
       "type": "string"
     },
-    "McpDiscoverResponse": {
+    "McpConnectionUpdate": {
       "additionalProperties": false,
-      "description": "`POST /admin/mcp/{id}/discover`.",
+      "description": "`PATCH /admin/mcp/{id}`. A sign-in without its secret keeps the stored secret.",
       "properties": {
-        "connection_id": {
-          "format": "uuid",
-          "type": "string"
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "tools": {
-          "items": {
-            "$ref": "#/$defs/McpToolDescription"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "connection_id",
-        "tools"
-      ],
-      "title": "McpDiscoverResponse",
-      "type": "object"
-    },
-    "McpToolDescription": {
-      "additionalProperties": false,
-      "description": "A discovered MCP tool. The description is untrusted data, pinned by its hash.",
-      "properties": {
-        "name": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-          "type": "string"
+        "transport": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpTransport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "description": {
-          "maxLength": 10000,
-          "type": "string"
+        "auth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpAuthInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "description_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
-        },
-        "read_only": {
+        "enabled": {
           "anyOf": [
             {
               "type": "boolean"
@@ -7196,88 +9936,996 @@
             }
           ],
           "default": null,
-          "description": "The server's own hint; write tools default to approval."
+          "description": "False disables the connection."
         }
       },
-      "required": [
-        "name",
-        "description",
-        "description_sha256"
-      ],
-      "title": "McpToolDescription",
+      "title": "McpConnectionUpdate",
       "type": "object"
     },
-    "McpToolGrant": {
+    "McpDeclineRequest": {
       "additionalProperties": false,
-      "description": "A tool on an MCP connection that a client may use, with its approval rule.",
+      "description": "`POST /admin/mcp/{id}/tools/decline`.",
       "properties": {
-        "connection": {
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "type": "string"
-        },
-        "tool": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-          "type": "string"
-        },
-        "approval": {
-          "$ref": "#/$defs/ApprovalMode",
-          "default": "approval_required"
+        "tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
         }
       },
       "required": [
-        "connection",
-        "tool"
+        "tool_ids"
       ],
-      "title": "McpToolGrant",
+      "title": "McpDeclineRequest",
       "type": "object"
     },
-    "McpToolGrantInfo": {
+    "McpDiscoverResponse": {
       "additionalProperties": false,
-      "description": "One client's grant of a tool.",
+      "description": "`POST /admin/mcp/{id}/discover`: what changed. New and changed tools go to the review.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "tools_found": {
+          "default": 0,
+          "type": "integer"
+        },
+        "new": {
+          "default": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "default": 0,
+          "type": "integer"
+        },
+        "review_requested": {
+          "default": false,
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the server could not be listed."
+        }
+      },
+      "required": [
+        "connection_id",
+        "state"
+      ],
+      "title": "McpDiscoverResponse",
+      "type": "object"
+    },
+    "McpEnablementRequest": {
+      "additionalProperties": false,
+      "description": "Switch one MCP tool, or every approved tool of a server, on or off for a client.",
       "properties": {
         "client_id": {
           "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
           "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
-        "approval": {
-          "$ref": "#/$defs/ApprovalMode"
-        },
         "enabled": {
           "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "enabled"
+      ],
+      "title": "McpEnablementRequest",
+      "type": "object"
+    },
+    "McpHeaderInput": {
+      "additionalProperties": false,
+      "description": "One custom header. `value` may be left out on an edit to keep the stored one.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+          "type": "string"
         },
-        "description_sha256": {
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "McpHeaderInput",
+      "type": "object"
+    },
+    "McpInputField": {
+      "additionalProperties": false,
+      "description": "One input of a tool's schema, as a readable line for the admin.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$",
+          "type": "string"
+        },
+        "type": {
+          "default": "any",
+          "maxLength": 100,
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choices": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "McpInputField",
+      "type": "object"
+    },
+    "McpInputMapping": {
+      "additionalProperties": false,
+      "description": "One input of an MCP tool, filled by code from the case, never by the model (rule 8).",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/McpInputSource"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaseField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "document_field": {
+          "anyOf": [
+            {
+              "description": "'<document_type>.<field>', for example 'passport.date_of_birth'.",
+              "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'<document_type>.<field>' from the latest reading."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "McpInputMapping",
+      "type": "object"
+    },
+    "McpInputSource": {
+      "description": "Where one input of a mapped MCP tool gets its value.",
+      "enum": [
+        "case_field",
+        "document_field",
+        "fixed",
+        "empty"
+      ],
+      "title": "McpInputSource",
+      "type": "string"
+    },
+    "McpOAuthFinish": {
+      "additionalProperties": false,
+      "description": "RPC `rpc.mcp.oauth` (finish): the callback's code and state.",
+      "properties": {
+        "op": {
+          "const": "finish",
+          "default": "finish",
+          "type": "string"
+        },
+        "state": {
+          "maxLength": 200,
+          "minLength": 16,
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "iss": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The admin whose browser came back: must be who started it."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "McpOAuthFinish",
+      "type": "object"
+    },
+    "McpOAuthResult": {
+      "additionalProperties": false,
+      "properties": {
+        "connection_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "authorization_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://[^\\s]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "title": "McpOAuthResult",
+      "type": "object"
+    },
+    "McpOAuthStart": {
+      "additionalProperties": false,
+      "description": "RPC `rpc.mcp.oauth` (start), from the API to the workflow.",
+      "properties": {
+        "op": {
+          "const": "start",
+          "default": "start",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "connection_id",
+        "redirect_uri"
+      ],
+      "title": "McpOAuthStart",
+      "type": "object"
+    },
+    "McpOAuthStartResponse": {
+      "additionalProperties": false,
+      "description": "`POST /admin/mcp/{id}/oauth/start`: where to send the admin's browser.",
+      "properties": {
+        "authorization_url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorization_url"
+      ],
+      "title": "McpOAuthStartResponse",
+      "type": "object"
+    },
+    "McpOAuthSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "registered": {
+          "default": false,
+          "description": "Lanyard registered itself dynamically.",
+          "type": "boolean"
+        },
+        "scopes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "authorization_server": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "signed_in_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "McpOAuthSummary",
+      "type": "object"
+    },
+    "McpReviewRequested": {
+      "additionalProperties": false,
+      "description": "Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools\nare read from `mcp_tools`, never from the message; an empty list means every tool whose\nreview is pending.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tool_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "title": "McpReviewRequested",
+      "type": "object"
+    },
+    "McpReviewRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `mcp.review.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "mcp.review.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/McpReviewRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "McpReviewRequestedEnvelope",
+      "type": "object"
+    },
+    "McpReviewStatus": {
+      "enum": [
+        "none",
+        "pending",
+        "done",
+        "failed"
+      ],
+      "title": "McpReviewStatus",
+      "type": "string"
+    },
+    "McpRiskFlag": {
+      "enum": [
+        "sends_messages",
+        "deletes_or_cancels",
+        "moves_money",
+        "sends_personal_data",
+        "open_internet"
+      ],
+      "title": "McpRiskFlag",
+      "type": "string"
+    },
+    "McpServerTools": {
+      "additionalProperties": false,
+      "description": "One MCP server as a group on the Tools page.",
+      "properties": {
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpConnectionState"
+        },
+        "needs_review": {
+          "default": 0,
+          "description": "Tools waiting for an admin.",
+          "type": "integer"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/McpToolInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection_id",
+        "name",
+        "state"
+      ],
+      "title": "McpServerTools",
+      "type": "object"
+    },
+    "McpSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 600,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_id",
+        "reason"
+      ],
+      "title": "McpSkipped",
+      "type": "object"
+    },
+    "McpTool": {
+      "additionalProperties": false,
+      "description": "One discovered tool, as an admin reviews it.",
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "connection_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "contract": {
+          "$ref": "#/$defs/McpToolContract"
+        },
+        "contract_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpToolState"
+        },
+        "review_status": {
+          "$ref": "#/$defs/McpReviewStatus"
+        },
+        "review_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolSuggestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolApproval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approved_contract": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolContract"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What was approved, when the server changed the tool since."
+        },
+        "clients": {
+          "items": {
+            "$ref": "#/$defs/McpToolClient"
+          },
+          "type": "array"
+        },
+        "first_seen_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_seen_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_id",
+        "connection_id",
+        "name",
+        "contract",
+        "contract_sha256",
+        "state",
+        "review_status",
+        "first_seen_at",
+        "last_seen_at"
+      ],
+      "title": "McpTool",
+      "type": "object"
+    },
+    "McpToolApproval": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "timeout_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        },
+        "rate_per_minute": {
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "context_inputs": {
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "approved_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approved_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "group",
+        "timeout_s",
+        "rate_per_minute",
+        "approved_sha256",
+        "approved_at"
+      ],
+      "title": "McpToolApproval",
+      "type": "object"
+    },
+    "McpToolApproveItem": {
+      "additionalProperties": false,
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "timeout_s": {
+          "default": 15,
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "type": "number"
+        },
+        "rate_per_minute": {
+          "default": 30,
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "context_inputs": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+                  "$ref": "#/$defs/McpInputMapping"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Read tools; left out: the review's suggestion."
+        },
+        "description_read": {
+          "default": false,
+          "description": "'I have read the full description': needed for Read.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "The contract the admin looked at; a newer one is refused.",
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         }
       },
       "required": [
-        "client_id",
-        "approval",
-        "enabled",
-        "description_sha256"
+        "tool_id",
+        "kind",
+        "group",
+        "sha256"
       ],
-      "title": "McpToolGrantInfo",
+      "title": "McpToolApproveItem",
       "type": "object"
     },
-    "McpToolReview": {
+    "McpToolClient": {
       "additionalProperties": false,
-      "description": "A discovered tool as the admin reviews it: the pinned text beside the current one.",
       "properties": {
-        "name": {
-          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
           "type": "string"
         },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "client_id",
+        "enabled"
+      ],
+      "title": "McpToolClient",
+      "type": "object"
+    },
+    "McpToolContract": {
+      "additionalProperties": false,
+      "description": "A tool as the server describes it: what the pin covers (with the server identity).\nThe schemas travel as JSON text (shown as plain text); `inputs` is the readable list.",
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "description": {
-          "description": "The current description: untrusted data, shown, never obeyed.",
+          "default": "",
           "maxLength": 10000,
           "type": "string"
         },
-        "description_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
+        "input_schema_json": {
+          "default": "{}",
+          "maxLength": 200000,
           "type": "string"
         },
-        "read_only": {
+        "output_schema_json": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/McpInputField"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "hints": {
+          "$ref": "#/$defs/McpToolHints"
+        }
+      },
+      "title": "McpToolContract",
+      "type": "object"
+    },
+    "McpToolGroup": {
+      "description": "Where a tool sits on the Tools page.",
+      "enum": [
+        "reading_the_case",
+        "checks",
+        "rules_and_policy",
+        "outcome"
+      ],
+      "title": "McpToolGroup",
+      "type": "string"
+    },
+    "McpToolHints": {
+      "additionalProperties": false,
+      "description": "The server's own annotations: hints, never trusted on their own.",
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "read_only_hint": {
           "anyOf": [
             {
               "type": "boolean"
@@ -7288,23 +10936,58 @@
           ],
           "default": null
         },
-        "pinned_description": {
+        "destructive_hint": {
           "anyOf": [
             {
-              "maxLength": 10000,
-              "type": "string"
+              "type": "boolean"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "description": "The text an admin approved, when it differs from the current."
+          "default": null
         },
-        "pinned_sha256": {
+        "idempotent_hint": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-f]{64}$",
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "open_world_hint": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "McpToolHints",
+      "type": "object"
+    },
+    "McpToolInfo": {
+      "additionalProperties": false,
+      "description": "An MCP tool on the Tools page.",
+      "properties": {
+        "tool_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
               "type": "string"
             },
             {
@@ -7313,25 +10996,214 @@
           ],
           "default": null
         },
-        "changed": {
-          "default": false,
-          "description": "The description changed since it was approved.",
-          "type": "boolean"
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
-        "grants": {
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpToolGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/McpToolState"
+        },
+        "timeout_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rate_per_minute": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "clients": {
           "items": {
-            "$ref": "#/$defs/McpToolGrantInfo"
+            "$ref": "#/$defs/McpToolClient"
           },
           "type": "array"
         }
       },
       "required": [
+        "tool_id",
         "name",
-        "description",
-        "description_sha256"
+        "state"
       ],
-      "title": "McpToolReview",
+      "title": "McpToolInfo",
       "type": "object"
+    },
+    "McpToolKind": {
+      "enum": [
+        "read",
+        "write"
+      ],
+      "title": "McpToolKind",
+      "type": "string"
+    },
+    "McpToolState": {
+      "enum": [
+        "pending",
+        "approved",
+        "changed",
+        "removed",
+        "declined"
+      ],
+      "title": "McpToolState",
+      "type": "string"
+    },
+    "McpToolSuggestion": {
+      "additionalProperties": false,
+      "description": "The AI review of one tool: a suggestion an admin approves or changes.",
+      "properties": {
+        "summary": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/McpToolKind"
+        },
+        "ai_kind": {
+          "$ref": "#/$defs/McpToolKind",
+          "description": "What the model said, before the code guard."
+        },
+        "confidence": {
+          "$ref": "#/$defs/McpConfidence"
+        },
+        "reason": {
+          "maxLength": 600,
+          "minLength": 1,
+          "type": "string"
+        },
+        "risk_flags": {
+          "items": {
+            "$ref": "#/$defs/McpRiskFlag"
+          },
+          "type": "array"
+        },
+        "group": {
+          "$ref": "#/$defs/McpToolGroup"
+        },
+        "check_this": {
+          "default": false,
+          "description": "The code guard changed or doubted the suggestion.",
+          "type": "boolean"
+        },
+        "guard_notes": {
+          "items": {
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "input_mapping": {
+          "description": "Write tools: each input from the case.",
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpActionTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "context_inputs": {
+          "description": "Read tools: inputs the case fills, not the model.",
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_.-]{0,99}$": {
+              "$ref": "#/$defs/McpInputMapping"
+            }
+          },
+          "type": "object"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reviewed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "for_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "kind",
+        "ai_kind",
+        "confidence",
+        "reason",
+        "group",
+        "reviewed_at",
+        "for_sha256"
+      ],
+      "title": "McpToolSuggestion",
+      "type": "object"
+    },
+    "McpTransport": {
+      "description": "How Lanyard talks to the server.",
+      "enum": [
+        "streamable_http",
+        "sse"
+      ],
+      "title": "McpTransport",
+      "type": "string"
     },
     "NicData": {
       "additionalProperties": false,
@@ -7361,6 +11233,14 @@
         },
         "issue_date": {
           "$ref": "#/$defs/DateField"
+        },
+        "sides_shown": {
+          "$ref": "#/$defs/NicSidesField",
+          "description": "front, back or both: the name and number are on the front, the address and issue date on the back (SPEC-37)."
+        },
+        "photo_visible": {
+          "$ref": "#/$defs/BoolField",
+          "description": "The holder's photo is shown and not obscured."
         }
       },
       "required": [
@@ -7373,6 +11253,72 @@
         "issue_date"
       ],
       "title": "NicData",
+      "type": "object"
+    },
+    "NicSides": {
+      "description": "Which sides of an identity card the image shows (SPEC-37).",
+      "enum": [
+        "front",
+        "back",
+        "both"
+      ],
+      "title": "NicSides",
+      "type": "string"
+    },
+    "NicSidesField": {
+      "additionalProperties": false,
+      "description": "Which sides of an identity card are shown.",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NicSides"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/FieldStatus"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_confidence": {
+          "description": "What the model reported.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Computed by code from the checks; the gate uses it.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "model_confidence",
+        "confidence"
+      ],
+      "title": "NicSidesField",
       "type": "object"
     },
     "NotifySlackAction": {
@@ -7440,6 +11386,22 @@
         "pay": {
           "$ref": "#/$defs/PayField",
           "x-lanyard-sensitive": true
+        },
+        "pages_initialled": {
+          "$ref": "#/$defs/IntField",
+          "description": "How many pages carry the candidate's initials."
+        },
+        "pages_total": {
+          "$ref": "#/$defs/IntField",
+          "description": "How many pages the contract has."
+        },
+        "initialled_every_page": {
+          "$ref": "#/$defs/BoolField",
+          "description": "Derived by code from the initials marks, never asked of the model."
+        },
+        "esign_certificate": {
+          "$ref": "#/$defs/BoolField",
+          "description": "An e-signature certificate of completion is part of the document."
         }
       },
       "required": [
@@ -8386,6 +12348,33 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The site the person works at, as the contract should name it (SPEC-38)."
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agreed pay, compared with the contract's (SPEC-38). Sensitive.",
+          "x-lanyard-sensitive": true
         }
       },
       "required": [
@@ -8460,6 +12449,31 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
         }
       },
       "required": [
@@ -8681,6 +12695,31 @@
             }
           ],
           "default": null
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "x-lanyard-sensitive": true
         }
       },
       "title": "PlacementUpdate",
@@ -8901,6 +12940,31 @@
       "title": "PolicyDocumentRef",
       "type": "object"
     },
+    "PolicyPoint": {
+      "additionalProperties": false,
+      "description": "A clause that matters but is not a hard rule (an accepted alternative, a process step).\nIt stays in the knowledge base for the case agent; the draft lists it so nothing is lost.",
+      "properties": {
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/DraftCitation"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "citations"
+      ],
+      "title": "PolicyPoint",
+      "type": "object"
+    },
     "Priority": {
       "description": "Urgent when the start date is inside the client's urgent window.",
       "enum": [
@@ -9084,6 +13148,20 @@
             "$ref": "#/$defs/ProposedAction"
           },
           "type": "array"
+        },
+        "document_suggestions": {
+          "description": "What the agent thinks each still-unknown document is; people decide (SPEC-37). Never changes the route or a reason.",
+          "items": {
+            "$ref": "#/$defs/DocumentSuggestion"
+          },
+          "type": "array"
+        },
+        "withdrawn_reviews": {
+          "description": "Review requests made during the run that the agent's final review no longer supports, each with why (SPEC-38). Security and identity reasons are never withdrawn.",
+          "items": {
+            "$ref": "#/$defs/WithdrawnReview"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -9212,6 +13290,18 @@
           ],
           "default": null,
           "description": "Required to edit."
+        },
+        "copilot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CopilotSuggestionSeen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The copilot suggestion shown beside this reason, if any."
         }
       },
       "required": [
@@ -9515,6 +13605,100 @@
       "title": "ReopenRequest",
       "type": "object"
     },
+    "ReplayChange": {
+      "additionalProperties": false,
+      "description": "A past case whose item outcome would change under the draft.",
+      "properties": {
+        "case_id": {
+          "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+          "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+          "type": "string"
+        },
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "after": {
+          "$ref": "#/$defs/BacktestOutcome"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "case_id",
+        "requirement_id",
+        "title",
+        "before",
+        "after"
+      ],
+      "title": "ReplayChange",
+      "type": "object"
+    },
+    "ReplayResult": {
+      "additionalProperties": false,
+      "description": "The client's past cases re-judged on their stored readings (no model, nothing written).",
+      "properties": {
+        "cases_checked": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "readings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ReplayChange"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "limited": {
+          "default": false,
+          "description": "Only the most recent cases were checked.",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "cases_checked",
+        "readings"
+      ],
+      "title": "ReplayResult",
+      "type": "object"
+    },
     "Requirement": {
       "additionalProperties": false,
       "description": "One required item, for example a photo ID or a signed contract.",
@@ -9564,6 +13748,19 @@
       "title": "Requirement",
       "type": "object"
     },
+    "RequirementChange": {
+      "description": "How a requirement of the draft compares with the rules in force.",
+      "enum": [
+        "added",
+        "tightens",
+        "changed",
+        "unchanged",
+        "kept",
+        "repeats"
+      ],
+      "title": "RequirementChange",
+      "type": "string"
+    },
     "RequirementConditions": {
       "additionalProperties": false,
       "description": "Extra conditions on a required item.",
@@ -9603,6 +13800,86 @@
         }
       },
       "title": "RequirementConditions",
+      "type": "object"
+    },
+    "RescanCase": {
+      "additionalProperties": false,
+      "description": "Check the case again, as forwarded to the workflow (SPEC-35).",
+      "properties": {
+        "kind": {
+          "const": "rescan_case",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/RescanMode"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "mode",
+        "reason"
+      ],
+      "title": "RescanCase",
+      "type": "object"
+    },
+    "RescanDocument": {
+      "additionalProperties": false,
+      "description": "Read one document again with its current type, then check the case (SPEC-35).",
+      "properties": {
+        "kind": {
+          "const": "rescan_document",
+          "type": "string"
+        },
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "document_id",
+        "reason"
+      ],
+      "title": "RescanDocument",
+      "type": "object"
+    },
+    "RescanMode": {
+      "description": "What a case rescan does (SPEC-35).",
+      "enum": [
+        "recheck",
+        "reread"
+      ],
+      "title": "RescanMode",
+      "type": "string"
+    },
+    "RescanRequest": {
+      "additionalProperties": false,
+      "description": "Body of `POST /cases/{id}/rescan`.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RescanMode"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "reason"
+      ],
+      "title": "RescanRequest",
       "type": "object"
     },
     "RetentionBasis": {
@@ -9913,9 +14190,14 @@
           "correct_field": "#/$defs/CorrectField",
           "decide_approval": "#/$defs/DecideApproval",
           "decide_reasons": "#/$defs/DecideReasons",
+          "file_as_supporting": "#/$defs/FileAsSupporting",
+          "leave_document_unknown": "#/$defs/LeaveDocumentUnknown",
           "record_rtw_check": "#/$defs/RecordRtwCheck",
           "reject": "#/$defs/RejectCase",
           "reopen": "#/$defs/ReopenCase",
+          "rescan_case": "#/$defs/RescanCase",
+          "rescan_document": "#/$defs/RescanDocument",
+          "run_client_action": "#/$defs/RunClientAction",
           "set_document_type": "#/$defs/SetDocumentType",
           "withdraw": "#/$defs/Withdraw"
         },
@@ -9941,6 +14223,12 @@
           "$ref": "#/$defs/SetDocumentType"
         },
         {
+          "$ref": "#/$defs/FileAsSupporting"
+        },
+        {
+          "$ref": "#/$defs/LeaveDocumentUnknown"
+        },
+        {
           "$ref": "#/$defs/CorrectField"
         },
         {
@@ -9951,6 +14239,15 @@
         },
         {
           "$ref": "#/$defs/ReopenCase"
+        },
+        {
+          "$ref": "#/$defs/RescanCase"
+        },
+        {
+          "$ref": "#/$defs/RescanDocument"
+        },
+        {
+          "$ref": "#/$defs/RunClientAction"
         }
       ],
       "title": "ReviewDecision"
@@ -10143,6 +14440,21 @@
         "message"
       ],
       "title": "RowIssue",
+      "type": "object"
+    },
+    "RtwCheckCard": {
+      "additionalProperties": false,
+      "description": "Record the official UK right-to-work check. The card holds no values: the person who\nperformed the check types the method, reference and result (Lanyard never performs it).",
+      "properties": {
+        "kind": {
+          "const": "rtw_check",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "RtwCheckCard",
       "type": "object"
     },
     "RtwCheckRecord": {
@@ -10393,6 +14705,504 @@
       "title": "RuleCitation",
       "type": "object"
     },
+    "RuleDraftAccepted": {
+      "additionalProperties": false,
+      "description": "`202`: the draft is queued; `rule_draft.changed` frames follow on the stream.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "title": "RuleDraftAccepted",
+      "type": "object"
+    },
+    "RuleDraftChanged": {
+      "additionalProperties": false,
+      "description": "`rule_draft.changed` on `/stream`, sent only to the person who asked for the draft.",
+      "properties": {
+        "tenant_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RuleDraftStatus"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "user_id",
+        "client_id",
+        "draft_id",
+        "status"
+      ],
+      "title": "RuleDraftChanged",
+      "type": "object"
+    },
+    "RuleDraftDocument": {
+      "additionalProperties": false,
+      "description": "A policy version a draft was made from.",
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "title",
+        "version"
+      ],
+      "title": "RuleDraftDocument",
+      "type": "object"
+    },
+    "RuleDraftList": {
+      "additionalProperties": false,
+      "description": "`GET /admin/clients/{id}/rule-drafts`, newest first.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RuleDraftList",
+      "type": "object"
+    },
+    "RuleDraftRequest": {
+      "additionalProperties": false,
+      "description": "`POST /admin/clients/{id}/rule-drafts`: draft from these active policy versions of the\nclient, or from every active one when `document_ids` is left out.",
+      "properties": {
+        "document_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "RuleDraftRequest",
+      "type": "object"
+    },
+    "RuleDraftRequested": {
+      "additionalProperties": false,
+      "description": "Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy\nversions are read from `rule_drafts`, never from the message. `kind: score` sends the share\nof drafted requirements a person saved unchanged to Langfuse, on the draft's trace.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "default": "draft",
+          "enum": [
+            "draft",
+            "score"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "title": "RuleDraftRequested",
+      "type": "object"
+    },
+    "RuleDraftRequestedEnvelope": {
+      "additionalProperties": false,
+      "description": "Envelope for `rules.draft.requested`.",
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "description": "The agency, for example 'talentbridge'.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "description": "Human-readable case reference, for example 'TB-2026-0142'.",
+              "pattern": "^[A-Z]{2,6}-[0-9]{4}-[0-9]{4,6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_case_version": {
+          "anyOf": [
+            {
+              "description": "The case version the sender expects.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set on events that act on an existing case; stale ones drop."
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "traceparent": {
+          "anyOf": [
+            {
+              "description": "W3C trace context, so one trace follows a case across processes.",
+              "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idempotency_key": {
+          "description": "Unique per effect, for example 'TB-2026-0142:review:7'.",
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "rules.draft.requested",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RuleDraftRequested"
+        }
+      },
+      "required": [
+        "message_id",
+        "tenant_id",
+        "occurred_at",
+        "idempotency_key",
+        "type",
+        "payload"
+      ],
+      "title": "RuleDraftRequestedEnvelope",
+      "type": "object"
+    },
+    "RuleDraftStatus": {
+      "description": "Where a draft is. Only `ready` drafts can be opened in the form.",
+      "enum": [
+        "drafting",
+        "ready",
+        "failed",
+        "discarded",
+        "saved"
+      ],
+      "title": "RuleDraftStatus",
+      "type": "string"
+    },
+    "RuleDraftStep": {
+      "additionalProperties": false,
+      "description": "One line of the drafting trail.",
+      "properties": {
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/RuleDraftStepKind"
+        },
+        "label": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "kind",
+        "label",
+        "created_at"
+      ],
+      "title": "RuleDraftStep",
+      "type": "object"
+    },
+    "RuleDraftStepKind": {
+      "description": "What a step of the drafting trail was.",
+      "enum": [
+        "rules",
+        "sections",
+        "search",
+        "read",
+        "draft",
+        "note",
+        "refused",
+        "propose",
+        "check",
+        "backtest",
+        "model"
+      ],
+      "title": "RuleDraftStepKind",
+      "type": "string"
+    },
+    "RuleDraftSummary": {
+      "additionalProperties": false,
+      "description": "One draft in the list.",
+      "properties": {
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RuleDraftStatus"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftDocument"
+          },
+          "type": "array"
+        },
+        "requested_by": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requested_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requirements": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conflicts": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "boundary_passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "saved_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "saved_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "draft_id",
+        "client_id",
+        "status",
+        "created_at"
+      ],
+      "title": "RuleDraftSummary",
+      "type": "object"
+    },
+    "RuleDraftView": {
+      "additionalProperties": false,
+      "description": "`GET /admin/rule-drafts/{id}`: the draft, its diff, both backtests and its trail.",
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/RuleDraftSummary"
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleSetDraft"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "diff": {
+          "items": {
+            "$ref": "#/$defs/DiffEntry"
+          },
+          "type": "array"
+        },
+        "backtest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BacktestResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftStep"
+          },
+          "type": "array"
+        },
+        "model_calls": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "title": "RuleDraftView",
+      "type": "object"
+    },
     "RuleLayer": {
       "description": "The three layers of rules. A higher layer can add requirements, never remove them.",
       "enum": [
@@ -10453,6 +15263,80 @@
       "title": "RuleSet",
       "type": "object"
     },
+    "RuleSetDraft": {
+      "additionalProperties": false,
+      "description": "The drafted client layer, with its points and conflicts (stored as `rule_drafts.draft`).\n\n`requirements` may be empty: a policy that adds nothing to the inherited layers drafts no\nrequirement. A new requirement's ID starts with the client's ID; a requirement that tightens\nan inherited item keeps that item's ID (ADR-0055).",
+      "properties": {
+        "client_id": {
+          "description": "A client slug, for example 'lumio'. The value 'shared' is reserved.",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "country": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Country"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "base_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client rule set version in force when drafted."
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/DraftRequirement"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "policy_points": {
+          "items": {
+            "$ref": "#/$defs/PolicyPoint"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/DraftConflict"
+          },
+          "maxItems": 60,
+          "type": "array"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "client_id"
+      ],
+      "title": "RuleSetDraft",
+      "type": "object"
+    },
     "RuleSetHistory": {
       "additionalProperties": false,
       "description": "`GET /admin/rules/history`: every version of one layer, newest first.",
@@ -10468,6 +15352,65 @@
         "items"
       ],
       "title": "RuleSetHistory",
+      "type": "object"
+    },
+    "RuleSetProvenance": {
+      "additionalProperties": false,
+      "description": "Where a saved client rule set version came from: a draft, its policies and who saved it.",
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "draft_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RuleDraftDocument"
+          },
+          "type": "array"
+        },
+        "saved_by_name": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "version",
+        "draft_id"
+      ],
+      "title": "RuleSetProvenance",
+      "type": "object"
+    },
+    "RunClientAction": {
+      "additionalProperties": false,
+      "description": "Run one of the client's mapped MCP actions on this case now (SPEC-32): from Run now on\nthe case page or a confirmed copilot card. The arguments come from the mapping, never from\na person or a model; the action goes through the outbox and approvals.",
+      "properties": {
+        "kind": {
+          "const": "run_client_action",
+          "type": "string"
+        },
+        "action_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "action_id"
+      ],
+      "title": "RunClientAction",
       "type": "object"
     },
     "SaveRecordAction": {
@@ -11581,6 +16524,58 @@
       "title": "StrField",
       "type": "object"
     },
+    "SupportingDocumentData": {
+      "additionalProperties": false,
+      "description": "A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):\na cover letter, CV, transcript, reference or service letter, or a professional certificate.\nNothing but the holder's name is read: a CV's work history is not data Lanyard needs.\n\n`kind` comes from code (the page's classification) or from a person, never from what the\npage says about itself. `other` carries a person's label and is for people only: the reader\nand the agent can never set it.",
+      "properties": {
+        "document_type": {
+          "const": "supporting_document",
+          "type": "string"
+        },
+        "holder_name": {
+          "$ref": "#/$defs/StrField"
+        },
+        "kind": {
+          "$ref": "#/$defs/SupportingKind"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "description": "A person's short label for a page Lanyard does not know.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only with kind 'other'."
+        }
+      },
+      "required": [
+        "document_type",
+        "holder_name",
+        "kind"
+      ],
+      "title": "SupportingDocumentData",
+      "type": "object"
+    },
+    "SupportingKind": {
+      "description": "What a supporting document is (SPEC-37). A closed list kept in code, so page text can\nnever add to it. The reader and the agent may set the first six; only a person may set\n`other`, with a short label of their own.",
+      "enum": [
+        "cover_letter",
+        "cv",
+        "academic_transcript",
+        "reference_letter",
+        "service_letter",
+        "professional_certificate",
+        "other"
+      ],
+      "title": "SupportingKind",
+      "type": "string"
+    },
     "TimerFired": {
       "additionalProperties": false,
       "description": "A scheduled job is due; it resumes the case's thread.",
@@ -11812,11 +16807,17 @@
     },
     "ToolListResponse": {
       "additionalProperties": false,
-      "description": "`GET /admin/tools`.",
+      "description": "`GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32).",
       "properties": {
         "items": {
           "items": {
             "$ref": "#/$defs/ToolInfo"
+          },
+          "type": "array"
+        },
+        "servers": {
+          "items": {
+            "$ref": "#/$defs/McpServerTools"
           },
           "type": "array"
         }
@@ -12372,6 +17373,211 @@
       "title": "UserUpdate",
       "type": "object"
     },
+    "VerifierEndPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/VerifierOutcome"
+        },
+        "objections": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dropped": {
+          "default": 0,
+          "description": "Objections the citation check removed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dropped_why": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "A non-negative decimal amount as a string, so no precision is lost.",
+          "pattern": "^[0-9]+(\\.[0-9]{1,6})?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "objections",
+        "duration_ms",
+        "cost_usd"
+      ],
+      "title": "VerifierEndPayload",
+      "type": "object"
+    },
+    "VerifierItemPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "objection": {
+          "type": "boolean"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "citations": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "objection"
+      ],
+      "title": "VerifierItemPayload",
+      "type": "object"
+    },
+    "VerifierObjection": {
+      "additionalProperties": false,
+      "description": "One reason a satisfied item should not count, with what it rests on.",
+      "properties": {
+        "requirement_id": {
+          "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+          "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+          "type": "string"
+        },
+        "problem": {
+          "description": "Plain words for the reviewer.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "citations": {
+          "description": "check_id, chunk_id or document citations taken from the evidence packet.",
+          "items": {
+            "description": "A retrieved chunk ID or a code-check ID.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "problem",
+        "citations"
+      ],
+      "title": "VerifierObjection",
+      "type": "object"
+    },
+    "VerifierOutcome": {
+      "description": "How the second check (SPEC-34) ended.",
+      "enum": [
+        "kept_ready",
+        "sent_to_review",
+        "shadow_objected",
+        "unavailable",
+        "off"
+      ],
+      "title": "VerifierOutcome",
+      "type": "string"
+    },
+    "VerifierStartPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "model": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fallback": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mode": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "mode"
+      ],
+      "title": "VerifierStartPayload",
+      "type": "object"
+    },
+    "VerifierVerdict": {
+      "additionalProperties": false,
+      "description": "The second check's answer (SPEC-34): no objections means it found no reason.",
+      "properties": {
+        "items_reviewed": {
+          "description": "Every satisfied item the check looked at.",
+          "items": {
+            "description": "Stable ID of a required item in a rule set, for example 'agency.photo_id'.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objections": {
+          "items": {
+            "$ref": "#/$defs/VerifierObjection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items_reviewed"
+      ],
+      "title": "VerifierVerdict",
+      "type": "object"
+    },
     "VersionsUsed": {
       "additionalProperties": false,
       "description": "Every version a run used, so any decision can be replayed (architecture section 14).",
@@ -12465,6 +17671,29 @@
       "title": "VersionsUsed",
       "type": "object"
     },
+    "Weakening": {
+      "additionalProperties": false,
+      "description": "One way a higher layer's requirement would be looser than the lower layer's item with\nthe same ID (architecture section 2: a higher layer may add, never remove or weaken).",
+      "properties": {
+        "field": {
+          "description": "The field, for example 'conditions.max_age_days'.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "message"
+      ],
+      "title": "Weakening",
+      "type": "object"
+    },
     "Withdraw": {
       "additionalProperties": false,
       "description": "The candidate withdrew; the case closes.",
@@ -12491,6 +17720,27 @@
         "kind"
       ],
       "title": "Withdraw",
+      "type": "object"
+    },
+    "WithdrawnReview": {
+      "additionalProperties": false,
+      "description": "A review request the agent took back at the end of its run, kept for the audit.",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/Reason"
+        },
+        "why": {
+          "description": "Why the final review no longer supports it.",
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "why"
+      ],
+      "title": "WithdrawnReview",
       "type": "object"
     }
   },

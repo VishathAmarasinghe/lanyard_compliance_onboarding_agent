@@ -3,15 +3,19 @@
 // One person (SPEC-31 build 3): their details with identity numbers masked (the last three
 // characters, read through the workflow, which holds the keys), their placements with status and
 // dates editable, and their cases. Every write goes through the workflow (`rpc.people`).
+// Site and pay (SPEC-38) are what a client's policy may require the contract to match; the agent
+// compares them in code. Pay is sensitive: shown to staff here, never sent to Slack.
 import type {
   ContractType,
+  Pay,
+  PayPeriod,
   PersonDetail,
   PlacementCreate,
   PlacementInfo,
   PlacementStatus,
 } from "@lanyard/ts-common/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Save, UserRound } from "lucide-react";
+import { Pencil, Plus, Save, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -47,6 +51,143 @@ import { CONTRACT_LABEL, PLACEMENT_STATUS_LABEL } from "../people-view";
 
 /** The statuses a person may set; the workflow moves the others (ready, started). */
 const EDITABLE: PlacementStatus[] = ["active", "withdrawn", "completed"];
+
+const PERIODS: PayPeriod[] = ["hour", "day", "month", "year"];
+
+type PayDraft = { amount: string; currency: string; period: PayPeriod };
+
+const NO_PAY: PayDraft = { amount: "", currency: "", period: "month" };
+
+function payText(pay: Pay): string {
+  const amount = Number(pay.amount).toLocaleString("en-GB", { maximumFractionDigits: 2 });
+  return `${pay.currency} ${amount} per ${pay.period}`;
+}
+
+/** The pay to send: all three parts, none at all, or a problem to show. */
+function payOf(draft: PayDraft): { pay: Pay | null; problem: string | null } {
+  const amount = draft.amount.replace(/[,\s]/g, "");
+  const currency = draft.currency.trim().toUpperCase();
+  if (!amount && !currency) return { pay: null, problem: null };
+  if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0)
+    return { pay: null, problem: "Pay: enter an amount such as 690000." };
+  if (!/^[A-Z]{3}$/.test(currency))
+    return { pay: null, problem: "Pay: enter a three-letter currency such as LKR." };
+  return { pay: { amount, currency, period: draft.period }, problem: null };
+}
+
+function PayInputs({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: PayDraft;
+  onChange: (next: PayDraft) => void;
+}) {
+  return (
+    <div className="grid grid-cols-[1fr_5rem_7rem] gap-2">
+      <Input
+        id={id}
+        inputMode="decimal"
+        placeholder="Amount"
+        value={value.amount}
+        onChange={(e) => onChange({ ...value, amount: e.target.value })}
+      />
+      <Input
+        aria-label="Currency"
+        placeholder="LKR"
+        maxLength={3}
+        value={value.currency}
+        onChange={(e) => onChange({ ...value, currency: e.target.value })}
+      />
+      <Select
+        value={value.period}
+        onValueChange={(v) => onChange({ ...value, period: v as PayPeriod })}
+      >
+        <SelectTrigger className="w-full" aria-label="Per">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PERIODS.map((p) => (
+            <SelectItem key={p} value={p}>
+              per {p}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function SiteAndPay({ placement, personId }: { placement: PlacementInfo; personId: string }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [site, setSite] = useState(placement.location ?? "");
+  const [pay, setPay] = useState<PayDraft>(placement.pay ?? NO_PAY);
+  const checked = payOf(pay);
+  const save = useMutation({
+    mutationFn: () =>
+      api.updatePlacement(placement.placement_id, {
+        location: site.trim() || null,
+        pay: checked.pay,
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["person", personId], data);
+      toast.success("Site and pay saved.");
+      setOpen(false);
+    },
+    onError: (error) => toast.error(problemText(error)),
+  });
+  if (!open)
+    return (
+      <div className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+        <span data-testid="placement-site-pay">
+          {placement.location ? `Site: ${placement.location}` : "No site"}
+          {" · "}
+          {placement.pay ? `Pay: ${payText(placement.pay)}` : "No pay"}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-5"
+          aria-label="Edit site and pay"
+          onClick={() => setOpen(true)}
+        >
+          <Pencil className="size-3" />
+        </Button>
+      </div>
+    );
+  return (
+    <div className="mt-2 grid gap-2 rounded-md border p-2">
+      <div className="grid gap-1">
+        <Label htmlFor={`site-${placement.placement_id}`}>Site</Label>
+        <Input
+          id={`site-${placement.placement_id}`}
+          placeholder="As the contract names it, e.g. Harbour Tower, Colombo 03 (HH-HQ)"
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+        />
+      </div>
+      <div className="grid gap-1">
+        <Label htmlFor={`pay-${placement.placement_id}`}>Pay</Label>
+        <PayInputs id={`pay-${placement.placement_id}`} value={pay} onChange={setPay} />
+      </div>
+      {checked.problem && <p className="text-xs text-destructive">{checked.problem}</p>}
+      <div className="flex gap-2">
+        <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          disabled={Boolean(checked.problem) || save.isPending}
+          onClick={() => save.mutate()}
+        >
+          <Save /> Save
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 function Details({ person }: { person: PersonDetail }) {
   const queryClient = useQueryClient();
@@ -143,7 +284,10 @@ function PlacementRow({ placement, personId }: { placement: PlacementInfo; perso
           {placement.external_ref}
         </span>
       </TableCell>
-      <TableCell>{placement.role}</TableCell>
+      <TableCell>
+        {placement.role}
+        <SiteAndPay placement={placement} personId={personId} />
+      </TableCell>
       <TableCell>{CONTRACT_LABEL[placement.contract_type]}</TableCell>
       <TableCell className="text-sm">
         {placement.start_date}
@@ -197,16 +341,27 @@ function AddPlacement({ person }: { person: PersonDetail }) {
     end_date: null,
   };
   const [form, setForm] = useState<PlacementCreate>(blank);
+  const [site, setSite] = useState("");
+  const [pay, setPay] = useState<PayDraft>(NO_PAY);
   const [open, setOpen] = useState(false);
   const clientId = form.client_id || options[0]?.client_id || "";
+  const checked = payOf(pay);
   const add = useMutation({
     mutationFn: () =>
-      api.addPlacement(person.person_id, { ...form, client_id: clientId, role: form.role.trim() }),
+      api.addPlacement(person.person_id, {
+        ...form,
+        client_id: clientId,
+        role: form.role.trim(),
+        location: site.trim() || null,
+        pay: checked.pay,
+      }),
     onSuccess: (data) => {
       queryClient.setQueryData(["person", person.person_id], data);
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       toast.success("Placement added.");
       setForm(blank);
+      setSite("");
+      setPay(NO_PAY);
       setOpen(false);
     },
   });
@@ -274,13 +429,33 @@ function AddPlacement({ person }: { person: PersonDetail }) {
         </Button>
         <Button
           size="sm"
-          disabled={!clientId || !form.role.trim() || !form.start_date || add.isPending}
+          disabled={
+            !clientId ||
+            !form.role.trim() ||
+            !form.start_date ||
+            Boolean(checked.problem) ||
+            add.isPending
+          }
           onClick={() => add.mutate()}
         >
           Add
         </Button>
       </div>
+      <div className="grid gap-1.5 sm:col-span-2">
+        <Label htmlFor="new-placement-site">Site (optional)</Label>
+        <Input
+          id="new-placement-site"
+          placeholder="As the contract names it"
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+        />
+      </div>
+      <div className="grid gap-1.5 sm:col-span-3">
+        <Label htmlFor="new-placement-pay">Pay (optional)</Label>
+        <PayInputs id="new-placement-pay" value={pay} onChange={setPay} />
+      </div>
       <div className="sm:col-span-5">
+        {checked.problem && <p className="text-sm text-destructive">{checked.problem}</p>}
         <FieldProblems problems={add.isError ? problemsOf(add.error) : []} />
         {add.isError && problemsOf(add.error).length === 0 && (
           <p className="text-sm text-destructive">{problemText(add.error)}</p>

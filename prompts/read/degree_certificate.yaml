@@ -7,11 +7,14 @@ variants:
   primary: |
     Document type: degree_certificate
 
-    A university degree certificate. Fields:
+    University degree evidence: a degree certificate, a provisional certificate, or a Registrar's letter confirming that the degree was completed. Fields:
 
     - `holder_name`: as printed.
     - `degree`: for example "Bachelor of Science".
     - `field_of_study`.
     - `university`: the awarding university's name.
-    - `award_date`: the date the degree was conferred.
+    - `award_date`: the date the degree was conferred, as printed on a final or provisional certificate.
     - `certificate_number`.
+    - `award_status`: `final` for the degree certificate itself, `provisional` for a certificate that says it is provisional or issued pending the degree certificate, `completion_letter` for a letter (usually from the Registrar) confirming the student completed the degree. Quote the words that show it, such as "PROVISIONAL CERTIFICATE" or "CONFIRMATION OF COMPLETION OF DEGREE".
+    - `completion_date`: the date the degree took effect or was completed, as printed ("with effect from ...").
+    - `final_certificate_expected`: when the final certificate will be given, as printed, for example "March 2027" or "the next General Convocation". `not_found` when the page does not say.

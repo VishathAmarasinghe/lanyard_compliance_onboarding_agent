@@ -38,16 +38,19 @@ def _document_checks(
     """(document type, the checks that ran on that document) for every document read, in this
     run or in an earlier pass (a file is never read twice, so a later pass starts from those)."""
     out: list[tuple[str, list[CheckResult]]] = []
-    for reading in recorder.readings.values():
+    read_now: set[object] = set()
+    for reading in recorder.unique_readings():
         for document in reading.documents:
             extraction = document.extraction
+            read_now.add(extraction.document_id)
             checks = list(document.checks) + _field_checks(extraction)
             out.append((str(extraction.data.document_type.value), checks))
-    for file_id, extractions in facts.stored_extractions.items():
-        if file_id in recorder.readings:
+    for extraction in facts.stored_documents:
+        if extraction.document_id in read_now or any(
+            f in recorder.readings for f in extraction.file_ids
+        ):
             continue
-        for extraction in extractions:
-            out.append((str(extraction.data.document_type.value), _field_checks(extraction)))
+        out.append((str(extraction.data.document_type.value), _field_checks(extraction)))
     return out
 
 

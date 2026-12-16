@@ -14,3 +14,5 @@ variants:
     - `date_of_birth`, `issue_date`.
     - `sex`.
     - `address`: as printed in English.
+    - `sides_shown`: `front`, `back` or `both`, by what the image shows. The front carries the photo, name and number; the back carries the address and the issue date. Quote a label that shows each side you name, such as the address label for the back.
+    - `photo_visible`: `yes` when the holder's photo is shown and not covered, cut off or blurred; `no` when it is not. Quote the text nearest the photo, such as the name beside it.

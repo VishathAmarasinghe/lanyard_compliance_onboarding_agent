@@ -45,6 +45,8 @@ class Role(StrEnum):
     AGENT = "agent"
     READER = "reader"
     UTILITY = "utility"
+    VERIFIER = "verifier"
+    """The second check before Ready (SPEC-34): optional; without it the check is unavailable."""
     JUDGE = "judge"
 
 
@@ -205,6 +207,12 @@ class ModelsConfig(_Strict):
                     f"roles.{role}: the fallback must come from a second provider "
                     f"(both are {primary.provider})"
                 )
+        verifier, agent = self.roles.get(Role.VERIFIER), self.roles.get(Role.AGENT)
+        if verifier and agent and verifier.primary.model == agent.primary.model:
+            problems.append(
+                "roles.verifier: the primary must be a different model from the agent's "
+                f"({agent.primary.model}); a second check by the same model is not independent"
+            )
         for under_test in Provider:
             choice = self.judge.for_provider_under_test(under_test)
             where = f"judge.when_{under_test}_under_test"

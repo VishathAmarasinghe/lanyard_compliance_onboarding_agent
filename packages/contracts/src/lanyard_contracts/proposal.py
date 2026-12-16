@@ -12,8 +12,16 @@ from typing import Annotated, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from lanyard_contracts.case import ItemState, ItemStatus, Reason, Route
-from lanyard_contracts.common import ActionType, ContractModel, EmailPurpose, ReasonCode
+from lanyard_contracts.case import DocumentSuggestion, ItemState, ItemStatus, Reason, Route
+from lanyard_contracts.common import (
+    ActionType,
+    CitationId,
+    ContractModel,
+    EmailPurpose,
+    Note,
+    ReasonCode,
+    RequirementId,
+)
 from lanyard_contracts.events import Recipient
 
 
@@ -43,6 +51,7 @@ class AgentReasonCode(StrEnum):
     DOB_MISMATCH = "DOB_MISMATCH"
     START_DATE_MISMATCH = "START_DATE_MISMATCH"
     RECORD_MISMATCH = "RECORD_MISMATCH"
+    RECORD_INCOMPLETE = "RECORD_INCOMPLETE"
     CLIENT_NOT_CONFIRMED = "CLIENT_NOT_CONFIRMED"
     INSTITUTION_NOT_RECOGNISED = "INSTITUTION_NOT_RECOGNISED"
     COORDINATOR_VERIFICATION_REQUIRED = "COORDINATOR_VERIFICATION_REQUIRED"
@@ -71,6 +80,10 @@ AGENT_REASON_CODE_HELP: dict[AgentReasonCode, str] = {
     AgentReasonCode.DOB_MISMATCH: "the date of birth differs across documents",
     AgentReasonCode.START_DATE_MISMATCH: "the contract's start date differs from the placement",
     AgentReasonCode.RECORD_MISMATCH: "another detail disagrees with the placement (role, pay)",
+    AgentReasonCode.RECORD_INCOMPLETE: (
+        "the placement record lacks a detail a rule compares against (site, pay): a "
+        "coordinator completes the record; it never makes the candidate wait and is never Ready"
+    ),
     AgentReasonCode.CLIENT_NOT_CONFIRMED: "the company named is not confirmed as this client",
     AgentReasonCode.INSTITUTION_NOT_RECOGNISED: "the university is not on the recognised list",
     AgentReasonCode.COORDINATOR_VERIFICATION_REQUIRED: "only a coordinator can verify the item",
@@ -154,6 +167,45 @@ def agent_reason_code_guide() -> str:
     return "\n".join(f"{code.value}: {text}" for code, text in AGENT_REASON_CODE_HELP.items())
 
 
+# ------------------------------------------------------------------------------ the second check
+
+VERIFIER_OBJECTION = "VERIFIER_OBJECTION"
+"""A reason the second check found that a Ready case should not be Ready (SPEC-34). Written by
+the verifier, never by the agent: it is not in `AgentReasonCode`."""
+
+VERIFIER_UNAVAILABLE = "VERIFIER_UNAVAILABLE"
+"""The second check could not run (error, timeout, refusal, invalid output): a system issue, so
+the case is not Ready (it fails safe)."""
+
+
+class VerifierMode(StrEnum):
+    """`VERIFIER_MODE`: off; shadow (record the verdict, change nothing); enforce."""
+
+    OFF = "off"
+    SHADOW = "shadow"
+    ENFORCE = "enforce"
+
+
+class VerifierObjection(ContractModel):
+    """One reason a satisfied item should not count, with what it rests on."""
+
+    requirement_id: RequirementId
+    problem: Note = Field(description="Plain words for the reviewer.")
+    citations: list[CitationId] = Field(
+        min_length=1,
+        description="check_id, chunk_id or document citations taken from the evidence packet.",
+    )
+
+
+class VerifierVerdict(ContractModel):
+    """The second check's answer (SPEC-34): no objections means it found no reason."""
+
+    items_reviewed: list[RequirementId] = Field(
+        description="Every satisfied item the check looked at."
+    )
+    objections: list[VerifierObjection] = Field(default_factory=list)
+
+
 class ProposedAction(ContractModel):
     """An action the agent proposes. Types only: the harness adds idempotency keys."""
 
@@ -176,6 +228,13 @@ class ProposedAction(ContractModel):
         return self
 
 
+class WithdrawnReview(ContractModel):
+    """A review request the agent took back at the end of its run, kept for the audit."""
+
+    reason: Reason
+    why: Note = Field(description="Why the final review no longer supports it.")
+
+
 class ProposedRoute(ContractModel):
     """The structured proposal that ends an agent run. Every route carries cited reasons."""
 
@@ -183,6 +242,17 @@ class ProposedRoute(ContractModel):
     items: list[ItemStatus]
     reasons: list[Reason] = Field(min_length=1)
     actions: list[ProposedAction] = Field(default_factory=list)
+    document_suggestions: list[DocumentSuggestion] = Field(
+        default_factory=list,
+        description="What the agent thinks each still-unknown document is; people decide "
+        "(SPEC-37). Never changes the route or a reason.",
+    )
+    withdrawn_reviews: list[WithdrawnReview] = Field(
+        default_factory=list,
+        description="Review requests made during the run that the agent's final review no "
+        "longer supports, each with why (SPEC-38). Security and identity reasons are never "
+        "withdrawn.",
+    )
 
     @model_validator(mode="after")
     def _items_are_unique(self) -> Self:
@@ -194,13 +264,20 @@ class ProposedRoute(ContractModel):
 
 __all__ = [
     "AGENT_REASON_CODE_HELP",
+    "VERIFIER_OBJECTION",
+    "VERIFIER_UNAVAILABLE",
     "AgentReasonCode",
+    "DocumentSuggestion",
     "ItemState",
     "ItemStatus",
     "ProposedAction",
     "ProposedRoute",
     "Reason",
     "Route",
+    "VerifierMode",
+    "VerifierObjection",
+    "VerifierVerdict",
+    "WithdrawnReview",
     "agent_reason_code_guide",
     "normalise_agent_reason_code",
 ]

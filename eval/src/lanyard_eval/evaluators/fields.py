@@ -108,6 +108,21 @@ def evaluate(case: CaseSpec, observation: CaseObservation, context: EvalContext)
                 ", ".join(f"{t}: {got[t]}/{n}" for t, n in need.items() if got[t] < n),
             )
         )
+    want = case.expected.document_suggestions
+    if want is not None:
+        last = observation.passes[-1].document_suggestions if observation.passes else []
+        good = [
+            s for s in last if s.get("kind") != "other" and 0 < len(str(s.get("label") or "")) <= 60
+        ]
+        scores.append(
+            Score(
+                "document_suggestions",
+                float(len(good) >= want),
+                len(good) >= want,
+                "report",
+                f"{len(good)} suggestion(s) for unknown documents (at least {want})",
+            )
+        )
     for doc_type, limit in case.expected.max_documents.items():
         count = sum(1 for e in observation.extractions if e.type == doc_type.value)
         scores.append(

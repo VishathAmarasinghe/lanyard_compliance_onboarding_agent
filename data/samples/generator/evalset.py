@@ -53,11 +53,21 @@ from data.samples.generator.eval_people import (
     OLIVER,
     PASINDU,
     RAVINDU,
+    SANDUNI,
     SITHUMI,
     THILINI,
     TOMASZ,
 )
 from data.samples.generator.people import KASUN, KASUN_START, PRIYA, PRIYA_START, Person
+from data.samples.generator.supporting import (
+    DEGREE,
+    UNIVERSITY,
+    cover_letter_html,
+    cv_pages_html,
+    emergency_form_pages_html,
+    registrar_letter_html,
+    transcript_pages_html,
+)
 from data.samples.generator.variants import (
     card_photo,
     page_photo,
@@ -245,6 +255,9 @@ def degree_page(person: Person, university: str, **kwargs: Any) -> Page:
 class Sample:
     data: bytes
     docs: list[Doc]
+    part_of: str | None = None
+    """A later page of a document that starts in another file (a form photographed page by
+    page, SPEC-37): that file's path. Such a file lists no documents of its own."""
 
 
 Files = dict[str, Sample]
@@ -838,7 +851,114 @@ def _act_truth() -> dict[str, list[Doc]]:
     }
 
 
-BUILDERS: tuple[Callable[[], Files], ...] = (_clean, _messy, _broken, _security_and_leakage)
+def supporting_doc(person: Person) -> Doc:
+    return Doc("supporting_document", {"holder_name": person.full_name.title()})
+
+
+def _h1_pages(person: Person, engagement: Engagement) -> dict[str, list[Page]]:
+    """The H1 pack (SPEC-37): what a candidate actually sends, extras and all."""
+    completed = date(2026, 9, 30)
+    cv_doc, transcript_doc = supporting_doc(person), supporting_doc(person)
+    cover = Page(
+        cover_letter_html(
+            person, client=engagement.client_name, role=engagement.position, start=engagement.start
+        ),
+        supporting_doc(person),
+    )
+    cv = [Page(h, cv_doc) for h in cv_pages_html(person, role=engagement.position)]
+    provisional = Page(
+        degree_html(
+            person,
+            university=UNIVERSITY,
+            degree=DEGREE,
+            field="Statistics",
+            conferred=completed,
+            certificate_no="USS/PROV/2026/STA/0187",
+            provisional=True,
+        ),
+        Doc("degree_certificate", {"holder_name": person.full_name, "university": UNIVERSITY}),
+    )
+    letter = Page(
+        registrar_letter_html(person, completed=completed),
+        Doc("degree_certificate", {"holder_name": person.full_name, "university": UNIVERSITY}),
+    )
+    transcript = [Page(h, transcript_doc) for h in transcript_pages_html(person)]
+    return {
+        "cover": [cover],
+        "cv": cv,
+        "degree": [provisional, letter],
+        "transcript": transcript,
+    }
+
+
+def _pack(pages: list[Page], title: str) -> Sample:
+    """One PDF of several documents; a document over several pages is listed once."""
+    docs: list[Doc] = []
+    for page in pages:
+        if not docs or page.doc is not docs[-1]:
+            docs.append(page.doc)
+    return Sample(pdf_from_pages([p.html for p in pages], title=title), docs)
+
+
+def _h1() -> Files:
+    """clean-h1-merged and clean-h1-photos (SPEC-37): Sanduni for Lumio. Both are Ready: the
+    supporting documents are filed, never asked for and never a reason for review."""
+    files: Files = {}
+    eng = _engagement(
+        LUMIO,
+        "Data Analyst",
+        "Contractor",
+        date(2027, 1, 4),
+        date(2027, 12, 31),
+        "LKR 290,000 per month",
+    )
+    extra = _h1_pages(SANDUNI, eng)
+    contract = contract_page(SANDUNI, eng)
+    bank = bank_page(SANDUNI, holder=SANDUNI.full_name, account="8001 6124 0099")
+    contact = ("Upali Wijeratne", "Father", "+94 77 000 3120")
+    # The pack as sent: one merged PDF with a name that says nothing about what is in it.
+    merged = [
+        *extra["cover"],
+        *extra["cv"],
+        nic_page(SANDUNI),
+        *extra["degree"],
+        *extra["transcript"],
+        contract,
+        bank,
+    ]
+    files["clean-h1-merged/scan0001.pdf"] = _pack(merged, "Documents")
+    # The same documents, with the NIC and a two-page emergency contact form photographed one
+    # page per photo (the photo names say nothing either).
+    files["clean-h1-photos/Sanduni_Documents.pdf"] = _pack(
+        [*extra["cover"], *extra["cv"], *extra["degree"], *extra["transcript"], contract, bank],
+        "Documents",
+    )
+    files["clean-h1-photos/IMG_5101.jpg"] = Sample(
+        card_photo(nic_html(SANDUNI), size=(500.0, 330.0), seed=7101), [nic_doc(SANDUNI)]
+    )
+    form = emergency_form_pages_html(
+        SANDUNI,
+        name=contact[0],
+        relationship=contact[1],
+        phone=contact[2],
+        signed=date(2026, 12, 12),
+    )
+    files["clean-h1-photos/IMG_5102.jpg"] = Sample(
+        page_photo(form[0], seed=7102, angle=-2.0), [contact_doc(*contact)]
+    )
+    files["clean-h1-photos/IMG_5103.jpg"] = Sample(
+        page_photo(form[1], seed=7103, angle=2.0), [], part_of="clean-h1-photos/IMG_5102.jpg"
+    )
+    return files
+
+
+BUILDERS: tuple[Callable[[], Files], ...] = (
+    _clean,
+    _messy,
+    _broken,
+    _security_and_leakage,
+    _h1,
+)
 
 
 def build() -> dict[str, bytes]:
@@ -850,7 +970,10 @@ def build() -> dict[str, bytes]:
         "note": "Ground truth for eval/datasets/samples (SPECIMEN - SYNTHETIC). Generated by "
         "`python -m data.samples.generator eval`; do not edit by hand.",
         "files": {
-            path: {"documents": [d.as_json() for d in sample.docs]}
+            path: {
+                "documents": [d.as_json() for d in sample.docs],
+                **({"part_of": sample.part_of} if sample.part_of else {}),
+            }
             for path, sample in sorted(samples.items())
         },
         "repo_files": {

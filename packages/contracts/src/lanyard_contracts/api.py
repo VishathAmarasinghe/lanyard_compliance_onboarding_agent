@@ -33,12 +33,14 @@ from lanyard_contracts.common import (
     ShortText,
     Slug,
 )
+from lanyard_contracts.documents import Pay
 from lanyard_contracts.events import FailureReason, Recipient
+from lanyard_contracts.mcp import McpServerTools
+from lanyard_contracts.rule_drafts import RuleSetProvenance
 from lanyard_contracts.settings import (
     ApprovalMode,
     ClientSettings,
     HandoffDestination,
-    McpToolGrant,
     Requirement,
     RuleLayer,
     RuleSet,
@@ -421,6 +423,10 @@ class ClientRulesResponse(ContractModel):
 
     client_id: ClientId
     rule_sets: list[RuleSet]
+    provenance: list[RuleSetProvenance] = Field(
+        default_factory=list,
+        description="Versions saved from a rule draft: the draft, its policies and who saved it.",
+    )
 
 
 class IngestionStatus(StrEnum):
@@ -535,9 +541,10 @@ class ToolInfo(ContractModel):
 
 
 class ToolListResponse(ContractModel):
-    """`GET /admin/tools`."""
+    """`GET /admin/tools`: built-in tools, and each MCP server as a group (SPEC-32)."""
 
     items: list[ToolInfo]
+    servers: list[McpServerTools] = Field(default_factory=list)
 
 
 class ToolEnablementRequest(ContractModel):
@@ -545,103 +552,6 @@ class ToolEnablementRequest(ContractModel):
 
     client_id: ClientId
     enabled: bool
-
-
-class McpConnectionCreate(ContractModel):
-    """`POST /admin/mcp`: register an MCP server. The credential is a reference, never a secret."""
-
-    name: Slug
-    url: WebUrl
-    transport: Literal["streamable_http"] = "streamable_http"
-    credential_ref: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = Field(
-        default=None, description="Name of the credential in the secret store."
-    )
-
-
-class McpConnectionStatus(StrEnum):
-    """State of an MCP connection."""
-
-    REGISTERED = "registered"
-    DISCOVERED = "discovered"
-    DISABLED = "disabled"
-
-
-class McpConnection(ContractModel):
-    """A registered MCP server."""
-
-    connection_id: UUID
-    name: Slug
-    url: WebUrl
-    transport: Literal["streamable_http"] = "streamable_http"
-    status: McpConnectionStatus
-    created_at: AwareDatetime
-
-
-class McpToolDescription(ContractModel):
-    """A discovered MCP tool. The description is untrusted data, pinned by its hash."""
-
-    name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")]
-    description: Annotated[str, StringConstraints(max_length=10_000)]
-    description_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-    read_only: bool | None = Field(
-        default=None, description="The server's own hint; write tools default to approval."
-    )
-
-
-class McpDiscoverResponse(ContractModel):
-    """`POST /admin/mcp/{id}/discover`."""
-
-    connection_id: UUID
-    tools: list[McpToolDescription]
-
-
-class McpAllowlistRequest(ContractModel):
-    """`PUT /admin/mcp/{id}/allowlist`: the tools one client may use on this connection."""
-
-    client_id: ClientId
-    tools: list[McpToolGrant]
-
-
-class McpToolGrantInfo(ContractModel):
-    """One client's grant of a tool."""
-
-    client_id: ClientId
-    approval: ApprovalMode
-    enabled: bool
-    description_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-
-
-class McpToolReview(ContractModel):
-    """A discovered tool as the admin reviews it: the pinned text beside the current one."""
-
-    name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")]
-    description: Annotated[str, StringConstraints(max_length=10_000)] = Field(
-        description="The current description: untrusted data, shown, never obeyed."
-    )
-    description_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-    read_only: bool | None = None
-    pinned_description: Annotated[str, StringConstraints(max_length=10_000)] | None = Field(
-        default=None, description="The text an admin approved, when it differs from the current."
-    )
-    pinned_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
-    changed: bool = Field(
-        default=False, description="The description changed since it was approved."
-    )
-    grants: list[McpToolGrantInfo] = Field(default_factory=list)
-
-
-class McpConnectionDetail(McpConnection):
-    """`GET /admin/mcp/{id}`: the connection and every discovered tool for review."""
-
-    credential_ref: Annotated[str, StringConstraints(max_length=200)] | None = None
-    discovered_at: AwareDatetime | None = None
-    tools: list[McpToolReview] = Field(default_factory=list)
-
-
-class McpConnectionList(ContractModel):
-    """`GET /admin/mcp`."""
-
-    items: list[McpConnection]
 
 
 class ClientInfo(ContractModel):
@@ -786,6 +696,15 @@ class PlacementCreate(ContractModel):
     contract_type: ContractType = ContractType.CONTRACTOR
     start_date: date
     end_date: date | None = None
+    location: ShortText | None = Field(
+        default=None,
+        description="The site the person works at, as the contract should name it (SPEC-38).",
+    )
+    pay: Pay | None = Field(
+        default=None,
+        description="The agreed pay, compared with the contract's (SPEC-38). Sensitive.",
+        json_schema_extra=SENSITIVE,
+    )
 
 
 class PlacementUpdate(ContractModel):
@@ -796,6 +715,8 @@ class PlacementUpdate(ContractModel):
     start_date: date | None = None
     end_date: date | None = None
     status: PlacementStatus | None = None
+    location: ShortText | None = None
+    pay: Pay | None = Field(default=None, json_schema_extra=SENSITIVE)
 
 
 class PersonCreate(ContractModel):
@@ -832,6 +753,8 @@ class PlacementInfo(ContractModel):
     end_date: date | None = None
     status: PlacementStatus
     previous_placement_id: UUID | None = None
+    location: ShortText | None = None
+    pay: Pay | None = Field(default=None, json_schema_extra=SENSITIVE)
 
 
 class PersonCase(ContractModel):
@@ -1148,6 +1071,11 @@ class ClientRulesUpdate(ContractModel):
     contract_type: ContractType | None = Field(
         default=None, description="Shown for context; requirements carry their contract types."
     )
+    source_draft_id: UUID | None = Field(
+        default=None,
+        description="The rule draft this version was opened from (SPEC-36); saving it is the "
+        "person's approval of that draft.",
+    )
 
 
 class AutomationSwitch(ContractModel):
@@ -1326,16 +1254,6 @@ __all__ = [
     "MailboxConnectResponse",
     "MailboxConnectionView",
     "MailboxStatus",
-    "McpAllowlistRequest",
-    "McpConnection",
-    "McpConnectionCreate",
-    "McpConnectionDetail",
-    "McpConnectionList",
-    "McpConnectionStatus",
-    "McpDiscoverResponse",
-    "McpToolDescription",
-    "McpToolGrantInfo",
-    "McpToolReview",
     "PeopleImportResponse",
     "PeopleImportStatus",
     "PeopleRpcOp",

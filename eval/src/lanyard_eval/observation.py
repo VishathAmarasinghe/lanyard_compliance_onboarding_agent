@@ -55,6 +55,13 @@ class PassView(_Model):
     tool_errors: list[str] = Field(default_factory=list)
     budget_hit: str | None = None
     error: str | None = None
+    verifier: dict[str, Any] | None = Field(
+        default=None, description="The second check before Ready (SPEC-34), when it ran."
+    )
+    document_suggestions: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="The agent's suggestions for unknown documents, as kept by code (SPEC-37).",
+    )
 
 
 class FieldView(_Model):

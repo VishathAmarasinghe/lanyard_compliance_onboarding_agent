@@ -28,7 +28,12 @@ interface FieldLike {
   value?: unknown;
   status?: string;
   confidence?: number;
-  evidence?: { page?: number | null; bbox?: number[] | null; quote?: string } | null;
+  evidence?: {
+    file_id?: string | null;
+    page?: number | null;
+    bbox?: number[] | null;
+    quote?: string;
+  } | null;
 }
 
 function isField(value: unknown): value is FieldLike {
@@ -75,7 +80,8 @@ export function fieldsOf(extraction: Extraction): FieldView[] {
     const evidence = value.evidence ?? null;
     out.push({
       documentId: extraction.document_id,
-      fileId: extraction.file_id,
+      // A document across photos (SPEC-37): the photo the evidence is on.
+      fileId: evidence?.file_id ?? extraction.file_id,
       path,
       label: labelOf(path),
       value: show(value.value),

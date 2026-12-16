@@ -1,29 +1,102 @@
 {
-  "connection_id": "0192f5f8-0000-7000-8000-000000000030",
+  "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
   "name": "orbit-tickets",
-  "url": "http://fake-orbit-mcp:8090/mcp",
+  "url": "https://mcp.orbit.example.test/mcp",
   "transport": "streamable_http",
-  "status": "discovered",
-  "created_at": "2026-11-27T10:00:00Z",
-  "credential_ref": "secret://orbit-mcp",
-  "discovered_at": "2026-11-28T09:00:00Z",
+  "state": "connected",
+  "last_error": null,
+  "last_checked_at": "2026-11-29T09:05:00Z",
+  "discovered_at": "2026-11-29T09:05:00Z",
+  "server_name": "Orbit tickets",
+  "server_version": "1.0.0",
+  "protocol_version": "2025-11-25",
+  "auth": {
+    "kind": "bearer",
+    "header": null,
+    "prefix": null,
+    "header_names": [],
+    "reference": null,
+    "secret_set_at": "2026-11-29T09:00:00Z",
+    "oauth": null
+  },
+  "tools_total": 2,
+  "tools_pending": 0,
+  "tools_approved": 2,
+  "tools_changed": 0,
+  "clients": ["orbit"],
+  "created_at": "2026-11-29T09:00:00Z",
   "tools": [
     {
+      "tool_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+      "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
       "name": "create_ticket",
-      "description": "Open an onboarding ticket.",
-      "description_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "read_only": false,
-      "pinned_description": "Open a ticket.",
-      "pinned_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "changed": true,
-      "grants": [
+      "contract": {
+        "title": "Create ticket",
+        "description": "Open an onboarding ticket in Orbit's ticketing system for a contractor who is ready to start.",
+        "input_schema_json": "{\"type\": \"object\"}",
+        "output_schema_json": null,
+        "inputs": [
+          {
+            "name": "case_id",
+            "type": "string",
+            "required": true,
+            "description": "The Lanyard case ID",
+            "choices": []
+          }
+        ],
+        "hints": {
+          "title": null,
+          "read_only_hint": false,
+          "destructive_hint": false,
+          "idempotent_hint": true,
+          "open_world_hint": true
+        }
+      },
+      "contract_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "approved",
+      "review_status": "done",
+      "review_error": null,
+      "suggestion": {
+        "summary": "Creates an onboarding ticket in Orbit's system.",
+        "kind": "write",
+        "ai_kind": "write",
+        "confidence": "high",
+        "reason": "It creates a record in another system.",
+        "risk_flags": ["sends_personal_data"],
+        "group": "outcome",
+        "check_this": false,
+        "guard_notes": [],
+        "input_mapping": {
+          "case_id": {
+            "source": "case_field",
+            "field": "case_id"
+          }
+        },
+        "trigger": "ready",
+        "context_inputs": {},
+        "model": "gpt-5.5-mini",
+        "reviewed_at": "2026-11-29T09:06:00Z",
+        "for_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "approval": {
+        "kind": "write",
+        "group": "outcome",
+        "timeout_s": 15,
+        "rate_per_minute": 30,
+        "context_inputs": {},
+        "approved_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "approved_by": "Ravi Perera",
+        "approved_at": "2026-11-29T09:10:00Z"
+      },
+      "approved_contract": null,
+      "clients": [
         {
           "client_id": "orbit",
-          "approval": "approval_required",
-          "enabled": false,
-          "description_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "enabled": true
         }
-      ]
+      ],
+      "first_seen_at": "2026-11-29T09:05:00Z",
+      "last_seen_at": "2026-11-29T09:05:00Z"
     }
   ]
 }

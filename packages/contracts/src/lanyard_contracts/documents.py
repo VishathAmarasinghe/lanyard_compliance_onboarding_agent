@@ -9,9 +9,10 @@ it and a confidence computed by code. "Not found" is a valid answer; nothing is 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, StringConstraints, model_validator
@@ -30,6 +31,7 @@ from lanyard_contracts.common import (
     PageNumber,
     ShortText,
     Slug,
+    SupportingKind,
 )
 
 Fraction = Annotated[float, Field(ge=0, le=1)]
@@ -149,6 +151,23 @@ class PayPeriod(StrEnum):
     YEAR = "year"
 
 
+class NicSides(StrEnum):
+    """Which sides of an identity card the image shows (SPEC-37)."""
+
+    FRONT = "front"
+    BACK = "back"
+    BOTH = "both"
+
+
+class AwardStatus(StrEnum):
+    """What kind of degree evidence a page is (SPEC-37): the final certificate, a provisional
+    certificate, or the Registrar's letter confirming the degree was completed."""
+
+    FINAL = "final"
+    PROVISIONAL = "provisional"
+    COMPLETION_LETTER = "completion_letter"
+
+
 class Pay(ContractModel):
     """A pay figure from an offer or contract. Sensitive: never sent to Slack (PRD F24)."""
 
@@ -187,6 +206,29 @@ class ClearanceResultField(ExtractedField[ClearanceResult]):
 
 class PayField(ExtractedField[Pay]):
     """An extracted pay figure."""
+
+
+class IntField(ExtractedField[int]):
+    """An extracted whole number, such as a count of pages."""
+
+
+class NicSidesField(ExtractedField[NicSides]):
+    """Which sides of an identity card are shown."""
+
+
+class AwardStatusField(ExtractedField[AwardStatus]):
+    """Whether degree evidence is final, provisional or a completion letter."""
+
+
+def not_read[F: ExtractedField[Any]](cls: type[F]) -> Callable[[], F]:
+    """The default of a field added after documents were already stored: `not_found` with no
+    confidence, so an extraction stored before the field existed still loads, and reading the
+    document again fills it."""
+
+    def make() -> F:
+        return cls(status=FieldStatus.NOT_FOUND, model_confidence=0, confidence=0)
+
+    return make
 
 
 SensitiveStr = Annotated[StrField, Field(json_schema_extra=SENSITIVE)]
@@ -229,6 +271,15 @@ class NicData(ContractModel):
     sex: SexField
     address: SensitiveStr
     issue_date: DateField
+    sides_shown: NicSidesField = Field(
+        default_factory=not_read(NicSidesField),
+        description="front, back or both: the name and number are on the front, the address "
+        "and issue date on the back (SPEC-37).",
+    )
+    photo_visible: BoolField = Field(
+        default_factory=not_read(BoolField),
+        description="The holder's photo is shown and not obscured.",
+    )
 
 
 class BrpData(ContractModel):
@@ -279,6 +330,19 @@ class DegreeCertificateData(ContractModel):
     university: StrField
     award_date: DateField
     certificate_number: StrField
+    award_status: AwardStatusField = Field(
+        default_factory=not_read(AwardStatusField),
+        description="final, provisional, or completion_letter for the Registrar's letter "
+        "confirming the degree was completed (SPEC-37).",
+    )
+    completion_date: DateField = Field(
+        default_factory=not_read(DateField),
+        description="The date the degree took effect or was completed.",
+    )
+    final_certificate_expected: StrField = Field(
+        default_factory=not_read(StrField),
+        description="When the final certificate is due, as printed, e.g. 'March 2027 convocation'.",
+    )
 
 
 class PoliceClearanceData(ContractModel):
@@ -339,6 +403,21 @@ class OfferContractData(ContractModel):
     signed: BoolField
     signed_date: DateField
     pay: SensitivePay
+    pages_initialled: IntField = Field(
+        default_factory=not_read(IntField),
+        description="How many pages carry the candidate's initials.",
+    )
+    pages_total: IntField = Field(
+        default_factory=not_read(IntField), description="How many pages the contract has."
+    )
+    initialled_every_page: BoolField = Field(
+        default_factory=not_read(BoolField),
+        description="Derived by code from the initials marks, never asked of the model.",
+    )
+    esign_certificate: BoolField = Field(
+        default_factory=not_read(BoolField),
+        description="An e-signature certificate of completion is part of the document.",
+    )
 
 
 class EmergencyContactData(ContractModel):
@@ -348,6 +427,22 @@ class EmergencyContactData(ContractModel):
     name: StrField
     relationship: StrField
     phone: SensitiveStr
+    form_reference: StrField = Field(
+        default_factory=not_read(StrField),
+        description="The form's reference, for example 'TB-F-03'.",
+    )
+    agreed_to_be_named: BoolField = Field(
+        default_factory=not_read(BoolField),
+        description="The contact agreed to be named, as the form says.",
+    )
+    signed: BoolField = Field(
+        default_factory=not_read(BoolField),
+        description="The candidate signed the form's declaration.",
+    )
+    signed_date: DateField = Field(
+        default_factory=not_read(DateField),
+        description="The date beside the declaration's signature.",
+    )
 
 
 class RowIssue(ContractModel):
@@ -387,6 +482,37 @@ class JoinerRosterData(ContractModel):
     rows: list[RosterRow]
 
 
+SupportingLabel = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=60, strip_whitespace=True),
+    Field(description="A person's short label for a page Lanyard does not know."),
+]
+
+
+class SupportingDocumentData(ContractModel):
+    """A document that is filed and shown but never satisfies or fails a requirement (SPEC-37):
+    a cover letter, CV, transcript, reference or service letter, or a professional certificate.
+    Nothing but the holder's name is read: a CV's work history is not data Lanyard needs.
+
+    `kind` comes from code (the page's classification) or from a person, never from what the
+    page says about itself. `other` carries a person's label and is for people only: the reader
+    and the agent can never set it.
+    """
+
+    document_type: Literal[DocumentType.SUPPORTING_DOCUMENT] = DocumentType.SUPPORTING_DOCUMENT
+    holder_name: StrField
+    kind: SupportingKind
+    label: SupportingLabel | None = Field(default=None, description="Only with kind 'other'.")
+
+    @model_validator(mode="after")
+    def _label_only_for_other(self) -> Self:
+        if self.kind is SupportingKind.OTHER and self.label is None:
+            raise ValueError("a supporting document of kind 'other' needs a label")
+        if self.kind is not SupportingKind.OTHER and self.label is not None:
+            raise ValueError("only a supporting document of kind 'other' has a label")
+        return self
+
+
 class UnknownDocumentData(ContractModel):
     """A document Lanyard could not classify; a coordinator names it (PRD edge cases)."""
 
@@ -409,6 +535,7 @@ DocumentData = Annotated[
     | BankDetailsData
     | OfferContractData
     | EmergencyContactData
+    | SupportingDocumentData
     | JoinerRosterData
     | UnknownDocumentData,
     Field(discriminator="document_type"),
@@ -430,8 +557,21 @@ class SecurityFlag(ContractModel):
     evidence: Evidence
 
 
+class DocumentPart(ContractModel):
+    """One file's pages of a document that spans several files (SPEC-37): the photos of one
+    form sent as separate pictures."""
+
+    file_id: UUID
+    pages: list[PageNumber] = Field(min_length=1)
+
+
 class Extraction(ContractModel):
-    """One document read from a file: its pages, its typed data and any security flags."""
+    """One document read from a file: its pages, its typed data and any security flags.
+
+    A document made of several photos of one upload has `parts`, in page order; `file_id` and
+    `pages` are then its first part, so every reader of those two still works. Evidence carries
+    its own `file_id`, so a signature found on the second photo cites that photo.
+    """
 
     document_id: UUID
     file_id: UUID
@@ -442,9 +582,30 @@ class Extraction(ContractModel):
         default=1, ge=1, description="More than one means several people's documents in one file."
     )
     security_flags: list[SecurityFlag] = Field(default_factory=list)
+    parts: list[DocumentPart] = Field(
+        default_factory=list,
+        description="Set only when the document spans several files; the first is `file_id`.",
+    )
+
+    @model_validator(mode="after")
+    def _first_part_is_the_file(self) -> Self:
+        if self.parts and (
+            self.parts[0].file_id != self.file_id or self.parts[0].pages != self.pages
+        ):
+            raise ValueError("the first part must be the extraction's own file_id and pages")
+        if len({p.file_id for p in self.parts}) != len(self.parts):
+            raise ValueError("each file appears once in parts")
+        return self
+
+    @property
+    def file_ids(self) -> list[UUID]:
+        """Every file the document spans, first part first."""
+        return [p.file_id for p in self.parts] or [self.file_id]
 
 
 __all__ = [
+    "AwardStatus",
+    "AwardStatusField",
     "BBox",
     "BackgroundCheckConsentData",
     "BankDetailsData",
@@ -458,6 +619,7 @@ __all__ = [
     "DateField",
     "DegreeCertificateData",
     "DocumentData",
+    "DocumentPart",
     "DocumentType",
     "EmergencyContactData",
     "Evidence",
@@ -465,8 +627,11 @@ __all__ = [
     "ExtractedField",
     "Extraction",
     "FieldStatus",
+    "IntField",
     "JoinerRosterData",
     "NicData",
+    "NicSides",
+    "NicSidesField",
     "OfferContractData",
     "PassportData",
     "Pay",
@@ -485,5 +650,9 @@ __all__ = [
     "ShareCodeResultData",
     "SignedNdaData",
     "StrField",
+    "SupportingDocumentData",
+    "SupportingKind",
+    "SupportingLabel",
     "UnknownDocumentData",
+    "not_read",
 ]

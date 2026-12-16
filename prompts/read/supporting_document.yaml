@@ -1,0 +1,12 @@
+# The reader's field guide for one document type: supporting_document (SPEC-37).
+name: lanyard/read/supporting_document
+config:
+  role: reader
+  temperature: 0
+variants:
+  primary: |
+    Document type: supporting_document
+
+    A document the candidate sent alongside the required ones: a cover letter, CV, academic transcript, reference or service letter, or a professional certificate. Lanyard keeps it on file and needs only whose it is. Do not copy anything else from it: work history, grades, addresses and the like are not wanted. Fields:
+
+    - `holder_name`: the candidate the document is about or from, as printed (the letter's writer for a cover letter, the person the CV, transcript, reference or certificate is about). Not a referee, an employer's signatory or an addressee.

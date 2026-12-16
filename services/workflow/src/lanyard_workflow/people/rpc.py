@@ -106,6 +106,8 @@ async def _add_placement(
         start=placement.start_date,
         end=placement.end_date,
         previous_id=previous.id if previous is not None else None,
+        location=placement.location,
+        pay=placement.pay,
     )
 
 
@@ -182,7 +184,9 @@ class PeopleRpc:
             ).first()
             if row is None:
                 raise RpcRequestError("no such placement")
-            fields = request.placement_update.model_dump(exclude_none=True, mode="json")
+            fields = request.placement_update.model_dump(
+                exclude_none=True, exclude={"pay"}, mode="json"
+            )
             if "status" in fields and fields["status"] not in EDITABLE_STATUSES:
                 raise RpcRequestError("a placement can be set active, withdrawn or ended")
             start = fields.get("start_date", str(row.start_date))
@@ -192,12 +196,15 @@ class PeopleRpc:
             sets = {
                 k: v
                 for k, v in fields.items()
-                if k in ("role", "contract_type", "start_date", "end_date", "status")
+                if k in ("role", "contract_type", "start_date", "end_date", "status", "location")
             }
+            if request.placement_update.pay is not None:
+                sets.update(records.pay_columns(request.placement_update.pay))
             if sets:
                 casts = {
                     "start_date": "CAST(:start_date AS date)",
                     "end_date": "CAST(:end_date AS date)",
+                    "pay_amount": "CAST(:pay_amount AS numeric)",
                 }
                 assignments = ", ".join(f"{k} = {casts.get(k, ':' + k)}" for k in sets)
                 await conn.execute(

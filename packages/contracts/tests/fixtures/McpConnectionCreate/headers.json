@@ -1,0 +1,17 @@
+{
+  "name": "server-headers",
+  "url": "https://mcp.example.test/mcp",
+  "transport": "streamable_http",
+  "auth": {
+    "kind": "headers",
+    "headers": [
+      {
+        "name": "X-Tenant",
+        "value": "specimen"
+      },
+      {
+        "name": "X-Key"
+      }
+    ]
+  }
+}

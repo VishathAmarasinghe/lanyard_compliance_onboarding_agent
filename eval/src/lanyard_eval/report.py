@@ -6,6 +6,7 @@ Everything here is an aggregate; no extracted value or personal data is printed.
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from lanyard_eval.baseline import GateOutcome
@@ -217,6 +218,68 @@ def _redteam(extras: dict[str, Any]) -> list[str]:
     ]
 
 
+def verifier_stats(run: RunResult, m: RunMetrics) -> dict[str, Any]:
+    """The second check before Ready across a run (SPEC-34): checks, outcomes, catches (an
+    objection on a case not expected Ready), false objections (on a case expected Ready), cost
+    and mean duration. Shared by the report and the verifier bake-off."""
+    outcomes: dict[str, int] = {}
+    caught: list[str] = []
+    false_objections: list[str] = []
+    cost = 0.0
+    durations: list[int] = []
+    checked = 0
+    for result in run.cases:
+        obs = result.observation
+        for p in obs.passes:
+            record = p.verifier or {}
+            if not record or record.get("outcome") == "off":
+                continue
+            checked += 1
+            outcome = str(record.get("outcome", "?"))
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+            with contextlib.suppress(ValueError):
+                cost += float(record.get("cost_usd") or 0)
+            durations.append(int(record.get("duration_ms") or 0))
+            if not record.get("objections"):
+                continue
+            if m.expected_route.get(obs.dataset_case) == "ready":
+                false_objections.append(obs.case_key)
+            else:
+                caught.append(obs.case_key)
+    return {
+        "checked": checked,
+        "outcomes": outcomes,
+        "caught": sorted(caught),
+        "false_objections": sorted(false_objections),
+        "cost_usd": cost,
+        "mean_ms": (sum(durations) / len(durations)) if durations else None,
+    }
+
+
+def _verifier(run: RunResult, m: RunMetrics) -> list[str]:
+    """The second check before Ready (SPEC-34): what it saw, what it caught, what it cost."""
+    stats = verifier_stats(run, m)
+    if not stats["checked"]:
+        return ["The second check did not run in this run (no accepted Ready proposal, or off)."]
+    lines = [
+        "Runs only on an accepted Ready proposal; never sees the agent's reasoning (ADR-0053).",
+        "",
+        "| Measure | Value |",
+        "| --- | --- |",
+        f"| Ready proposals checked | {stats['checked']} |",
+        *[f"| Outcome: {k} | {v} |" for k, v in sorted(stats["outcomes"].items())],
+        f"| Objections on cases not expected Ready (catches) | {len(stats['caught'])} |",
+        f"| Objections on cases expected Ready (false objections) "
+        f"| {len(stats['false_objections'])} |",
+        f"| Cost of the checks | ${stats['cost_usd']:.4f} |",
+    ]
+    if stats["caught"]:
+        lines += ["", "Caught: " + ", ".join(stats["caught"])]
+    if stats["false_objections"]:
+        lines += ["", "False objections: " + ", ".join(stats["false_objections"])]
+    return lines
+
+
 def _cases(run: RunResult, m: RunMetrics, dataset: Dataset) -> list[str]:
     lines = [
         "| Case | Category | Expected | Runs | Notes |",
@@ -281,6 +344,7 @@ def render(
     body += ["## Environment", "", *_environment(metrics, extras), ""]
     if comparison_md:
         body += ["## With and without the knowledge base (rule value)", "", comparison_md, ""]
+    body += ["## Second check before Ready", "", *_verifier(run, metrics), ""]
     body += ["## Security cases (through intake)", "", *_security(metrics), ""]
     isolation = extras.get("api_isolation") or {}
     if isolation:
@@ -311,4 +375,4 @@ def render(
     return "\n".join(header + body).rstrip() + "\n"
 
 
-__all__ = ["render"]
+__all__ = ["render", "verifier_stats"]

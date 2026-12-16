@@ -38,6 +38,7 @@ class Runtime:
     db: Database
     qdrant: AsyncQdrantClient
     layer: ModelLayer
+    parser: DoclingParser
     ingestor: PolicyIngestor
     entities: EntityIndexer
 
@@ -53,15 +54,21 @@ async def open_runtime(settings: IngestionSettings | None = None) -> AsyncIterat
             await verify_embedding_stamps(qdrant, dense.stamp)
             template = CollectionTemplate(dense.stamp)
             sparse = Bm25Encoder(cache_dir=settings.fastembed_cache_dir)
+            parser = DoclingParser(
+                artifacts_path=settings.docling_artifacts_path,
+                table_mode=settings.docling_table_mode,
+            )
             ingestor = PolicyIngestor(
                 db=db,
                 collections=policy_collections(qdrant, template),
-                parser=DoclingParser(artifacts_path=settings.docling_artifacts_path),
+                parser=parser,
                 headers=ChunkHeaderWriter(
                     layer,
                     prompts_dir=settings.prompts_dir,
                     concurrency=settings.header_concurrency,
                     max_document_tokens=settings.max_document_tokens,
+                    window_tokens=settings.header_window_tokens,
+                    max_wait_s=settings.header_max_wait_s,
                 ),
                 dense=dense,
                 sparse=sparse,
@@ -74,7 +81,7 @@ async def open_runtime(settings: IngestionSettings | None = None) -> AsyncIterat
                 sparse=sparse,
                 retired_versions_kept=settings.retired_versions_kept,
             )
-            yield Runtime(settings, db, qdrant, layer, ingestor, entities)
+            yield Runtime(settings, db, qdrant, layer, parser, ingestor, entities)
     finally:
         await qdrant.close()
         await db.dispose()

@@ -134,7 +134,9 @@ services:
       scan: {}
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # A plain TCP check on the AMQP port. `rabbitmq-diagnostics` boots an Erlang VM per probe:
+      # about 0.6 of a core every 10 s, and over 5 s on a busy host, so it flapped unhealthy.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5672"]
       start_period: 40s
 
   # Loads deploy/rabbitmq/definitions.json and creates one user per service, then exits.

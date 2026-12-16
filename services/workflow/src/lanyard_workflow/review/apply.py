@@ -7,14 +7,25 @@ graph's decide node calls this in one transaction. It returns where the graph go
 
 - `decide_reasons`: Ready, Client sign-off, or Waiting with requests (`review.decide`).
 - `ask_for_more`: Waiting on candidate, with a drafted request for the items.
-- `withdraw`, `reject`: Closed with the reason (the placement is withdrawn).
+- `withdraw`, `reject`: Closed with the reason (the placement is withdrawn); the client's mapped
+  MCP actions on close are planned (SPEC-32).
+- `run_client_action`: one of the client's mapped MCP actions, now (Run now, or a confirmed
+  copilot card; SPEC-32), through the outbox and approvals; on a closed case too.
 - `assign_placement`: triage resolved. The case becomes the placement's case and is checked
   again (`checking`), or, when the placement already has an open case, its files join that case
   and this one closes (`closed`).
 - `set_document_type`: the document is read again with that type (`checking`).
+- `file_as_supporting`: an unknown document is filed as a supporting document of the kind a
+  person chose; no re-read, then a gate pass (`regate`). The `document_filed` event keeps the
+  agent's suggestion beside the person's answer (SPEC-37).
+- `leave_document_unknown`: the person's answer to a suggestion is recorded; nothing changes.
 - `correct_field`: one value changed, the dependent checks re-run, then a gate pass (`regate`).
 - `record_rtw_check`: the coordinator's official check recorded, then a gate pass (`regate`).
 - `reopen`: a Closed case is checked again, unless retention deleted its files (`checking`).
+- `rescan_document`: one document's reading is superseded, so the next pass reads it again
+  (`checking`); the other readings stay (SPEC-35).
+- `rescan_case`: the case is checked again (`checking`). `recheck` keeps every reading;
+  `reread` supersedes them all, so every live document is read again (SPEC-35).
 
 `stay` means the case waits where it is. A `review_applied` event records the outcome, so a
 node that runs again returns the same answer and repeats nothing.
@@ -35,11 +46,17 @@ from lanyard_contracts.review import (
     AssignPlacement,
     CorrectField,
     DecideReasons,
+    FileAsSupporting,
+    LeaveDocumentUnknown,
     RecordRtwCheck,
     RejectCase,
     ReopenCase,
+    RescanCase,
+    RescanDocument,
+    RescanMode,
     ReviewDecision,
     RtwResult,
+    RunClientAction,
     SetDocumentType,
     Withdraw,
 )
@@ -51,6 +68,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lanyard_workflow import cases
+from lanyard_workflow.actions import client_actions
+from lanyard_workflow.actions.writer import write_actions
 from lanyard_workflow.gate.inputs import client_settings
 from lanyard_workflow.gate.rules import RequestItem
 from lanyard_workflow.lanes import lane_queue
@@ -204,6 +223,12 @@ async def apply_review(
     key = f"review:{review_id}"
     kind = decision.kind
 
+    if isinstance(decision, RunClientAction):
+        # Run now, or a confirmed copilot card (SPEC-32): one mapped MCP action through the
+        # outbox. It may run on a closed case too (a cancellation after a withdrawal).
+        await _run_client_action(conn, case, decision.action_id, review_id, actor)
+        return await _record_applied(conn, case_id, review_id, kind, _stay(case.state))
+
     if case.state is CaseState.CLOSED and not isinstance(decision, ReopenCase):
         return await _record_applied(conn, case_id, review_id, kind, "stay", ignored="closed")
 
@@ -254,6 +279,7 @@ async def apply_review(
             actor=actor,
             placement_status="withdrawn",
         )
+        await _closing_actions(conn, case)
         return await _record_applied(conn, case_id, review_id, kind, "closed")
 
     if isinstance(decision, RejectCase):
@@ -266,6 +292,7 @@ async def apply_review(
             actor=actor,
             placement_status="withdrawn",
         )
+        await _closing_actions(conn, case)
         return await _record_applied(conn, case_id, review_id, kind, "closed")
 
     if isinstance(decision, AssignPlacement):
@@ -274,6 +301,14 @@ async def apply_review(
 
     if isinstance(decision, SetDocumentType):
         next_node = await _set_document_type(conn, case, decision, actor=actor)
+        return await _record_applied(conn, case_id, review_id, kind, next_node)
+
+    if isinstance(decision, FileAsSupporting | LeaveDocumentUnknown):
+        next_node = await _answer_suggestion(conn, case, decision, review_id=review_id, actor=actor)
+        return await _record_applied(conn, case_id, review_id, kind, next_node)
+
+    if isinstance(decision, RescanDocument | RescanCase):
+        next_node = await _rescan(conn, case, decision, actor=actor)
         return await _record_applied(conn, case_id, review_id, kind, next_node)
 
     if isinstance(decision, CorrectField):
@@ -398,6 +433,56 @@ async def apply_review(
     raise LookupError(f"unknown decision {kind}")  # pragma: no cover - the union is closed
 
 
+async def _closing_actions(conn: AsyncConnection, case: cases.CaseRow) -> None:
+    """The client's mapped MCP actions on close (SPEC-32): a cancelled ticket, a revoked badge.
+    A security issue freezes them like every outbound action (R15-1)."""
+    if await _security(conn, case.id):
+        return
+    settings = await client_actions.client_settings(conn, case.client_id)
+    notes: list[str] = []
+    planned = await client_actions.plan_closing(
+        conn, case.id, case.client_id, settings, case.version, notes
+    )
+    if planned:
+        counts = await write_actions(conn, case, planned)
+        await cases.append_event(
+            conn,
+            case,
+            "actions_planned",
+            f"{counts['queued']} closing action(s) queued, "
+            f"{counts['awaiting_approval']} waiting for approval",
+            payload={"actions": [{"key": a.key, "mode": a.mode.value} for a in planned]},
+        )
+    for note in notes:
+        await cases.append_event(conn, case, "client_action_skipped", note[:500])
+
+
+async def _run_client_action(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    action_id: str,
+    review_id: uuid.UUID,
+    actor: str,
+) -> None:
+    settings = await client_actions.client_settings(conn, case.client_id)
+    outcome = await client_actions.plan_on_request(
+        conn, case.id, case.client_id, settings, action_id, review_id
+    )
+    if isinstance(outcome, str):
+        await cases.append_event(conn, case, "client_action_refused", outcome[:500], actor=actor)
+        return
+    counts = await write_actions(conn, case, [outcome])
+    waiting = counts["awaiting_approval"] > 0
+    await cases.append_event(
+        conn,
+        case,
+        "client_action_requested",
+        f"{outcome.summary}: " + ("waiting for approval" if waiting else "queued"),
+        actor=actor,
+        payload={"key": outcome.key, "action_id": action_id, "mode": outcome.mode.value},
+    )
+
+
 async def _decide_reasons(
     conn: AsyncConnection,
     case: cases.CaseRow,
@@ -441,6 +526,26 @@ async def _decide_reasons(
             reason_codes=[reason.code],
             field_path=f"reason:{reason.code}:{packet.index(reason)}",
         )
+        if item.copilot is not None and not item.copilot.followed:
+            # The reviewer went against the copilot's suggestion: the most useful cases for the
+            # evaluation set (SPEC-35).
+            await add_candidate(
+                conn,
+                tenant_id=case.tenant_id,
+                case_id=case.id,
+                review_id=review.id,
+                kind="copilot_disagreement",
+                original={
+                    "code": reason.code,
+                    "citations": reason.citations,
+                    "suggestion": item.copilot.suggestion.value,
+                    "action_id": str(item.copilot.action_id),
+                },
+                corrected=json.loads(item.model_dump_json(exclude={"copilot"})),
+                reviewer_id=review.reviewer_id,
+                reason_codes=[reason.code],
+                field_path=f"copilot:{reason.code}:{packet.index(reason)}",
+            )
     final = await apply_route(
         conn,
         case.id,
@@ -628,5 +733,215 @@ async def _set_document_type(
             "file_id": str(row.file_id),
             "document_type": decision.document_type.value,
         },
+    )
+    return "checking"
+
+
+FILED_NAMESPACE = uuid.UUID("3b0f6a52-8d1e-4c7a-9f25-6e0c1d2a7b48")
+
+
+async def _latest_suggestion(
+    conn: AsyncConnection, case_id: str, document_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """The agent's suggestion for this document in the latest pass, if it made one."""
+    row = (
+        await conn.execute(
+            text(
+                "SELECT payload -> 'pass_summary' -> 'proposal' -> 'document_suggestions' AS items "
+                "FROM case_events "
+                "WHERE case_id = :case AND type = 'checking_finished' ORDER BY seq DESC LIMIT 1"
+            ),
+            {"case": case_id},
+        )
+    ).first()
+    for item in (row.items if row is not None else None) or []:
+        if str(item.get("document_id")) == str(document_id):
+            return {k: item.get(k) for k in ("label", "kind", "sensitive")}
+    return None
+
+
+async def _answer_suggestion(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    decision: FileAsSupporting | LeaveDocumentUnknown,
+    *,
+    review_id: uuid.UUID,
+    actor: str,
+) -> str:
+    """A person's answer to an unknown document (SPEC-37). Filing writes a new reading of the
+    same document as a supporting document (the old one is superseded, nothing is read
+    again), so the gate's UNKNOWN_DOCUMENT no longer cites it. Every answer is recorded with
+    the suggestion it answered: the data a later spec uses to grow the list of kinds."""
+    from lanyard_contracts.common import DocumentType
+    from lanyard_contracts.documents import (
+        Extraction,
+        StrField,
+        SupportingDocumentData,
+        not_read,
+    )
+
+    row = (
+        await conn.execute(
+            text(
+                """
+                SELECT d.file_id, d.document_type, x.id AS extraction_id, x.data
+                  FROM documents d
+                  LEFT JOIN extractions x ON x.document_id = d.id AND x.superseded_at IS NULL
+                 WHERE d.id = :id AND d.case_id = :case AND d.deleted_at IS NULL
+                 ORDER BY x.created_at DESC NULLS LAST LIMIT 1
+                """
+            ),
+            {"id": decision.document_id, "case": case.id},
+        )
+    ).first()
+    if row is None or row.data is None or row.document_type != DocumentType.UNKNOWN.value:
+        await cases.append_event(
+            conn,
+            case,
+            "document_filing_refused",
+            "Not filed: that document is not an unknown document on this case",
+            actor=actor,
+            payload={"document_id": str(decision.document_id)},
+        )
+        return _stay(case.state)
+    suggestion = await _latest_suggestion(conn, case.id, decision.document_id)
+    payload: dict[str, Any] = {
+        "document_id": str(decision.document_id),
+        "file_id": str(row.file_id),
+        "suggestion": suggestion,
+        "answer": decision.kind,
+        "review_id": str(review_id),
+    }
+    if isinstance(decision, LeaveDocumentUnknown):
+        await cases.append_event(
+            conn,
+            case,
+            "document_filed",
+            "A person left a document unknown",
+            actor=actor,
+            payload=payload,
+        )
+        return _stay(case.state)
+
+    old = Extraction.model_validate(row.data)
+    filed = old.model_copy(
+        update={
+            "data": SupportingDocumentData(
+                holder_name=not_read(StrField)(),
+                kind=decision.supporting_kind,
+                label=decision.label,
+            ),
+        }
+    )
+    new_id = uuid.uuid5(FILED_NAMESPACE, f"{review_id}:{decision.document_id}")
+    await conn.execute(
+        text("UPDATE extractions SET superseded_at = now() WHERE id = :id"),
+        {"id": row.extraction_id},
+    )
+    await conn.execute(
+        text(
+            """
+            INSERT INTO extractions (id, tenant_id, document_id, case_id, run_id, schema_version,
+                                     data, confidence)
+            SELECT :new, tenant_id, document_id, case_id, run_id, schema_version,
+                   CAST(:data AS jsonb), NULL
+              FROM extractions WHERE id = :old
+            ON CONFLICT (id) DO NOTHING
+            """
+        ),
+        {"new": new_id, "old": row.extraction_id, "data": filed.model_dump_json()},
+    )
+    await conn.execute(
+        text("UPDATE documents SET document_type = :type WHERE id = :id"),
+        {"type": DocumentType.SUPPORTING_DOCUMENT.value, "id": decision.document_id},
+    )
+    payload.update(
+        supporting_kind=decision.supporting_kind.value,
+        label=decision.label,
+        extraction_id=str(new_id),
+    )
+    what = decision.label or decision.supporting_kind.value.replace("_", " ")
+    await cases.append_event(
+        conn,
+        case,
+        "document_filed",
+        f"A person filed a document as supporting: {what}"[:500],
+        actor=actor,
+        payload=payload,
+    )
+    return "regate"
+
+
+RESCAN_STATES = (CaseState.WAITING_ON_CANDIDATE, CaseState.NEEDS_REVIEW, CaseState.READY)
+
+
+async def _rescan(
+    conn: AsyncConnection,
+    case: cases.CaseRow,
+    decision: RescanDocument | RescanCase,
+    *,
+    actor: str,
+) -> str:
+    """Check the case again (SPEC-35). The API refuses the states below; a decision that arrives
+    after the case moved on is refused here too, so a stale rescan never interrupts a run."""
+    if case.state not in RESCAN_STATES:
+        await cases.append_event(
+            conn,
+            case,
+            "rescan_refused",
+            f"Not checked again: the case is {case.state.value.replace('_', ' ')}",
+        )
+        return _stay(case.state)
+    if isinstance(decision, RescanDocument):
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT file_id, document_type FROM documents "
+                    "WHERE id = :id AND case_id = :case AND deleted_at IS NULL"
+                ),
+                {"id": decision.document_id, "case": case.id},
+            )
+        ).first()
+        if row is None:
+            await cases.append_event(
+                conn, case, "rescan_refused", "Not read again: that document is not on this case"
+            )
+            return _stay(case.state)
+        await conn.execute(
+            text(
+                "UPDATE extractions SET superseded_at = now() "
+                "WHERE document_id = :id AND superseded_at IS NULL"
+            ),
+            {"id": decision.document_id},
+        )
+        summary = (
+            f"A person asked to read the {str(row.document_type).replace('_', ' ')} again: "
+            f"{decision.reason}"
+        )
+        payload: dict[str, Any] = {
+            "document_id": str(decision.document_id),
+            "file_id": str(row.file_id),
+            "reason": decision.reason,
+        }
+    else:
+        payload = {"mode": decision.mode.value, "reason": decision.reason}
+        if decision.mode is RescanMode.REREAD:
+            superseded = await conn.execute(
+                text(
+                    """
+                    UPDATE extractions x SET superseded_at = now()
+                      FROM documents d
+                     WHERE d.id = x.document_id AND d.case_id = :case
+                       AND d.deleted_at IS NULL AND x.superseded_at IS NULL
+                    """
+                ),
+                {"case": case.id},
+            )
+            payload["readings_superseded"] = int(getattr(superseded, "rowcount", 0) or 0)
+            summary = f"A person asked to read every document again: {decision.reason}"
+        else:
+            summary = f"A person asked to check the case again: {decision.reason}"
+    await cases.append_event(
+        conn, case, "rescan_requested", summary[:500], actor=actor, payload=payload
     )
     return "checking"

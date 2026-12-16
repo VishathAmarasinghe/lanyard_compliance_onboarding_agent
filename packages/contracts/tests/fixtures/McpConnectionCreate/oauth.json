@@ -1,0 +1,11 @@
+{
+  "name": "server-oauth",
+  "url": "https://mcp.example.test/mcp",
+  "transport": "streamable_http",
+  "auth": {
+    "kind": "oauth",
+    "client_id": null,
+    "client_secret": null,
+    "scopes": "tickets.write"
+  }
+}

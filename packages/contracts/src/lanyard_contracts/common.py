@@ -160,8 +160,36 @@ class DocumentType(StrEnum):
     BANK_DETAILS = "bank_details"
     OFFER_CONTRACT = "offer_contract"
     EMERGENCY_CONTACT = "emergency_contact"
+    SUPPORTING_DOCUMENT = "supporting_document"
     JOINER_ROSTER = "joiner_roster"
     UNKNOWN = "unknown"
+
+
+NOT_REQUIREMENT_TYPES: frozenset[DocumentType] = frozenset(
+    {DocumentType.UNKNOWN, DocumentType.JOINER_ROSTER, DocumentType.SUPPORTING_DOCUMENT}
+)
+"""Types no requirement may name or accept: an unknown page, a roster, a supporting document
+(SPEC-37). A supporting document is filed and shown, and never satisfies or fails an item."""
+
+
+class SupportingKind(StrEnum):
+    """What a supporting document is (SPEC-37). A closed list kept in code, so page text can
+    never add to it. The reader and the agent may set the first six; only a person may set
+    `other`, with a short label of their own."""
+
+    COVER_LETTER = "cover_letter"
+    CV = "cv"
+    ACADEMIC_TRANSCRIPT = "academic_transcript"
+    REFERENCE_LETTER = "reference_letter"
+    SERVICE_LETTER = "service_letter"
+    PROFESSIONAL_CERTIFICATE = "professional_certificate"
+    OTHER = "other"
+
+
+MACHINE_SUPPORTING_KINDS: frozenset[SupportingKind] = frozenset(SupportingKind) - {
+    SupportingKind.OTHER
+}
+"""The kinds Lanyard may set by itself; `other` is for people only."""
 
 
 class ActionType(StrEnum):

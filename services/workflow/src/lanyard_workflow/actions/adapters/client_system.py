@@ -1,11 +1,14 @@
-"""`update_client_system`: a call to an allow-listed tool on the client's MCP server, such as
-Orbit's `create_ticket` (SPEC-19 commit 6, R19-3).
+"""`update_client_system`: a mapped MCP write action on a client's system, such as Orbit's
+`create_ticket` (SPEC-19 commit 6, SPEC-32 section 7).
 
-The gateway checks the client's grant and the tool's pinned description before every call, and
-bounds it with a timeout and a few quick retries. Outcomes, for the action runner:
+The arguments were built by code from the client's mapping when the action was planned; no
+model wrote them (rule 8). The gateway checks the tool's approval, pin, kind and the client's
+switch before every call, and bounds it with a timeout and a few quick retries. Outcomes, for
+the action runner:
 
-- the server could not be reached: `NotPerformed` (nothing happened; safe to retry);
-- the tool is not allowed, or its description changed: a permanent refusal, nothing called;
+- the server could not be reached, its sign-in needs renewing, or the tool's rate limit is
+  used up: `NotPerformed` (nothing happened; safe to retry later);
+- the tool is not approved or switched on, or it changed: a permanent refusal, nothing called;
 - the tool said it failed: a permanent refusal (a retry would repeat the same call);
 - anything after the request was sent: unknown, and the next attempt reconciles.
 
@@ -27,8 +30,9 @@ from lanyard_workflow.actions.adapters.base import (
     CaseContext,
     NotPerformed,
 )
-from lanyard_workflow.mcp.gateway import McpGateway
-from lanyard_workflow.mcp.transport import ServerUnreachable, ToolError, ToolResult
+from lanyard_workflow.mcp.auth import SecretsUnavailable
+from lanyard_workflow.mcp.gateway import McpGateway, RateLimited
+from lanyard_workflow.mcp.transport import AuthFailed, ServerUnreachable, ToolError, ToolResult
 
 
 class ToolRefused(PermanentError):  # noqa: N818 - reads as a refusal
@@ -37,7 +41,10 @@ class ToolRefused(PermanentError):  # noqa: N818 - reads as a refusal
 
 def _result(result: ToolResult) -> AdapterResult:
     data = result.structured or {}
-    external = data.get("ticket_id") or data.get("id")
+    external = next(
+        (data[k] for k in ("ticket_id", "id", "record_id", "reference", "key") if data.get(k)),
+        None,
+    )
     details = {"result": result.text[:300]} if result.text else {}
     if data.get("created") is False:
         details["note"] = "the ticket already existed for this action"
@@ -60,14 +67,15 @@ class ClientSystemAdapter:
         try:
             return await self._gateway.call(
                 ctx.tenant_id,
-                connection_id=action.connection_id,
                 client_id=case.client_id,
+                caller="action",
+                connection_id=action.connection_id,
                 tool_name=action.tool_name,
                 arguments={k: v for k, v in action.arguments.items() if v is not None},
                 case_id=ctx.case_id,
                 idempotency_key=ctx.idempotency_key,
             )
-        except ServerUnreachable as error:
+        except (ServerUnreachable, RateLimited, AuthFailed, SecretsUnavailable) as error:
             raise NotPerformed(str(error)) from None
         except ToolError as error:
             raise ToolRefused(str(error)) from None

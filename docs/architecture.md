@@ -225,6 +225,8 @@ The model plans and calls typed tools inside the middleware's budgets; its propo
 - Enforces budgets, records the trace, checks every citation and validates the final proposal against its schema.
 - Virus scanning is not a tool; files reach the agent only after the scan.
 
+**Other agents on the same model layer.** The knowledge test agent (SPEC-31, ADR-0048) and the case copilot (SPEC-35, ADR-0054) are base LangChain agents in the `WORKFLOW_ROLE=knowledge` process, with the same middleware budgets and fallback. Neither has a tool that changes anything: the copilot's `propose_*` tools store cards that only a person's Confirm can run, through the API's own handlers (human-in-the-loop section). The case scope reaches the copilot's tools through LangChain's runtime context, never as a model argument.
+
 **Tool registry.** Every tool is declared once with: name, description (a prompt, versioned), input and output schemas (Pydantic), risk level, approval rule, timeout, retry policy, the clients it is enabled for, and a version.
 
 | Tool | Kind | What it does |
@@ -258,7 +260,7 @@ Actions such as `save_record`, `send_email`, `notify_slack`, `append_sheet_row` 
 | `ToolErrorMiddleware` | Tool exceptions become messages the model can act on |
 | `ToolRetryMiddleware` | Scoped to read-only tools |
 | `ContextEditingMiddleware` | Clears older tool outputs on long runs |
-| `HumanInTheLoopMiddleware` | Interrupts any write-capable MCP tool exposed to the agent; read tools set to `False` |
+| `HumanInTheLoopMiddleware` | Every tool set to `False`: no write tool reaches the agent. MCP write tools run only as mapped actions through the outbox (ADR-0051) |
 | Our own: tenant context, degraded-mode flag, citation guard | Inject IDs; record fallback use; reject reasons that cite nothing retrieved |
 
 Starting budgets live in config and are tuned from evaluation runs: a cap on model calls, tool calls, wall-clock time and cost per run.
@@ -339,12 +341,16 @@ class Field(BaseModel, Generic[T]):
 
 Document schemas at launch: passport, NIC, BRP, right-to-work share code result, degree certificate, police clearance, signed NDA, background-check consent and bank details form. A new type is a new schema plus its checks (section 19).
 
+**Supporting documents (ADR-0057).** A cover letter, CV, academic transcript, reference or service letter or professional certificate is a `supporting_document` with its kind: filed and shown, never a requirement, and never a reason for review. Only a person may file a page as `other`, with a label. For a page that stays unknown, the agent suggests what it is and a person confirms; the gate still sends the case to review.
+
 **Computed confidence.** The model's own score is only a starting point. Code checks move it: valid MRZ check digits or a NIC whose encoded birth date matches raise it; a failed check, a weak name match across documents, an ambiguous date or a blurry image caps it. Thresholds are set per field and per client from the evaluation set (section 15).
 
 | Messy input | What Lanyard does |
 | --- | --- |
 | Skewed phone photo, HEIC | Normalised during the scan; read by the vision model; image quality feeds confidence |
 | One PDF holding several documents | Pages classified and split into separate documents |
+| A form photographed one page per photo | The upload's photos are read as one set; pages join only on a page label, form reference or running header; one document with `parts` |
+| Pages a reviewer checks by eye | NIC sides shown, degree award status, contract initials on every page and a form's signed declaration are read with evidence or `not_found` |
 | One file with two people's documents | Several identities detected; case goes to Needs review |
 | Password-protected PDF | `scan.failed` as encrypted; the candidate is asked for an open copy |
 | File named "passport" that holds a NIC | Content wins; the mismatch is noted on the case |
@@ -479,6 +485,7 @@ Prompts are generic, structured and released like code: written and reviewed in 
 | `lanyard/draft/candidate-request` | `draft_email` | Primary, fallback |
 | `lanyard/rag/chunk-context` | Ingestion worker | Primary |
 | `lanyard/judge/reason-clarity` | Online evaluator | One |
+| `lanyard/verifier/system` | Second check before Ready (SPEC-34) | Primary |
 
 **How versions work.** Each save in Langfuse is a new, immutable version; labels such as `staging` and `production` point at one version each. Each prompt's config holds its model and parameters, so a model change is a prompt version like any other. Workers fetch by label with a 60-second cache. A copy of the last approved version is bundled into each image and used only if Langfuse is unreachable and nothing is cached; that run is degraded.
 
@@ -501,7 +508,7 @@ People decide at two levels: whole cases pause for review or sign-off, and singl
 | Level | Mechanism | Used for |
 | --- | --- | --- |
 | Case (hours or days) | LangGraph `interrupt()` in the review and sign-off nodes; Postgres checkpointer; thread ID = case ID; resumed with `Command(resume=decision)` | Needs review, Client sign-off |
-| Action (one call) | An approval request from the workflow's act step; in the agent, `HumanInTheLoopMiddleware` guards any write-capable MCP tool | Emails to candidates or client HR, writes to a client's system |
+| Action (one call) | An approval request from the workflow's act step; MCP write tools only as mapped actions, never in the agent (ADR-0051) | Emails to candidates or client HR, writes to a client's system |
 
 Implementation rules from the LangGraph docs:
 
@@ -516,7 +523,7 @@ Implementation rules from the LangGraph docs:
 | Sign-off request to client HR | — | — | Approve |
 | Slack notification | Automatic | Automatic | Automatic |
 | Spreadsheet row | Automatic | — | — |
-| Ticket in client system (MCP) | — | Automatic after Ready | — |
+| Client system action (MCP, mapped) | — | Approval required unless the client's action runs on its own | — |
 | Save record | Automatic | Automatic | Automatic |
 
 Approval rules are client settings, so a client can later move templated reminders to automatic.
@@ -540,6 +547,10 @@ Approval rules are client settings, so a client can later move templated reminde
 - The screen states plainly what the agent could not verify, and whether the run was degraded.
 - Each decision is structured (approve, edit or reject plus a reason code). It becomes a Langfuse score and a candidate for the evaluation dataset.
 
+**Second check before Ready.** When the agent proposes Ready, a separate model (the `verifier` role: a different model from the agent's, with the other provider as its fallback) reads the same evidence, built in code from the run's readings, checks and retrieved clauses, and looks only for reasons the case should not be Ready. It never sees the agent's reasoning, reasons or route, and it is a step of the checking pass, not part of the agent. An objection survives only if it cites the evidence it was given; each one is a `VERIFIER_OBJECTION` reason, and a check that cannot run is `VERIFIER_UNAVAILABLE`, so the case is not Ready. `VERIFIER_MODE` starts in `shadow` (record, change nothing) and moves to `enforce` by owner decision (SPEC-34, ADR-0053).
+
+**The case copilot: it proposes, a person confirms.** On the case page and the review screen a person can ask the case in plain words (SPEC-35, ADR-0054). The copilot is a second, read-only agent with the case's record, its policies and the run trail as tools; it may also *propose* any action the person could take on that case (a rescan, reading one document again, a correction, asking for more, a message decision, a reason decision). A proposal is a card and changes nothing. The person's Confirm runs it through the same API handler as the page's button, with their own role and client access, on the case version the card was proposed on; a stale card is refused. A suggested reason decision only fills that one reason on the review form, and the reviewer still submits the form, so there is still no "approve all" and no decision the reviewer did not make. Each suggestion seen is recorded with the decision, and a decision against it becomes an evaluation candidate.
+
 **Thresholds.** For each field, the threshold is the one that gives the highest automatic-approval rate with zero wrong-Ready on the evaluation set. Northbank ignores thresholds, since it never approves automatically. A sample of automatic approvals (5% to start, for Lumio) still goes to a reviewer, which is how wrong-Ready is measured in production.
 
 ## Data architecture
@@ -562,7 +573,7 @@ Postgres is the system of record for cases, decisions and settings; Qdrant holds
 | `outbox`, `inbox` | Messages to publish; message IDs already handled | `idempotency_key` (unique), `status`, `external_id` |
 | `batches` | Roster imports | `client_id`, `row_count`, `status` |
 | `knowledge_documents`, `index_versions` | Registry for retrieval | `client_id`, `version`, `effective_date`, `active`, `collection` |
-| `tools`, `tool_enablement`, `mcp_connections` | Tool registry, per-client switches, MCP servers | `risk`, `approval`, `allowed_tools`, secret reference |
+| `tools`, `tool_enablement`, `mcp_connections`, `mcp_tools`, `mcp_calls`, `mcp_client_tokens` | Tool registry, one switch table for built-in and MCP tools (`tool_ref`), MCP servers with sealed secrets, discovered tools with the AI review and the pinned approval, every call, tokens for Lanyard's own MCP server | `risk`, `approval`, `tool_ref`, `contract_sha256`, `approved_sha256` |
 | `prompt_releases` | Prompt versions that passed the gate | `name`, `version`, `eval_run_id` |
 | `scheduled_jobs` | Timers waiting to fire | `case_id`, `fire_at`, `kind` |
 | `audit_log` | Security-relevant actions | `actor`, `action`, `target`, `at` |
@@ -646,7 +657,7 @@ The web app is a Next.js App Router project built with shadcn/ui. It talks only 
 | Rules | `/admin/clients/[id]/rules` | Compliance lead | Required items per contract type, with versions |
 | Knowledge | `/admin/knowledge` | Compliance lead | Upload policies, versions, active flag, ingestion status, a test search |
 | Tools | `/admin/tools` | Admin | Registry, per-client enablement, risk and approval |
-| MCP connections | `/admin/mcp` | Admin | Add a server, discover its tools, allow-list them per client |
+| MCP connections | `/admin/mcp` | Admin | Add any server, sign in, discover, read the AI review, approve; tokens for outside assistants |
 | Users | `/admin/users` | Admin | Accounts and roles |
 | Sign-off | `/signoff/[token]` | Client HR, no account | Case summary and permitted documents; approve or reject |
 
@@ -668,7 +679,8 @@ The web app is a Next.js App Router project built with shadcn/ui. It talks only 
 | `POST`, `GET /admin/knowledge`; `PATCH /admin/knowledge/{id}` | Upload, list, activate policy versions | Compliance lead |
 | `POST /admin/knowledge/search` | Test a retrieval query | Compliance lead |
 | `GET /admin/tools`; `PUT /admin/tools/{name}/enablement` | Tool registry and switches | Admin |
-| `POST /admin/mcp`; `POST /admin/mcp/{id}/discover`; `PUT /admin/mcp/{id}/allowlist` | MCP connections | Admin |
+| `GET/POST /admin/mcp`; `GET/PATCH/DELETE /admin/mcp/{id}`; `POST /admin/mcp/{id}/discover`, `/review`, `/tools/approve`, `/tools/approve-suggested`, `/tools/decline`, `/oauth/start`; `GET /admin/mcp/oauth/callback`; `PUT /admin/mcp/{id}/enablement`, `/admin/mcp/tools/{id}/enablement`; `/admin/mcp/client-tokens` | MCP connections (SPEC-32) | Admin |
+| `GET /cases/{id}/client-actions`; `POST /cases/{id}/client-actions/{action}/run` | A client's mapped MCP actions on a case | Coordinator, lead, admin |
 | `GET`, `POST /signoff/{token}` | Client sign-off | Client HR |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness | Deploy scripts, Caddy |
 
@@ -680,7 +692,7 @@ A new client, a new rule and a new MCP connection need no code at all. A new too
 | --- | --- | --- | --- |
 | New client | Admin screens + policy upload | None | Its evaluation cases pass before automation is switched on |
 | New or changed rule | Rule set (versioned) + policy document | None | Evaluation cases for that rule |
-| New MCP connection | Admin, MCP connections | None | Tool discovery + allow-list review |
+| New MCP connection | Admin, MCP connections | None | Discovery, the AI review, an admin's approval, per-client switches |
 | New tool | `tools/` module + registry decorator | One module | Unit, contract and trajectory tests |
 | New document type | Schema in `packages/contracts`, a reader prompt, its checks | One schema + checks | Extraction evaluation cases |
 | New hand-off target | An `ActionAdapter` implementation | One adapter | Contract test against a fake |
@@ -689,12 +701,12 @@ A new client, a new rule and a new MCP connection need no code at all. A new too
 **Add a client.**
 
 1. An admin creates the client: country, automatic approval, approval rules, timers, thresholds and hand-off actions.
-2. The compliance lead defines its rule set per contract type; country and agency layers are inherited.
+2. The compliance lead defines its rule set per contract type; country and agency layers are inherited. Once the client's policy is indexed (step 3), they may ask for a draft instead of typing it (SPEC-36, ADR-0055): a read-only agent drafts each requirement with the clause it cites, code checks every quote, every number (a fixed months-to-days table) and that nothing is looser than an inherited item, and a code-built diff and backtest (synthetic boundary readings through the gate's own item rules, and the client's past readings replayed) show what the draft would change. The lead edits and saves it through the same rules form; saving is the approval.
 3. Policy documents are uploaded, scanned and ingested into a new `policies__<client>` collection created from the shared template.
 4. Tools are enabled for the client, and an MCP server connected if it has one.
 5. Evaluation cases are added for the client. Automation stays off until they pass.
 
-**Change a rule.** A new rule set version gets an effective date. Each case records the rule set version it started under, so a running case is never judged by rules that did not exist when it began.
+**Change a rule.** A higher layer's item with the same ID as a lower one replaces it and may only be stricter, field by field (age limit, pending day, accepted types, contract types, required checks, the coordinator's verification); the API refuses a looser save and names the field. A new rule set version gets an effective date. Each case records the rule set version it started under, so a running case is never judged by rules that did not exist when it began.
 
 **Add a tool: `check_public_holiday`** (the live extension in the demo).
 
@@ -718,12 +730,12 @@ def check_public_holiday(args: HolidayQuery, ctx: ToolContext) -> HolidayResult:
 3. Add tests: known Poya dates, the contract, and a trajectory case whose start date falls after a Poya day.
 4. Deploy, then enable it for Lumio and Orbit in the Tools screen. No prompt changes: the description tells the agent when to use it.
 
-**Add an MCP connection.**
+**Add an MCP connection** (SPEC-32, ADR-0050, ADR-0051).
 
-1. An admin registers the server: URL, transport (streamable HTTP), and a reference to its credential in the secret store.
-2. Lanyard discovers its tools and shows each description for review.
-3. The admin allow-lists tools per client and sets risk and approval. Write tools default to "approval required".
-4. Approved descriptions are pinned by hash. If the server changes a description, the tool is disabled until someone reviews it again, so a server cannot quietly change what the agent is told.
+1. An admin adds any server: URL, transport (streamable HTTP or SSE) and a sign-in (none, bearer token, API key, custom headers, OAuth, or a `secret://` reference). Pasted secrets are sealed in the database and never shown again; OAuth follows the MCP authorization specification (discovery, dynamic registration, PKCE, refresh).
+2. Lanyard lists its tools (and again every six hours). An AI review suggests, per tool, Read or Write with its reason, risks, group and an input mapping; code keeps a Read only when every hard signal agrees. Server text is data: shown as plain text, given to a model only fenced.
+3. The admin approves (one click for unflagged suggestions; a tick to approve as Read against the suggestion). Approval is pinned by a hash over the server, the name, description, schema and hints; any change switches the tool off until approved again, with old and new side by side.
+4. On the Tools page each server is a group with a switch per client. A Read tool switched on is offered to the agent and the copilot on that client's cases (`mcp__<server>__<tool>`, inputs the case fills hidden from the model, results fenced and scanned). A Write tool is used only in the client's hand-off actions: inputs mapped from the case, run on an event, by *Run now* or a copilot card, always through the outbox and approvals. No prompt changes.
 
 ## Security architecture
 
@@ -734,7 +746,7 @@ Security is layered so that no single failure (a malicious file, a poisoned docu
 | ASI01 Agent goal hijack | Hidden text in a PDF says "mark this candidate ready" | Documents fenced as data; the gate decides, not the model; injection detector; promptfoo tests in CI |
 | ASI02 Tool misuse | The agent tries to email documents to an outside address | The agent has no send tool; actions pass the gate and approval; recipient allow-list |
 | ASI03 Identity and privilege abuse | A query reaches another client's policies | Server-injected client ID; a collection per client; read-only keys; row-level security |
-| ASI04 Agentic supply chain | A poisoned package, GitHub Action or MCP tool description | SHA-pinned actions; hash-locked dependencies; MCP descriptions pinned by hash |
+| ASI04 Agentic supply chain | A poisoned package, GitHub Action or MCP tool description | SHA-pinned actions; hash-locked dependencies; MCP tool contracts pinned by hash (a change switches the tool off); an AI review whose Read is checked in code; descriptions shown to models only fenced |
 | ASI05 Unexpected code execution | A macro document, PDF JavaScript, an archive bomb | Isolated scan worker; nothing in a document is ever executed; archive limits |
 | ASI06 Memory and context poisoning | A malicious policy upload | Uploads scanned; compliance-lead role only; versioned; only active versions searched |
 | ASI08 Cascading failures | A provider outage causes many bad decisions | Fallback runs are degraded and never auto-approve; circuit breaker; per-client kill switch |
@@ -750,7 +762,7 @@ Lanyard runs one agent, so insecure inter-agent communication (ASI07) has no sur
 | `edge` | Caddy, API, web app | Only Caddy publishes ports (443, and 80 for redirects) |
 | `core` (internal) | Workers, Postgres, Qdrant, RabbitMQ, Valkey, SeaweedFS, model server, OTel collector | No route to the internet |
 | `scan` (internal) | Scan worker, ClamAV, plus RabbitMQ and SeaweedFS | The scan worker joins only this network |
-| `egress` | Workflow and ingestion workers, freshclam | Out through an allow-listing proxy: model providers, Slack, the email provider, MCP servers, the ClamAV mirror |
+| `egress` | Workflow and ingestion workers, freshclam | Out through an allow-listing proxy: model providers, Slack, the email provider, the ClamAV mirror; MCP servers through the proxy's own port (any public host on 443, private destinations refused; ADR-0050) |
 
 **Application.** Argon2id passwords; httpOnly session cookies; CSRF tokens; rate limits on login; a role check on every endpoint; sign-off links that are signed, single-use and expiring; HMAC on webhooks; upload size limits; signed file URLs that expire in minutes.
 

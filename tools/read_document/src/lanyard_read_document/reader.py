@@ -14,6 +14,11 @@ Per file (architecture section 11):
 6. Compute each field's confidence; detect hidden instructions and several identities; note a
    file name that disagrees with the content, an unknown document, or an unsupported script.
 
+The photos of one upload are read as one set (SPEC-37, `read_photo_set`): each photo is
+classified, photos join into one document only when their page labels and form reference say so
+(`classify.join_photos`), and a document made of several photos records its `parts`. Pages are
+numbered across the set while reading; every piece of evidence is mapped back to its own photo.
+
 The reader never calls write tools and never follows text it reads (rule 14): document text goes
 to the model inside tagged data blocks, and hidden text never reaches the model at all.
 """
@@ -36,10 +41,14 @@ from lanyard_checks import (
     check_image_quality,
     scan_text,
 )
-from lanyard_contracts.common import DocumentType
+from lanyard_checks.names import compare_names
+from lanyard_checks.results import result as check_result
+from lanyard_contracts.common import MACHINE_SUPPORTING_KINDS, DocumentType, SupportingKind
 from lanyard_contracts.documents import (
+    AwardStatus,
     CheckOutcome,
     CheckResult,
+    DocumentPart,
     Evidence,
     EvidenceSource,
     ExtractedField,
@@ -57,14 +66,17 @@ from lanyard_read_document.classify import (
     MIN_MODEL_CONFIDENCE,
     DocumentGroup,
     PageClass,
+    PageLabel,
     classify_body,
     classify_text_page,
     filename_hint,
+    join_photos,
+    normal_reference,
     split,
 )
 from lanyard_read_document.confidence import DEFAULT_POLICY, ConfidencePolicy, compute_confidence
 from lanyard_read_document.convert import ConvertedField, EvidenceScope, convert_field, unreadable
-from lanyard_read_document.document_checks import run_field_checks
+from lanyard_read_document.document_checks import contract_initials, run_field_checks
 from lanyard_read_document.identities import NAME_FIELDS, Identity, cross_check, detect_identities
 from lanyard_read_document.model import (
     ReaderOutputInvalid,
@@ -73,10 +85,12 @@ from lanyard_read_document.model import (
     neutralise,
     text_block,
 )
-from lanyard_read_document.pages import PageError, PageSet, pages_of
+from lanyard_read_document.pages import Page, PageError, PageSet, pages_of
 from lanyard_read_document.prompts import ComposedPrompt, PromptStore
 from lanyard_read_document.schemas import (
+    CODE_SET_FIELDS,
     DATA_MODELS,
+    SUPPORTING_ANSWERS,
     PageClassification,
     RawField,
     Reading,
@@ -89,6 +103,8 @@ from lanyard_read_document.sources import EmailBodySource, FileSource, ReadConte
 
 log = logging.getLogger(__name__)
 T = DocumentType
+Origin = tuple[UUID, int]
+"""Where a page of a reading really is: its file and its page number in that file."""
 
 ID_NAMESPACE = UUID("6c1d3b1e-55a5-4c51-9a55-3c1b3f4f1e11")
 """Document IDs are UUIDv5 of the file and its pages, so reading a file twice gives the same IDs."""
@@ -147,7 +163,8 @@ class DocumentReading:
 
 @dataclass(frozen=True)
 class FileReading:
-    """Everything read from one file or email body."""
+    """Everything read from one file or email body, or from the photos of one upload read as a
+    set (then `file_id` is the first photo and `files` lists every photo of the set)."""
 
     file_id: UUID
     documents: tuple[DocumentReading, ...] = ()
@@ -156,6 +173,12 @@ class FileReading:
     checks: tuple[CheckResult, ...] = ()
     notes: tuple[ReadNote, ...] = ()
     roster: bool = False
+    files: tuple[UUID, ...] = ()
+
+    @property
+    def file_ids(self) -> tuple[UUID, ...]:
+        """Every file this reading covers."""
+        return self.files or (self.file_id,)
 
     @property
     def extractions(self) -> list[Extraction]:
@@ -170,12 +193,38 @@ class FileReading:
         return any(n.needs_review for n in self.all_notes)
 
 
+@dataclass(frozen=True)
+class _Layout:
+    """The pages being read, numbered 1..n across the file or photo set, and where each is."""
+
+    pages: PageSet
+    origin: Mapping[int, Origin]
+    sources: Mapping[UUID, FileSource] = field(default_factory=dict)
+
+    @classmethod
+    def of_file(cls, source: FileSource, pages: PageSet) -> _Layout:
+        origin = {n: (source.file_id, n) for n in range(1, len(pages.pages) + 1)}
+        return cls(pages, origin, {source.file_id: source})
+
+    def files(self, group: DocumentGroup) -> list[UUID]:
+        """The files a group's pages come from, in page order."""
+        return list(dict.fromkeys(self.origin[n][0] for n in group.pages))
+
+    def where(self, group: DocumentGroup) -> str:
+        files = self.files(group)
+        if len(self.sources) > 1:
+            return ", ".join(self.sources[f].filename for f in files if f in self.sources)
+        first, last = group.pages[0], group.pages[-1]
+        return f"Pages {first}-{last}"
+
+
 @dataclass
 class _Draft:
     """A document between reading and its final extraction."""
 
     document_id: UUID
     group: DocumentGroup
+    origin: Mapping[int, Origin] = field(default_factory=dict)
     fields: dict[str, ConvertedField] = field(default_factory=dict)
     checks: dict[str, list[CheckResult]] = field(default_factory=dict)
     doc_checks: list[CheckResult] = field(default_factory=list)
@@ -249,7 +298,11 @@ class DocumentReader:
                 file_id=source.file_id,
                 notes=(ReadNote(NoteCode.UNREADABLE_FILE, str(error), needs_review=True),),
             )
-        if source.type_override is not None:
+        if (
+            source.type_override is not None
+            and source.type_override in DATA_MODELS
+            and source.type_override is not T.SUPPORTING_DOCUMENT
+        ):
             # The coordinator named the type: no classification, every page is that document.
             override = source.type_override
             classes = [
@@ -260,28 +313,110 @@ class DocumentReader:
             classes = [
                 await self._classify(pages, number) for number in range(1, len(pages.pages) + 1)
             ]
-        groups = split(classes)
+        layout = _Layout.of_file(source, pages)
+        drafts = await self._read_groups(layout, split(classes), context)
+        return self._finish(source.file_id, drafts, self._hint_notes(layout, drafts))
+
+    async def read_photo_set(
+        self, sources: Sequence[FileSource], context: ReadContext
+    ) -> FileReading:
+        """Read the photos of one upload together (SPEC-37): a form photographed page by page
+        becomes one document with `parts`. Photos join only on what their pages say (a page
+        label with a form reference or the same type), never because they are adjacent; photos
+        of different documents stay separate. One photo is read as a file."""
+        if len(sources) == 1:
+            return await self.read_file(sources[0], context)
+        first = sources[0].file_id
+        with self._tracer.start_as_current_span(
+            "read_document.photo_set",
+            attributes={
+                **genai.LANGFUSE_STEP,
+                "lanyard.file_id": str(first),
+                "lanyard.photos": len(sources),
+            },
+        ):
+            reading = await self._read_photo_set(sources, context)
+        log.info(
+            "photo set read",
+            extra={
+                "file_id": str(first),
+                "photos": len(sources),
+                "documents": [d.document_type.value for d in reading.documents],
+                "joined": sum(1 for d in reading.documents if d.extraction.parts),
+                "notes": [n.code.value for n in reading.all_notes],
+            },
+        )
+        return reading
+
+    async def _read_photo_set(
+        self, sources: Sequence[FileSource], context: ReadContext
+    ) -> FileReading:
+        pages: list[Page] = []
+        origin: dict[int, Origin] = {}
+        by_file: dict[UUID, FileSource] = {}
+        notes: list[ReadNote] = []
+        for source in sources:
+            try:
+                photo = pages_of(
+                    source, dpi=self.settings.render_dpi, max_side=self.settings.max_image_side
+                )
+            except PageError as error:
+                notes.append(
+                    ReadNote(
+                        NoteCode.UNREADABLE_FILE,
+                        f"{source.filename}: {error}",
+                        needs_review=True,
+                    )
+                )
+                continue
+            by_file[source.file_id] = source
+            for page in photo.pages:
+                number = len(pages) + 1
+                pages.append(replace(page, number=number))
+                origin[number] = (source.file_id, page.number)
+        layout = _Layout(PageSet(pages=tuple(pages)), origin, by_file)
+        classes = [await self._classify(layout.pages, n) for n in range(1, len(pages) + 1)]
+        groups = join_photos(classes, conflict=_names_conflict)
+        drafts = await self._read_groups(layout, groups, context)
+        reading = self._finish(
+            sources[0].file_id, drafts, [*notes, *self._hint_notes(layout, drafts)]
+        )
+        return replace(reading, files=tuple(s.file_id for s in sources))
+
+    async def _read_groups(
+        self, layout: _Layout, groups: Sequence[DocumentGroup], context: ReadContext
+    ) -> list[_Draft]:
         limit = asyncio.Semaphore(self.settings.concurrency)
 
         async def read(group: DocumentGroup) -> _Draft:
             async with limit:
-                return await self._read_group(source, pages, group, context)
+                return await self._read_group(layout, group, context)
 
-        drafts = list(await asyncio.gather(*(read(g) for g in groups)))
-        file_notes: list[ReadNote] = []
-        hint = filename_hint(source.filename)
-        content_types = {d.document_type for d in drafts if d.document_type is not T.UNKNOWN}
-        if hint is not None and content_types and hint not in content_types:
-            shown = ", ".join(sorted(t.value for t in content_types))
-            file_notes.append(
-                ReadNote(
-                    NoteCode.TYPE_MISMATCH,
-                    f"The file name suggests {hint.value}, but the content is {shown}; "
-                    "the content wins.",
-                    needs_review=False,
+        return list(await asyncio.gather(*(read(g) for g in groups)))
+
+    @staticmethod
+    def _hint_notes(layout: _Layout, drafts: Sequence[_Draft]) -> list[ReadNote]:
+        """A file name that suggests one type when the content shows another: the content wins."""
+        notes: list[ReadNote] = []
+        for file_id, source in layout.sources.items():
+            hint = filename_hint(source.filename)
+            content_types = {
+                d.document_type
+                for d in drafts
+                if d.document_type is not T.UNKNOWN and file_id in layout.files(d.group)
+            }
+            if hint is not None and content_types and hint not in content_types:
+                shown = ", ".join(sorted(t.value for t in content_types))
+                where = f"{source.filename}: t" if len(layout.sources) > 1 else "T"
+                notes.append(
+                    ReadNote(
+                        NoteCode.TYPE_MISMATCH,
+                        f"{where}he file name suggests {hint.value}, but the content is {shown}; "
+                        "the content wins.",
+                        needs_review=False,
+                    )
                 )
-            )
-        return self._finish(source.file_id, drafts, file_notes)
+        return notes
 
     async def _classify(self, pages: PageSet, number: int) -> PageClass:
         page = pages.page(number)
@@ -309,9 +444,16 @@ class DocumentReader:
         except (ReaderOutputInvalid, ModelRefused) as error:
             log.warning("page could not be classified", extra={"error": type(error).__name__})
             return PageClass(number, T.UNKNOWN, 0.0, "model", script=Script.OTHER)
-        document_type = DocumentType(answer.document_type)
+        kind: SupportingKind | None = None
+        if answer.document_type in SUPPORTING_ANSWERS:
+            document_type, kind = T.SUPPORTING_DOCUMENT, SupportingKind(answer.document_type)
+        else:
+            document_type = DocumentType(answer.document_type)
         if answer.confidence < MIN_MODEL_CONFIDENCE:
-            document_type = T.UNKNOWN
+            document_type, kind = T.UNKNOWN, None
+        label = None
+        if answer.page_number is not None and answer.page_total is not None:
+            label = PageLabel(answer.page_number, answer.page_total)
         return PageClass(
             page=number,
             document_type=document_type,
@@ -320,46 +462,59 @@ class DocumentReader:
             script=Script(answer.script),
             handwritten=answer.handwritten,
             summary=answer.summary,
+            kind=kind,
+            label=label,
+            form_reference=normal_reference(answer.form_reference),
+            holder_name=(answer.holder_name or "").strip()[:200] or None,
         )
 
     async def _read_group(
-        self, source: FileSource, pages: PageSet, group: DocumentGroup, context: ReadContext
+        self, layout: _Layout, group: DocumentGroup, context: ReadContext
     ) -> _Draft:
-        first, last = group.pages[0], group.pages[-1]
+        pages = layout.pages
+        files = layout.files(group)
         draft = _Draft(
-            document_id=uuid5(ID_NAMESPACE, f"{source.file_id}:pages:{first}-{last}"),
+            document_id=_document_id(layout, group),
             group=group,
+            origin={n: layout.origin[n] for n in group.pages},
             handwritten=any(c.handwritten for c in group.classes),
             summary=next((c.summary for c in group.classes if c.summary), None),
         )
         group_pages = [pages.page(n) for n in group.pages]
         vision = not all(p.has_text for p in group_pages)
-        if source.is_image and source.image_quality is not None:
+        for file_id in files:
+            source = layout.sources.get(file_id)
+            if source is None or not source.is_image or source.image_quality is None:
+                continue
             assessment = assess(source.image_quality)
-            draft.image_cap = assessment.cap
-            draft.doc_checks.append(
-                check_image_quality(source.image_quality, subject=str(draft.document_id))
+            draft.image_cap = min(draft.image_cap, assessment.cap)
+            subject = (
+                str(draft.document_id) if len(files) == 1 else f"{draft.document_id}/{file_id}"
             )
+            draft.doc_checks.append(check_image_quality(source.image_quality, subject=subject))
             if assessment.outcome is CheckOutcome.FAIL:
                 draft.notes.append(
                     ReadNote(
                         NoteCode.POOR_IMAGE,
-                        "The photo is " + ", ".join(assessment.reasons) + "; values read from it "
-                        "have low confidence and a clearer photo may be needed.",
+                        ("The photo is" if len(files) == 1 else f"The photo {source.filename} is")
+                        + " "
+                        + ", ".join(assessment.reasons)
+                        + "; values read from it have low confidence and a clearer photo may be "
+                        "needed.",
                         needs_review=False,
                         document_id=draft.document_id,
                     )
                 )
         self._security(
-            draft, [(p.number, p.text) for p in group_pages], group_pages, file_id=source.file_id
+            draft, [(p.number, p.text) for p in group_pages], group_pages, file_id=files[0]
         )
 
         if group.document_type is T.UNKNOWN:
             draft.notes.append(
                 ReadNote(
                     NoteCode.UNKNOWN_DOCUMENT,
-                    f"Pages {first}-{last} are not a document type Lanyard recognises; "
-                    "a coordinator should say what it is.",
+                    f"{layout.where(group)} {'is' if len(layout.sources) > 1 else 'are'} not a "
+                    "document type Lanyard recognises; a coordinator should say what it is.",
                     needs_review=True,
                     document_id=draft.document_id,
                 )
@@ -391,9 +546,10 @@ class DocumentReader:
             return draft
         draft.summary = draft.summary or reading.summary
         scope = EvidenceScope(
-            file_id=source.file_id,
+            file_id=files[0],
             pages=group_pages,
             text_pages=frozenset(p.number for p in group_pages if p.has_text),
+            origin=draft.origin,
         )
         self._convert(draft, reading, scope, context)
         return draft
@@ -465,6 +621,18 @@ class DocumentReader:
             document_id=str(draft.document_id),
             today=context.today,
         )
+        if draft.document_type is T.OFFER_CONTRACT and not scope.is_email:
+            contract_initials(draft.fields, list(scope.pages), str(draft.document_id), draft.checks)
+        signed = draft.fields.get("signed")
+        if (
+            draft.document_type is T.EMERGENCY_CONTACT
+            and signed is not None
+            and signed.status is FieldStatus.UNREADABLE
+            and "found without a value and a quote" in signed.notes
+        ):
+            # A signature is a fact only with the declaration's evidence: without a quote the
+            # form is not shown to be signed (SPEC-37), which is not_found, not unreadable.
+            signed.status = FieldStatus.NOT_FOUND
         if draft.handwritten or any(f.handwritten for f in draft.fields.values()):
             draft.notes.append(
                 ReadNote(
@@ -508,7 +676,12 @@ class DocumentReader:
             return
         draft.doc_checks.append(scan.result)
         for finding in scan.findings:
-            draft.flags.append(_flag(finding, file_id, email=email))
+            if not email and finding.page is not None and finding.page in draft.origin:
+                found_file, found_page = draft.origin[finding.page]
+                finding = replace(finding, page=found_page)
+                draft.flags.append(_flag(finding, found_file, email=False))
+            else:
+                draft.flags.append(_flag(finding, file_id, email=email))
         draft.notes.append(
             ReadNote(
                 NoteCode.SECURITY,
@@ -525,7 +698,8 @@ class DocumentReader:
         """Values typed in an email (share code, bank details, emergency contact), with evidence
         quoting the body (R11-2). Quoted earlier messages are left out."""
         with self._tracer.start_as_current_span(
-            "read_document.email_body", attributes={"lanyard.email_id": str(source.email_id)}
+            "read_document.email_body",
+            attributes={**genai.LANGFUSE_STEP, "lanyard.email_id": str(source.email_id)},
         ):
             body = strip_quoted(source.text)
             drafts: list[_Draft] = []
@@ -540,6 +714,7 @@ class DocumentReader:
                 draft = _Draft(
                     document_id=uuid5(ID_NAMESPACE, f"{source.email_id}:body:{document_type}"),
                     group=group,
+                    origin={1: (source.email_id, 1)},
                 )
                 self._security(draft, [(None, body)], file_id=source.email_id, email=True)
                 prompt = self.prompts.reader(document_type)
@@ -576,6 +751,7 @@ class DocumentReader:
                         names = _related_fields(draft.document_type, value.field)
                         for name in names:
                             draft.checks.setdefault(name, []).append(result.result)
+        _completion_letter_issuer(drafts)
         identities = detect_identities(provisional)
         count = max(1, len(identities))
         file_notes = list(notes)
@@ -619,14 +795,21 @@ class DocumentReader:
             values: dict[str, Any] = {}
             for name in field_kinds(draft.document_type):
                 values[name] = self._typed_field(model, name, draft)
+            for name in CODE_SET_FIELDS.get(draft.document_type, frozenset()):
+                if name in draft.fields:
+                    values[name] = self._typed_field(model, name, draft)
+            if draft.document_type is T.SUPPORTING_DOCUMENT:
+                values["kind"] = machine_kind(draft.group.kind)
             data = model(**values)
+        parts = _parts(draft)
         return Extraction(
             document_id=draft.document_id,
-            file_id=file_id,
-            pages=draft.group.pages,
+            file_id=parts[0].file_id if parts else file_id,
+            pages=parts[0].pages if parts else draft.group.pages,
             data=data,  # type: ignore[arg-type]  # one member of the DocumentData union
             identities_detected=identities,
             security_flags=draft.flags,
+            parts=parts if len(parts) > 1 else [],
         )
 
     def _typed_field(self, model: type[BaseModel], name: str, draft: _Draft) -> ExtractedField[Any]:
@@ -655,6 +838,86 @@ class DocumentReader:
             model_confidence=converted.model_confidence,
             checks=_dedupe(checks),
             confidence=confidence,
+        )
+
+
+def machine_kind(kind: SupportingKind | None) -> SupportingKind:
+    """The kind the reader sets on a supporting document: one of the closed list, never
+    `other` (a person's choice), and never missing."""
+    if kind is None or kind not in MACHINE_SUPPORTING_KINDS:
+        raise ValueError(f"the reader may not set the supporting kind {kind!r}")
+    return kind
+
+
+def _document_id(layout: _Layout, group: DocumentGroup) -> UUID:
+    """UUIDv5 of the file and its pages: reading a file (or one photo) twice gives the same ID,
+    and a photo read alone keeps the ID it had before photo sets existed."""
+    parts = _origin_parts([layout.origin[n] for n in group.pages])
+    key = "+".join(f"{f}:pages:{pages[0]}-{pages[-1]}" for f, pages in parts)
+    return uuid5(ID_NAMESPACE, key)
+
+
+def _origin_parts(origins: Sequence[Origin]) -> list[tuple[UUID, list[int]]]:
+    parts: dict[UUID, list[int]] = {}
+    for file_id, page in origins:
+        parts.setdefault(file_id, []).append(page)
+    return list(parts.items())
+
+
+def _parts(draft: _Draft) -> list[DocumentPart]:
+    origins = [draft.origin[n] for n in draft.group.pages if n in draft.origin]
+    return [DocumentPart(file_id=f, pages=p) for f, p in _origin_parts(origins)]
+
+
+def _names_conflict(a: str, b: str) -> bool:
+    """Two names on photos that would join: a clear mismatch keeps the photos apart."""
+    return compare_names(a, b).outcome is CheckOutcome.FAIL
+
+
+def _university(value: object) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", str(value).casefold()).split())
+
+
+def _completion_letter_issuer(drafts: Sequence[_Draft]) -> None:
+    """A Registrar's completion letter must come from the university that issued the
+    certificate it goes with, when both are in the reading."""
+    degrees = [d for d in drafts if d.document_type is T.DEGREE_CERTIFICATE]
+    for letter in degrees:
+        status = letter.fields.get("award_status")
+        if status is None or status.status is not FieldStatus.FOUND:
+            continue
+        if status.value is not AwardStatus.COMPLETION_LETTER:
+            continue
+        certificates = [
+            d
+            for d in degrees
+            if d is not letter
+            and (s := d.fields.get("award_status")) is not None
+            and s.value in {AwardStatus.FINAL, AwardStatus.PROVISIONAL}
+        ]
+        if not certificates:
+            continue
+        own = letter.fields.get("university")
+        theirs = [c.fields.get("university") for c in certificates]
+        names = [
+            _university(f.value) for f in theirs if f is not None and f.status is FieldStatus.FOUND
+        ]
+        if own is None or own.status is not FieldStatus.FOUND or not names:
+            outcome, detail = CheckOutcome.INCONCLUSIVE, "A university name was not read."
+        elif _university(own.value) in names:
+            outcome, detail = (
+                CheckOutcome.PASS,
+                "The letter and the certificate name the same university.",
+            )
+        else:
+            outcome, detail = (
+                CheckOutcome.FAIL,
+                "The letter is from another university than the certificate.",
+            )
+        letter.checks.setdefault("award_status", []).append(
+            check_result(
+                "completion_letter_issuer", f"{letter.document_id}/award_status", outcome, detail
+            )
         )
 
 

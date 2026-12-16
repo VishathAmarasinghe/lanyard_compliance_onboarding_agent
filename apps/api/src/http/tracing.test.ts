@@ -67,6 +67,35 @@ describe("tracing", () => {
     await app.close();
   });
 
+  it("makes a request's span a named Langfuse root only when its trace reaches a worker", async () => {
+    // Without its root, a Langfuse trace has no name ("undefined") and each worker's steps
+    // show as separate pieces; a request that only reads data must not become a trace at all.
+    const app = Fastify();
+    await app.register(tracingPlugin);
+    app.post("/v1/webhooks/email", async () => {
+      await withSpan(SPAN.workflow, { "lanyard.workflow.step": "email_intake" }, () => {
+        filesReady();
+      });
+      return { ok: true };
+    });
+    app.get("/v1/cases", async () => ({ items: [] }));
+    await app.inject({ method: "POST", url: "/v1/webhooks/email" });
+    await app.inject({ method: "GET", url: "/v1/cases" });
+    await forceFlush();
+    const intake = exporter.spans.find((s) => s.name === "POST /v1/webhooks/email");
+    const read = exporter.spans.find((s) => s.name === "GET /v1/cases");
+    expect(intake?.attributes["langfuse.observation.type"]).toBe("span");
+    expect(intake?.attributes["langfuse.trace.name"]).toBe("POST /v1/webhooks/email");
+    expect(intake?.attributes["langfuse.observation.input"]).toBe(
+      JSON.stringify({ request: "POST /v1/webhooks/email" }),
+    );
+    expect(intake?.attributes["langfuse.observation.output"]).toBe(
+      JSON.stringify({ status_code: 200 }),
+    );
+    expect(read?.attributes["langfuse.observation.type"]).toBeUndefined();
+    await app.close();
+  });
+
   it("stamps no traceparent outside a trace, and keeps an explicit one", () => {
     expect(filesReady().traceparent).toBeNull();
     const explicit = `00-${TRACE}-b7ad6b7169203331-01`;

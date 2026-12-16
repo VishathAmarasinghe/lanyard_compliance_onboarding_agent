@@ -1,0 +1,14 @@
+{
+  "model": "ReasonDecision",
+  "error": "(top level): copilot.followed must say whether the decision matches it",
+  "rejected_by_zod": false,
+  "data": {
+    "reason_code": "DOB_UNCERTAIN",
+    "decision": "approve",
+    "copilot": {
+      "action_id": "0193a1b2-0000-7000-8000-0000000000a6",
+      "suggestion": "approve",
+      "followed": false
+    }
+  }
+}

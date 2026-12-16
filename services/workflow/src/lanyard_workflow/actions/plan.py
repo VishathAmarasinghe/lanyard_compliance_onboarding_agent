@@ -9,7 +9,8 @@ Code, not the model, picks the actions; the agent's proposed actions only lend t
   request; both wait for approval (section 15). An infected file also alerts the coordinators'
   Slack channel.
 - Ready runs the client's configured hand-off destinations (R15-2: Lumio's sheet row and Slack,
-  Orbit's ticket, Northbank's email to HR) and drafts the welcome email (R15-3).
+  Northbank's email to HR) and drafts the welcome email (R15-3). A client's mapped MCP actions
+  (Orbit's ticket, SPEC-32) are planned beside these by `actions.client_actions`.
 - Each action's approval rule comes from the client's settings.
 
 Idempotency keys are `<case>:<action>:<what>:v<case version>`: a node that runs twice plans the
@@ -34,7 +35,6 @@ from lanyard_contracts.events import (
     Recipient,
     SaveRecordAction,
     SendEmailAction,
-    UpdateClientSystemAction,
 )
 from lanyard_contracts.settings import ApprovalMode, ClientSettings, HandoffDestination, Tone
 
@@ -73,7 +73,6 @@ class PlanFacts:
     last_message_id: str | None = None
     references: tuple[str, ...] = ()
     provider_thread_id: str | None = None
-    mcp_connection_id: uuid.UUID | None = None
     coordinator_channel: str = "#lanyard-coordinators"
 
 
@@ -437,36 +436,6 @@ def _handoff(
                     ),
                     mode=_mode(settings, ActionType.NOTIFY_SLACK, None),
                     summary="Tell the client's channel the placement is ready",
-                )
-            )
-        elif destination is HandoffDestination.MCP_TICKET:
-            grant = settings.allowed_mcp_tools[0] if settings.allowed_mcp_tools else None
-            if grant is None or facts.mcp_connection_id is None:
-                notes.append("the client's MCP connection is not registered yet (SPEC-19)")
-                continue
-            k = key(ActionType.UPDATE_CLIENT_SYSTEM, "ticket")
-            out.append(
-                PlannedAction(
-                    key=k,
-                    action_id=action_id_for(k),
-                    params=UpdateClientSystemAction(
-                        connection_id=facts.mcp_connection_id,
-                        tool_name=grant.tool,
-                        arguments={
-                            "case_id": case,
-                            "candidate_name": facts.candidate_name,
-                            "role": facts.role,
-                            "start_date": start,
-                        },
-                    ),
-                    # The stricter of the client's approval rule and the tool's grant: a write
-                    # tool defaults to approval required (SPEC-19 R19-3).
-                    mode=(
-                        ApprovalMode.APPROVAL_REQUIRED
-                        if grant.approval is ApprovalMode.APPROVAL_REQUIRED
-                        else _mode(settings, ActionType.UPDATE_CLIENT_SYSTEM, None)
-                    ),
-                    summary="Open a ticket in the client's system",
                 )
             )
         elif destination is HandoffDestination.EMAIL:

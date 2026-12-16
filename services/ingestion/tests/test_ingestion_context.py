@@ -4,6 +4,7 @@ right after the document; cached input tokens are counted per document."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -17,18 +18,21 @@ from ingestion_testkit import (
     openai_reply,
     status,
 )
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from lanyard_ingestion.context import (
     ChunkHeaderWriter,
     DocumentTooLong,
     clean_header,
     load_prompt,
     neutralise,
+    outline,
     system_message,
+    windows,
 )
 from lanyard_ingestion.split import Chunk
 from py_common.llm import ModelLayer, ProviderKeys, model_run
 from py_common.llm.fake import ScriptedFakeChatModel, answer, refusal
+from py_common.llm.limiter import _max_wait
 from pydantic import SecretStr
 
 KEYS = ProviderKeys(
@@ -160,3 +164,119 @@ def test_tag_lookalikes_in_documents_are_neutralised() -> None:
     text = system_message(prompt, title='Bad "title"', document="body")
     assert text.startswith(prompt.text)
     assert '<document title="Bad title">' in text
+
+
+# ------------------------------------------------- long documents (SPEC-12, 2026-12-13 dry run)
+
+
+def _sections(count: int, words: int) -> list[Chunk]:
+    """`count` chunks of about `words` words each, one per numbered section."""
+    return [
+        Chunk(
+            index=i,
+            text=f"{i + 1}. Section {i + 1}\n\n" + " ".join(["rule"] * words),
+            section_path=(f"{i + 1}. Section {i + 1}",),
+            clause=str(i + 1),
+            page=None,
+            tokens=words,
+        )
+        for i in range(count)
+    ]
+
+
+def test_consecutive_chunks_are_grouped_up_to_the_window() -> None:
+    chunks = _sections(5, 100)  # about 128 tokens each
+    groups = windows(chunks, max_tokens=300)
+    assert [[c.index for c in g] for g in groups] == [[0, 1], [2, 3], [4]]
+    assert windows(chunks[:1], max_tokens=10) == [chunks[:1]], "a long chunk stands alone"
+
+
+def test_the_outline_lists_every_section_once_and_stops_at_its_cap() -> None:
+    chunks = _sections(3, 5)
+    assert outline([*chunks, chunks[0]], max_tokens=100).splitlines() == [
+        "1. Section 1",
+        "2. Section 2",
+        "3. Section 3",
+    ]
+    assert outline(chunks, max_tokens=5).splitlines() == ["1. Section 1", "..."]
+
+
+async def test_a_long_document_is_sent_in_parts_with_its_outline() -> None:
+    chunks = _sections(4, 100)
+    document = "\n\n".join(c.text for c in chunks)
+    fake = ScriptedFakeChatModel(script=[answer(f"Context {i}.") for i in range(4)])
+    layer = ModelLayer(fast_config(), overrides={"gpt-6-luna": fake})
+
+    headers, usage = await _writer(layer, concurrency=1, window_tokens=300).headers(
+        chunks, title="Shop and Office Act", document=document
+    )
+
+    assert headers == ["Context 0.", "Context 1.", "Context 2.", "Context 3."]
+    assert usage.calls == 4
+    systems = [str(call.messages[0].content) for call in fake.calls]
+    assert systems[0] == systems[1] and systems[2] == systems[3], "a part's calls share a prefix"
+    assert systems[0] != systems[2]
+    assert 'part="1 of 2"' in systems[0] and 'part="2 of 2"' in systems[2]
+    for system in systems:
+        assert "1. Section 1\n2. Section 2\n3. Section 3\n4. Section 4" in system, "the outline"
+    assert "[3. Section 3]" not in systems[0] and "[3. Section 3]" in systems[2]
+    assert len(systems[0]) < len(document) + 2_000, "a part is not the whole document"
+
+
+async def test_a_short_document_is_still_sent_whole() -> None:
+    chunks = _sections(2, 20)
+    document = "\n\n".join(c.text for c in chunks)
+    fake = ScriptedFakeChatModel(script=[answer("A."), answer("B.")])
+    layer = ModelLayer(fast_config(), overrides={"gpt-6-luna": fake})
+    await _writer(layer, concurrency=1, window_tokens=8_000).headers(
+        chunks, title="Short", document=document
+    )
+    system = str(fake.calls[0].messages[0].content)
+    assert "part=" not in system and "Outline of the whole document" not in system
+    assert document in system
+
+
+class _Agent:
+    """Stands in for the model agent: records the limiter patience, fails or hangs on cue."""
+
+    def __init__(self, *, fail_on: int | None = None) -> None:
+        self.fail_on = fail_on
+        self.patience: list[float | None] = []
+        self.cancelled = 0
+
+    async def ainvoke(self, payload: dict[str, Any], config: Any = None) -> dict[str, Any]:
+        self.patience.append(_max_wait.get())
+        chunk = str(payload["messages"][0].content)
+        if self.fail_on is not None and f"Section {self.fail_on}\n" in chunk:
+            await asyncio.sleep(0.01)  # the others are in flight by now
+            raise ConnectionError("both providers failed")
+        if self.fail_on is not None and "Section 1\n" not in chunk:
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+        return {"messages": [AIMessage(content="Context.")]}
+
+
+def _stub_writer(agent: _Agent, **kwargs: Any) -> ChunkHeaderWriter:
+    layer = ModelLayer(fast_config(), overrides={"gpt-6-luna": ScriptedFakeChatModel()})
+    writer = _writer(layer, **kwargs)
+    writer._agent = lambda system: agent  # type: ignore[method-assign]
+    return writer
+
+
+async def test_header_calls_wait_for_the_rate_limit_instead_of_failing() -> None:
+    agent = _Agent()
+    chunks = _sections(3, 5)
+    await _stub_writer(agent, max_wait_s=900).headers(chunks, title="T", document="doc")
+    assert agent.patience == [900, 900, 900]
+    assert _max_wait.get() is None, "the patience ends with the job"
+
+
+async def test_one_failed_call_cancels_the_others_before_the_error_goes_up() -> None:
+    agent = _Agent(fail_on=2)
+    chunks = _sections(5, 5)
+    with pytest.raises(ConnectionError):
+        await _stub_writer(agent, concurrency=4).headers(chunks, title="T", document="doc")
+    assert agent.cancelled == 3, "chunks 3 to 5 were cancelled, not left calling the model"

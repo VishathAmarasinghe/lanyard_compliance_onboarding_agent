@@ -20,7 +20,9 @@ returns a `CheckResult` from `packages/contracts` with a stable `check_id` that 
 from lanyard_checks.consistency import (
     check_birth_dates,
     check_names_consistent,
+    check_pay,
     check_same_value,
+    check_sites,
     check_start_dates,
 )
 from lanyard_checks.dates import (
@@ -95,9 +97,11 @@ __all__ = [
     "check_nic_format",
     "check_not_expired",
     "check_passport_number",
+    "check_pay",
     "check_phone",
     "check_same_value",
     "check_share_code",
+    "check_sites",
     "check_start_dates",
     "compare_names",
     "compare_with_visual",

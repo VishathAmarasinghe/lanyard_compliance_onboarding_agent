@@ -1,8 +1,10 @@
-"""Deleting a policy version (migration 0015): only an unused, switched-off, finished version
-goes; its original file is queued for the retention sweep; nobody else may delete directly."""
+"""Deleting a policy version (migrations 0015 and 0024): only an unused, switched-off, finished
+version goes; its original file is queued for the retention sweep, and its policy upload record
+goes once no version uses it; nobody else may delete directly."""
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 
 import pytest
@@ -170,3 +172,70 @@ def test_only_the_ingestion_worker_may_call_it_and_nobody_deletes_directly(
     with pytest.raises(DBAPIError, match="permission denied"), connect("lanyard_api").begin() as db:
         _as(db)
         db.execute(text("SELECT 1 FROM knowledge_file_purges"))
+
+
+def _policy_upload(db: Connection, *names: str) -> tuple[str, list[str]]:
+    """A policy upload the API recorded, with one file per name, as the scan left it."""
+    upload_id = str(uuid.uuid4())
+    db.execute(
+        text(
+            "INSERT INTO uploads (id, tenant_id, purpose, knowledge_scope, expected_file_count) "
+            "VALUES (:u, :t, 'policy', 'shared', :n)"
+        ),
+        {"u": upload_id, "t": TENANT, "n": len(names)},
+    )
+    files = []
+    for name in names:
+        file_id = str(uuid.uuid4())
+        db.execute(
+            text(
+                "INSERT INTO upload_files (id, tenant_id, upload_id, sha256, filename, "
+                "declared_type, size, source, scan_status) VALUES (:f, :t, :u, :s, :name, "
+                "'application/pdf', 100, 'manual_upload', 'passed')"
+            ),
+            {"f": file_id, "t": TENANT, "u": upload_id, "s": "0" * 64, "name": name},
+        )
+        files.append(file_id)
+    return upload_id, files
+
+
+def _version_of(db: Connection, title: str, upload_id: str, file_id: str) -> str:
+    return str(
+        db.execute(
+            text(
+                "INSERT INTO knowledge_documents (tenant_id, scope, title, version, "
+                "effective_date, status, active, upload_id, file_id) VALUES (:t, 'shared', "
+                ":title, '1.0', '2026-01-01', 'ready', false, :u, :f) RETURNING id"
+            ),
+            {"t": TENANT, "title": title, "u": upload_id, "f": file_id},
+        ).scalar_one()
+    )
+
+
+def _count(connect: Callable[..., Engine], sql: str, **params: str) -> int:
+    with connect().connect() as db:
+        return int(db.execute(text(sql), params).scalar_one())
+
+
+def test_deleting_a_version_deletes_its_policy_upload_record(
+    connect: Callable[..., Engine], world: dict[str, str]
+) -> None:
+    """2026-12-13 dry run: the upload record stayed, and the knowledge screen listed the deleted
+    version again as "Ingesting", with no way to delete it."""
+    with connect().begin() as db:
+        upload_id, (act, amendment) = _policy_upload(db, "act.pdf", "amendment.pdf")
+        first = _version_of(db, "Act", upload_id, act)
+        second = _version_of(db, "Amendment", upload_id, amendment)
+
+    _delete(connect, first)
+    files = "SELECT count(*) FROM upload_files WHERE upload_id = :u"
+    assert _count(connect, files, u=upload_id) == 1, "only the deleted version's file goes"
+    assert _count(connect, "SELECT count(*) FROM uploads WHERE id = :u", u=upload_id) == 1
+
+    _delete(connect, second)
+    assert _count(connect, files, u=upload_id) == 0
+    assert _count(connect, "SELECT count(*) FROM uploads WHERE id = :u", u=upload_id) == 0, (
+        "an upload with no files left goes too"
+    )
+    deleted = "SELECT count(*) FROM audit_log WHERE action = 'knowledge.deleted'"
+    assert _count(connect, deleted) == 2, "the audit entries stay the record"

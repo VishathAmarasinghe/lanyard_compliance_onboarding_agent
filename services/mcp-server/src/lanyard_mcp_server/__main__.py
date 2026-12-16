@@ -14,13 +14,13 @@ from py_common.log import configure_logging
 from py_common.messaging.connection import connect
 from py_common.messaging.rpc import RpcClient
 from py_common.settings import ServiceSettings, postgres_url, rabbitmq_url
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lanyard_mcp_server.cases import CaseReader
-from lanyard_mcp_server.credentials import Credentials
 from lanyard_mcp_server.policy import PolicyLookup
 from lanyard_mcp_server.server import build_app
+from lanyard_mcp_server.tokens import DbTokens
 
 log = logging.getLogger("lanyard_mcp_server")
 
@@ -31,10 +31,8 @@ class McpServerSettings(BaseSettings):
     host: str = "0.0.0.0"  # noqa: S104 - container port
     port: int = 8095
     tenant: str = "talentbridge"
-    tokens: SecretStr = Field(
-        default=SecretStr(""), validation_alias=AliasChoices("MCP_SERVER_TOKENS")
-    )
-    """`client_id:token` pairs, comma-separated; each token is scoped to its client."""
+    token_cache_s: float = Field(default=60.0, ge=1, le=600)
+    """How long a token's answer is cached; a revoke also clears it at once (NOTIFY)."""
     allowed_hosts: str = "localhost:*,127.0.0.1:*,mcp-server:*"
     rpc_timeout_s: float = Field(default=10.0, gt=0, le=60)
     policy_lookup: bool = True
@@ -83,20 +81,32 @@ async def serve() -> None:
     settings = McpServerSettings()
     service = ServiceSettings(service_name="mcp-server")
     configure_logging(service.service_name, service.log_level)
-    credentials = Credentials.parse(settings.tenant, settings.tokens.get_secret_value())
-    if not len(credentials):
-        log.warning("MCP_SERVER_TOKENS is empty: every request will be refused")
     async with _runtime(settings) as (db, rpc):
+        # Tokens are issued and revoked in the app (SPEC-32); only their hashes are stored.
+        tokens = DbTokens(db, settings.tenant, cache_s=settings.token_cache_s)
+        stop = asyncio.Event()
+        listener = asyncio.create_task(
+            tokens.listen(
+                postgres_url("MCP")
+                .set(drivername="postgresql")
+                .render_as_string(hide_password=False),
+                stop,
+            )
+        )
         app = build_app(
             CaseReader(db),
             PolicyLookup(rpc),
-            credentials,
+            tokens,
             allowed_hosts=[h.strip() for h in settings.allowed_hosts.split(",") if h.strip()],
         )
         config = uvicorn.Config(
             app, host=settings.host, port=settings.port, log_level="info", access_log=False
         )
-        await uvicorn.Server(config).serve()
+        try:
+            await uvicorn.Server(config).serve()
+        finally:
+            stop.set()
+            listener.cancel()
 
 
 def main() -> None:

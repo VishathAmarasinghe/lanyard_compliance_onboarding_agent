@@ -17,6 +17,7 @@ import asyncio
 import io
 import logging
 import re
+import threading
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -89,19 +90,63 @@ def _stream_name(filename: str, fmt: str) -> str:
     return f"{stem}.{fmt}"
 
 
-class DoclingParser:
-    """Converts policy files with one Docling converter per process (models load once)."""
+TableMode = Literal["fast", "accurate"]
 
-    def __init__(self, *, artifacts_path: Path | None = None) -> None:
+
+def pdf_head_text(data: bytes, *, pages: int = 10) -> str:
+    """The text layer of a PDF's first pages, read without any model in well under a second.
+
+    Empty when the PDF has no text layer or pdfium cannot open it: the full parse then decides.
+    """
+    import pypdfium2
+
+    try:
+        pdf = pypdfium2.PdfDocument(data)
+    except pypdfium2.PdfiumError:
+        return ""
+    try:
+        texts: list[str] = []
+        for index in range(min(pages, len(pdf))):
+            page = pdf[index]
+            textpage = page.get_textpage()
+            texts.append(textpage.get_text_range())
+            textpage.close()
+            page.close()
+        return "\n".join(texts)
+    except pypdfium2.PdfiumError:
+        return ""
+    finally:
+        pdf.close()
+
+
+class DoclingParser:
+    """Converts policy files with one Docling converter per process (models load once).
+
+    Table structure runs in Docling's fast mode by default: on the shared CPU it reads a page
+    with tables about a third faster than the accurate mode, with the same tables found.
+    """
+
+    def __init__(
+        self, *, artifacts_path: Path | None = None, table_mode: TableMode = "fast"
+    ) -> None:
         self._artifacts_path = artifacts_path
+        self._table_mode = table_mode
         self._converter: Any = None
+        self._lock = threading.Lock()
 
     def _build(self) -> Any:
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.datamodel.pipeline_options import (
+            PdfPipelineOptions,
+            TableFormerMode,
+            TableStructureOptions,
+        )
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
         options = PdfPipelineOptions(do_ocr=False, do_table_structure=True)
+        options.table_structure_options = TableStructureOptions(
+            mode=TableFormerMode(self._table_mode)
+        )
         if self._artifacts_path is not None:
             options.artifacts_path = self._artifacts_path
         return DocumentConverter(
@@ -111,9 +156,17 @@ class DoclingParser:
 
     @property
     def converter(self) -> Any:
-        if self._converter is None:
-            self._converter = self._build()
-        return self._converter
+        with self._lock:
+            if self._converter is None:
+                self._converter = self._build()
+            return self._converter
+
+    def warm(self) -> None:
+        """Import Docling and load its PDF models now (about a minute on the shared CPU), so
+        the first policy upload after a start does not wait for them."""
+        from docling.datamodel.base_models import InputFormat
+
+        self.converter.initialize_pipeline(InputFormat.PDF)
 
     async def parse(self, data: bytes, *, filename: str, mime: str | None = None) -> ParsedDocument:
         fmt = policy_format(filename, mime)

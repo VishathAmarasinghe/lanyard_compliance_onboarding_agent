@@ -1,0 +1,11 @@
+{
+  "name": "server-api-key",
+  "url": "https://mcp.example.test/mcp",
+  "transport": "streamable_http",
+  "auth": {
+    "kind": "api_key",
+    "header": "X-API-Key",
+    "prefix": null,
+    "value": "specimen-synthetic-key"
+  }
+}

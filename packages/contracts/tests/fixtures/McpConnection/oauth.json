@@ -1,0 +1,35 @@
+{
+  "connection_id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  "name": "harbour-servicedesk",
+  "url": "https://mcp.servicedesk.harbour.example.test/mcp",
+  "transport": "streamable_http",
+  "state": "needs_sign_in",
+  "last_error": "The sign-in expired and could not be renewed.",
+  "last_checked_at": "2026-11-29T09:05:00Z",
+  "discovered_at": null,
+  "server_name": null,
+  "server_version": null,
+  "protocol_version": null,
+  "auth": {
+    "kind": "oauth",
+    "header": null,
+    "prefix": null,
+    "header_names": [],
+    "reference": null,
+    "secret_set_at": null,
+    "oauth": {
+      "client_id": "lanyard-dyn-123",
+      "registered": true,
+      "scopes": "tickets",
+      "authorization_server": "https://auth.harbour.example.test",
+      "signed_in_at": "2026-11-29T09:00:00Z",
+      "expires_at": "2026-11-29T10:00:00Z"
+    }
+  },
+  "tools_total": 0,
+  "tools_pending": 0,
+  "tools_approved": 0,
+  "tools_changed": 0,
+  "clients": [],
+  "created_at": "2026-11-29T09:00:00Z"
+}

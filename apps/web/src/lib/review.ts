@@ -52,19 +52,39 @@ export function decided(reasons: Reason[], drafts: Record<string, DraftDecision>
   return reasons.filter((reason, i) => problemOf(drafts[reasonKey(reason, i)]) === null).length;
 }
 
-/** The API body: one decision per reason, in packet order. */
+/** A copilot suggestion shown beside a reason (SPEC-35): its card and what it suggested. */
+export interface SeenSuggestion {
+  actionId: string;
+  suggestion: ReasonVerdict;
+}
+
+/** The API body: one decision per reason, in packet order. Each reason the copilot suggested
+ * something for records that suggestion and whether the reviewer followed it; the reviewer's
+ * own choice is always what is sent. */
 export function toDecisions(
   reasons: Reason[],
   drafts: Record<string, DraftDecision>,
+  suggestions: Map<number, SeenSuggestion> = new Map(),
 ): ReasonDecision[] {
   return reasons.map((reason, i) => {
     const draft = drafts[reasonKey(reason, i)] ?? EMPTY;
+    const decision = draft.decision ?? "approve";
+    const seen = suggestions.get(i);
     return {
       reason_code: reason.code,
       requirement_id: requirementOf(reason),
-      decision: draft.decision ?? "approve",
+      decision,
       reject_reason_code: draft.decision === "reject" ? draft.rejectReasonCode || null : null,
       note: draft.note.trim() || null,
+      ...(seen
+        ? {
+            copilot: {
+              action_id: seen.actionId,
+              suggestion: seen.suggestion,
+              followed: seen.suggestion === decision,
+            },
+          }
+        : {}),
     };
   });
 }
@@ -108,4 +128,8 @@ export const SYSTEM_CODES = new Set([
   "MODEL_REFUSED",
   "INVALID_OUTPUT",
   "CLIENT_SYSTEM_FAILED",
+  "VERIFIER_UNAVAILABLE",
 ]);
+
+/** Reasons the second check before Ready wrote (SPEC-34): they link to its reasoning. */
+export const VERIFIER_CODES = new Set(["VERIFIER_OBJECTION", "VERIFIER_UNAVAILABLE"]);

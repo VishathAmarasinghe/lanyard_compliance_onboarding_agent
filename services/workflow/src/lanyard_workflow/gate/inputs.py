@@ -103,6 +103,23 @@ async def cleared_checks(conn: AsyncConnection, case_id: str, pass_number: int) 
     return frozenset(str(c) for found in rows for c in (found or []))
 
 
+async def files_with_readings(conn: AsyncConnection, case_id: str) -> set[str]:
+    """The files a current reading covers: a document's own file, and every photo of a
+    document across photos (SPEC-37), so the second photo of a set is not "not read"."""
+    read = await conn.execute(
+        text(
+            """
+            SELECT DISTINCT COALESCE((p.part ->> 'file_id')::uuid, d.file_id) FROM documents d
+              JOIN extractions x ON x.document_id = d.id AND x.superseded_at IS NULL
+              LEFT JOIN LATERAL jsonb_array_elements(d.parts) AS p(part) ON true
+             WHERE d.case_id = :case AND d.deleted_at IS NULL
+            """
+        ),
+        {"case": case_id},
+    )
+    return {str(f) for f in read.scalars()}
+
+
 async def roster_reasons(conn: AsyncConnection, case_id: str) -> list[Reason]:
     """A flagged roster row's problems, as reasons for the case's first pass (SPEC-19 R19-2)."""
     from lanyard_workflow.roster.rows import FLAG_TEXT
@@ -200,19 +217,9 @@ async def load_gate_inputs(
         )
     rtw, verified = await facts_db.load_coordinator_records(conn, case.id, requirements)
 
-    read = await conn.execute(
-        text(
-            """
-            SELECT DISTINCT d.file_id FROM documents d
-              JOIN extractions x ON x.document_id = d.id AND x.superseded_at IS NULL
-             WHERE d.case_id = :case AND d.deleted_at IS NULL
-            """
-        ),
-        {"case": case.id},
-    )
-    files_with_readings = {str(f) for f in read.scalars()}
+    read = await files_with_readings(conn, case.id)
     unread = (
-        tuple(str(d.file_id) for d in documents if str(d.file_id) not in files_with_readings)
+        tuple(str(d.file_id) for d in documents if str(d.file_id) not in read)
         if summary.run_id is not None and summary.outcome == "proposed"
         else ()
     )

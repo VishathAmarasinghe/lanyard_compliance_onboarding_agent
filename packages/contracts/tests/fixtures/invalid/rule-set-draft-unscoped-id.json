@@ -1,0 +1,25 @@
+{
+  "model": "RuleSetDraft",
+  "error": "(top level): harbour_police: a new requirement's ID starts with 'harbour.'; an inherited ID is allowed only when the requirement tightens that item",
+  "rejected_by_zod": false,
+  "data": {
+    "client_id": "harbour",
+    "requirements": [
+      {
+        "requirement": {
+          "requirement_id": "harbour_police",
+          "title": "Police clearance",
+          "document_type": "police_clearance"
+        },
+        "citations": [
+          {
+            "chunk_id": "chunk:1",
+            "document_title": "Harbour Health onboarding policy",
+            "document_version": "2.0",
+            "quotes": ["police clearance"]
+          }
+        ]
+      }
+    ]
+  }
+}

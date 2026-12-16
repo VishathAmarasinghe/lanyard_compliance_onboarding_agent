@@ -10,7 +10,9 @@ import {
   ActivityChangedSchema,
   AgentRunChangedSchema,
   CaseChangedSchema,
+  CaseChatChangedSchema,
   KnowledgeChatChangedSchema,
+  RuleDraftChangedSchema,
   type CaseChanged,
 } from "@lanyard/ts-common/contracts";
 import type { FastifyBaseLogger } from "fastify";
@@ -29,6 +31,42 @@ export type ActivityChangedEvent = z.output<typeof ActivityChangedSchema>;
 export const KNOWLEDGE_CHAT_CHANNEL = "lanyard_knowledge_chat";
 
 export type KnowledgeChatChangedEvent = z.output<typeof KnowledgeChatChangedSchema>;
+
+/** The case copilot's turns and cards (SPEC-35): for the user who asked only. */
+export const CASE_CHAT_CHANNEL = "lanyard_case_chat";
+
+export type CaseChatChangedEvent = z.output<typeof CaseChatChangedSchema>;
+
+/** Parse a case chat NOTIFY payload; null when it does not match the contract. */
+export function parseCaseChatNotification(
+  payload: string | undefined,
+): CaseChatChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = CaseChatChangedSchema.safeParse(JSON.parse(payload) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rule drafts from a client's policy (SPEC-36): for the user who asked only. */
+export const RULE_DRAFT_CHANNEL = "lanyard_rule_draft";
+
+export type RuleDraftChangedEvent = z.output<typeof RuleDraftChangedSchema>;
+
+/** Parse a rule draft NOTIFY payload; null when it does not match the contract. */
+export function parseRuleDraftNotification(
+  payload: string | undefined,
+): RuleDraftChangedEvent | null {
+  if (!payload) return null;
+  try {
+    const parsed = RuleDraftChangedSchema.safeParse(JSON.parse(payload) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The case agent's run trail (SPEC-33): for users who may open the case. */
 export const AGENT_RUN_CHANNEL = "lanyard_agent_run_changed";
@@ -52,7 +90,9 @@ export type StreamSignal =
   | { kind: "case_changed"; event: CaseChangedEvent }
   | { kind: "activity_changed"; event: ActivityChangedEvent }
   | { kind: "knowledge_chat_changed"; event: KnowledgeChatChangedEvent }
+  | { kind: "case_chat_changed"; event: CaseChatChangedEvent }
   | { kind: "agent_run_changed"; event: AgentRunChangedEvent }
+  | { kind: "rule_draft_changed"; event: RuleDraftChangedEvent }
   | { kind: "resync" };
 
 export interface CaseChangeSource {
@@ -151,6 +191,18 @@ export class PostgresCaseListener {
         else this.log.warn("knowledge chat notification did not match its contract");
         return;
       }
+      if (message.channel === CASE_CHAT_CHANNEL) {
+        const event = parseCaseChatNotification(message.payload);
+        if (event) this.hub.publish({ kind: "case_chat_changed", event });
+        else this.log.warn("case chat notification did not match its contract");
+        return;
+      }
+      if (message.channel === RULE_DRAFT_CHANNEL) {
+        const event = parseRuleDraftNotification(message.payload);
+        if (event) this.hub.publish({ kind: "rule_draft_changed", event });
+        else this.log.warn("rule draft notification did not match its contract");
+        return;
+      }
       if (message.channel === AGENT_RUN_CHANNEL) {
         const event = parseAgentRunNotification(message.payload);
         if (event) this.hub.publish({ kind: "agent_run_changed", event });
@@ -172,7 +224,9 @@ export class PostgresCaseListener {
       await client.query(`LISTEN ${CASE_CHANGED_CHANNEL}`);
       await client.query(`LISTEN ${ACTIVITY_CHANGED_CHANNEL}`);
       await client.query(`LISTEN ${KNOWLEDGE_CHAT_CHANNEL}`);
+      await client.query(`LISTEN ${CASE_CHAT_CHANNEL}`);
       await client.query(`LISTEN ${AGENT_RUN_CHANNEL}`);
+      await client.query(`LISTEN ${RULE_DRAFT_CHANNEL}`);
       this.#client = client;
       if (this.#attempt > 0) this.hub.publish({ kind: "resync" });
       this.#attempt = 0;

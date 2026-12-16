@@ -226,6 +226,21 @@ class FakeReader:
         self.reads.append(source.file_id)
         return self.reading(source.file_id, self.files.get(source.file_id, []))
 
+    sets: dict[tuple[uuid.UUID, ...], list[Extraction]] = field(default_factory=dict)
+    """The documents a photo set reads to, by the set's file IDs in order (SPEC-37)."""
+    set_reads: list[tuple[uuid.UUID, ...]] = field(default_factory=list)
+
+    async def read_photo_set(
+        self, sources: Sequence[FileSource], context: ReadContext
+    ) -> FileReading:
+        import asyncio
+
+        key = tuple(s.file_id for s in sources)
+        self.set_reads.append(key)
+        await asyncio.sleep(0)  # a parallel call for another photo arrives while this reads
+        reading = self.reading(key[0], self.sets.get(key, []))
+        return replace(reading, files=key)
+
     async def read_email_body(self, source: EmailBodySource, context: ReadContext) -> FileReading:
         self.reads.append(source.email_id)
         return self.reading(source.email_id, self.email)

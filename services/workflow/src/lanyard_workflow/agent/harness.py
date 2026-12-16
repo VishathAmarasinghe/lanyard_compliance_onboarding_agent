@@ -41,6 +41,7 @@ from lanyard_agent_tools import (
     CaseFacts,
     RunRecorder,
     ToolServices,
+    standing_reviews,
     to_proposed_route,
 )
 from lanyard_checks.results import check_id as make_check_id
@@ -53,6 +54,7 @@ from lanyard_workflow.agent.events import RUN_TRAIL
 from lanyard_workflow.agent.middleware import build_middleware, with_prompt_variant
 from lanyard_workflow.agent.prompts import AgentPrompts
 from lanyard_workflow.agent.settings import AgentSettings
+from lanyard_workflow.mcp.outside import outside_toolset
 from py_common.llm import (
     LlmError,
     ModelLayer,
@@ -63,7 +65,7 @@ from py_common.llm import (
 )
 from py_common.llm.ledger import META_PROMPT_NAME, META_PROMPT_VERSION
 from py_common.prompts import PromptLoader
-from py_common.telemetry import agent_span, current_trace_ids, set_attributes
+from py_common.telemetry import agent_span, current_trace_ids, set_attributes, set_io
 from py_common.telemetry import metrics as m
 from py_common.telemetry.langfuse import langfuse_callback, trace_metadata
 
@@ -155,9 +157,10 @@ def starting_context(facts: CaseFacts, today: str) -> str:
 
 
 def forced_reasons(recorder: RunRecorder) -> list[Reason]:
-    """Reasons the gate cannot drop: every review the model asked for, plus security and
-    several-identities signals the harness adds itself when the model did not (R14-4)."""
-    reasons = list(recorder.review_requests)
+    """Reasons the gate cannot drop: every review the model asked for and did not withdraw in
+    its final proposal (SPEC-38), plus security and several-identities signals the harness adds
+    itself when the model did not (R14-4)."""
+    reasons = standing_reviews(recorder)
     codes = {r.code for r in reasons}
 
     def add(code: str, text: str, citation: str) -> None:
@@ -166,7 +169,8 @@ def forced_reasons(recorder: RunRecorder) -> list[Reason]:
             reasons.append(reason)
             codes.add(code)
 
-    for key, reading in recorder.readings.items():
+    for reading in recorder.unique_readings():
+        key = reading.file_id
         for note in reading.all_notes:
             if note.code is NoteCode.SECURITY:
                 add(
@@ -214,10 +218,14 @@ class AgentHarness:
         registry: ToolRegistry = REGISTRY,
         settings: AgentSettings | None = None,
         prompts: AgentPrompts | PromptLoader | None = None,
+        gateway: Any = None,
     ) -> None:
         self.layer = layer
         self.registry = registry
         self.settings = settings or AgentSettings()
+        self.gateway = gateway
+        """The MCP gateway for the client's approved read tools (SPEC-32); None: no outside
+        tools."""
         self._prompts: AgentPrompts | PromptLoader = prompts or PromptLoader.for_dir(
             self.settings.prompts_dir
         )
@@ -243,6 +251,7 @@ class AgentHarness:
         tool_overrides: dict[str, bool] | None = None,
         started: float | None = None,
         prompts: AgentPrompts | None = None,
+        extra_tools: Sequence[Any] = (),
     ) -> Any:
         specs = self.registry.enabled(facts.client_id, facts.settings.enabled_tools, tool_overrides)
         return self._build(
@@ -253,6 +262,7 @@ class AgentHarness:
             case_id=facts.case_id,
             model_call_limit=model_call_limit,
             started=started,
+            extra_tools=extra_tools,
         )
 
     def build_for_export(self) -> Any:
@@ -276,8 +286,11 @@ class AgentHarness:
         case_id: str,
         model_call_limit: int | None,
         started: float | None = None,
+        extra_tools: Sequence[Any] = (),
     ) -> Any:
-        tools = [self.registry.langchain_tool(s) for s in specs]
+        # The client's approved outside read tools (SPEC-32) come after the registry's; they
+        # retry inside the gateway, so the retry middleware leaves them alone.
+        tools = [self.registry.langchain_tool(s) for s in specs] + list(extra_tools)
         settings = self.settings
         if model_call_limit is not None:
             settings = settings.model_copy(update={"max_model_calls": max(1, model_call_limit)})
@@ -287,7 +300,7 @@ class AgentHarness:
             client_id=client_id,
             case_id=case_id,
             read_only_tools=[s.name for s in specs if s.read_only],
-            all_tools=[s.name for s in specs],
+            all_tools=[s.name for s in specs] + [t.name for t in extra_tools],
             started=started,
         )
         layer_stack = with_prompt_variant(self.layer.middleware("agent"), prompts.fallback.text)
@@ -310,8 +323,12 @@ class AgentHarness:
         run_id: uuid.UUID | None = None,
         clock: Any = None,
         tool_overrides: dict[str, bool] | None = None,
+        outside_tools: Sequence[Any] = (),
     ) -> AgentRun:
         recorder = RunRecorder()
+        outside = outside_toolset(
+            self.gateway, outside_tools, facts=facts, recorder=recorder, caller="agent"
+        )
         placement = facts.placement
         ctx = ToolContext(
             tenant_id=facts.tenant_id,
@@ -357,6 +374,8 @@ class AgentHarness:
             model_run() as ledger,
         ):
             trace_id, span_id = current_trace_ids()
+            # The task as the agent got it; the model calls below show the full prompts.
+            set_io(span, input={"case_id": facts.case_id, "task": messages[0].content})
             ledger.client_id = facts.client_id
             # Fetched inside the run, so a bundled (fallback) prompt marks it degraded.
             prompts = self.current_prompts()
@@ -374,6 +393,7 @@ class AgentHarness:
                         tool_overrides=tool_overrides,
                         started=started,
                         prompts=prompts,
+                        extra_tools=outside.langchain_tools() if outside is not None else (),
                     )
                     result = await agent.ainvoke({"messages": messages}, config=config, context=ctx)
                     messages = list(result.get("messages", messages))
@@ -409,6 +429,16 @@ class AgentHarness:
                     outcome = RunOutcome.INVALID_OUTPUT
                     error = error or "the run ended without an accepted propose_route call"
             _record_run_span(span, outcome, proposal, recorder, ledger, repairs)
+            set_io(
+                span,
+                output={
+                    "outcome": outcome.value,
+                    "proposal": proposal.model_dump(mode="json") if proposal else None,
+                    "error": error,
+                    "model_calls": len(ledger.calls),
+                    "tool_calls": len(recorder.tool_calls),
+                },
+            )
         duration_ms = int((time.monotonic() - started) * 1000)
         degraded = list(recorder.degraded_reasons)
         for reason in ledger.degraded_reasons:
@@ -475,7 +505,7 @@ class AgentHarness:
             prompts[used.fallback.name] = used.fallback.version
         for name, version in ledger.prompt_versions.items():
             prompts[name] = version
-        for reading in recorder.readings.values():
+        for reading in recorder.unique_readings():
             for document in reading.documents:
                 for ref in document.prompts:
                     prompt_name, _, prompt_version = ref.rpartition("@")

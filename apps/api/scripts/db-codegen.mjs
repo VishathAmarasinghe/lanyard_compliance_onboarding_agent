@@ -35,7 +35,10 @@ const objects = [
   "tools",
   "tool_enablement",
   "mcp_connections",
-  "mcp_tool_grants",
+  // Open MCP (SPEC-32): tools, their calls, and tokens for Lanyard's own MCP server.
+  "mcp_tools",
+  "mcp_calls",
+  "mcp_client_tokens",
   "mcp_tool_descriptions",
   "knowledge_documents",
   "audit_samples",
@@ -44,7 +47,12 @@ const objects = [
   "knowledge_chats",
   "knowledge_chat_turns",
   "knowledge_chat_steps",
+  // SPEC-35: the case copilot's action cards.
+  "knowledge_chat_actions",
   "dataset_candidates",
+  // SPEC-36: rule drafts from a client's policy, and their trail.
+  "rule_drafts",
+  "rule_draft_steps",
   // SPEC-31: the agency's client defaults (read only).
   "tenants",
 ];

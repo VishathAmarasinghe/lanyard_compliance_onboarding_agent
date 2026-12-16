@@ -14,8 +14,9 @@ from enum import StrEnum
 from functools import cache
 from typing import Any, Literal, cast
 
-from lanyard_contracts.common import DocumentType
+from lanyard_contracts.common import DocumentType, SupportingKind
 from lanyard_contracts.documents import (
+    AwardStatusField,
     BackgroundCheckConsentData,
     BankDetailsData,
     BoolField,
@@ -25,7 +26,9 @@ from lanyard_contracts.documents import (
     DateField,
     DegreeCertificateData,
     EmergencyContactData,
+    IntField,
     NicData,
+    NicSidesField,
     OfferContractData,
     PassportData,
     PayField,
@@ -36,6 +39,7 @@ from lanyard_contracts.documents import (
     ShareCodeResultData,
     SignedNdaData,
     StrField,
+    SupportingDocumentData,
 )
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
@@ -49,6 +53,9 @@ class FieldKind(StrEnum):
     RTW_KIND = "rtw_kind"
     CLEARANCE = "clearance"
     PAY = "pay"
+    INT = "int"
+    NIC_SIDES = "nic_sides"
+    AWARD_STATUS = "award_status"
 
 
 _KINDS: dict[type[Any], FieldKind] = {
@@ -60,7 +67,19 @@ _KINDS: dict[type[Any], FieldKind] = {
     RtwEvidenceKindField: FieldKind.RTW_KIND,
     ClearanceResultField: FieldKind.CLEARANCE,
     PayField: FieldKind.PAY,
+    IntField: FieldKind.INT,
+    NicSidesField: FieldKind.NIC_SIDES,
+    AwardStatusField: FieldKind.AWARD_STATUS,
 }
+
+CODE_SET_FIELDS: dict[DocumentType, frozenset[str]] = {
+    # The kind comes from the page's classification and the label from a person, never from
+    # what the page says about itself (SPEC-37).
+    DocumentType.SUPPORTING_DOCUMENT: frozenset({"kind", "label"}),
+    # Counted by code from the initials marks; never asked of the model (SPEC-37).
+    DocumentType.OFFER_CONTRACT: frozenset({"initialled_every_page"}),
+}
+"""Fields of a contract model that code fills, so the model's reading leaves them out."""
 
 DATA_MODELS: dict[DocumentType, type[BaseModel]] = {
     DocumentType.PASSPORT: PassportData,
@@ -75,6 +94,7 @@ DATA_MODELS: dict[DocumentType, type[BaseModel]] = {
     DocumentType.BANK_DETAILS: BankDetailsData,
     DocumentType.OFFER_CONTRACT: OfferContractData,
     DocumentType.EMERGENCY_CONTACT: EmergencyContactData,
+    DocumentType.SUPPORTING_DOCUMENT: SupportingDocumentData,
 }
 """Every type the reader extracts. Rosters go to the roster import (SPEC-19); `unknown` has
 no fields."""
@@ -112,11 +132,13 @@ def field_names_of(reading: Reading) -> list[str]:
 
 @cache
 def field_kinds(document_type: DocumentType) -> dict[str, FieldKind]:
-    """Each extracted field of a type and how its text is parsed."""
+    """Each field the model reads for a type and how its text is parsed (code-set fields and
+    `document_type` are left out)."""
     model = DATA_MODELS[document_type]
+    skip = CODE_SET_FIELDS.get(document_type, frozenset()) | {"document_type"}
     kinds: dict[str, FieldKind] = {}
     for name, info in model.model_fields.items():
-        if name == "document_type":
+        if name in skip:
             continue
         annotation = info.annotation
         kind = _KINDS.get(annotation) if isinstance(annotation, type) else None
@@ -147,8 +169,18 @@ ClassifiableType = Literal[
     "bank_details",
     "offer_contract",
     "emergency_contact",
+    "cover_letter",
+    "cv",
+    "academic_transcript",
+    "reference_letter",
+    "service_letter",
+    "professional_certificate",
     "unknown",
 ]
+"""The document types and the machine supporting kinds a page can be classified as. A kind
+answer becomes `supporting_document` with that kind; `other` is never offered (people only)."""
+
+SUPPORTING_ANSWERS: frozenset[str] = frozenset(k.value for k in SupportingKind) - {"other"}
 
 
 class PageClassification(_Strict):
@@ -159,3 +191,15 @@ class PageClassification(_Strict):
     script: Literal["latin", "sinhala", "tamil", "other"] = "latin"
     handwritten: bool = False
     summary: str | None = None
+    page_number: int | None = Field(
+        default=None, ge=1, description="k of a 'Page k of n' printed on the page, else null."
+    )
+    page_total: int | None = Field(
+        default=None, ge=1, description="n of a 'Page k of n' printed on the page, else null."
+    )
+    form_reference: str | None = Field(
+        default=None, description="A form reference printed on the page, e.g. 'TB-F-03'."
+    )
+    holder_name: str | None = Field(
+        default=None, description="The name of the person the page is about, as printed."
+    )

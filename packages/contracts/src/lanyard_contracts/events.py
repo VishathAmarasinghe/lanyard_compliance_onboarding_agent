@@ -58,6 +58,9 @@ class EventType(StrEnum):
     ACTION_REQUESTED = "action.requested"
     INGEST_REQUESTED = "ingest.requested"
     KNOWLEDGE_CHAT_REQUESTED = "knowledge.chat.requested"
+    CASE_CHAT_REQUESTED = "case.chat.requested"
+    RULES_DRAFT_REQUESTED = "rules.draft.requested"
+    MCP_REVIEW_REQUESTED = "mcp.review.requested"
 
 
 # ------------------------------------------------------------------------------------ scanning
@@ -334,6 +337,36 @@ class KnowledgeChatRequested(ContractModel):
     kind: Literal["answer", "feedback"] = "answer"
 
 
+class CaseChatRequested(ContractModel):
+    """Answer one copilot question on a case (SPEC-35, ADR-0054). The question and the case are
+    read from the stored turn, never from the message. `kind: feedback` sends the turn's stored
+    feedback to Langfuse as a score; `kind: action` records a confirmed or cancelled card on the
+    turn's trace."""
+
+    conversation_id: UUID
+    turn_id: UUID
+    kind: Literal["answer", "feedback", "action"] = "answer"
+    action_id: UUID | None = Field(default=None, description="Set for `kind: action`.")
+
+
+class RuleDraftRequested(ContractModel):
+    """Draft a client's rules from its policy (SPEC-36, ADR-0055). The client and the policy
+    versions are read from `rule_drafts`, never from the message. `kind: score` sends the share
+    of drafted requirements a person saved unchanged to Langfuse, on the draft's trace."""
+
+    draft_id: UUID
+    kind: Literal["draft", "score"] = "draft"
+
+
+class McpReviewRequested(ContractModel):
+    """Review an MCP connection's new or changed tools with AI (SPEC-32, ADR-0051). The tools
+    are read from `mcp_tools`, never from the message; an empty list means every tool whose
+    review is pending."""
+
+    connection_id: UUID
+    tool_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+
 # ---------------------------------------------------------------------------------- envelopes
 
 
@@ -407,6 +440,27 @@ class KnowledgeChatRequestedEnvelope(EnvelopeBase):
     payload: KnowledgeChatRequested
 
 
+class CaseChatRequestedEnvelope(EnvelopeBase):
+    """Envelope for `case.chat.requested`."""
+
+    type: Literal[EventType.CASE_CHAT_REQUESTED] = EventType.CASE_CHAT_REQUESTED
+    payload: CaseChatRequested
+
+
+class RuleDraftRequestedEnvelope(EnvelopeBase):
+    """Envelope for `rules.draft.requested`."""
+
+    type: Literal[EventType.RULES_DRAFT_REQUESTED] = EventType.RULES_DRAFT_REQUESTED
+    payload: RuleDraftRequested
+
+
+class McpReviewRequestedEnvelope(EnvelopeBase):
+    """Envelope for `mcp.review.requested`."""
+
+    type: Literal[EventType.MCP_REVIEW_REQUESTED] = EventType.MCP_REVIEW_REQUESTED
+    payload: McpReviewRequested
+
+
 AnyEnvelope = Annotated[
     ScanRequestedEnvelope
     | ScanPassedEnvelope
@@ -417,7 +471,10 @@ AnyEnvelope = Annotated[
     | TimerFiredEnvelope
     | ActionRequestedEnvelope
     | IngestRequestedEnvelope
-    | KnowledgeChatRequestedEnvelope,
+    | KnowledgeChatRequestedEnvelope
+    | CaseChatRequestedEnvelope
+    | RuleDraftRequestedEnvelope
+    | McpReviewRequestedEnvelope,
     Field(discriminator="type"),
 ]
 
@@ -439,6 +496,9 @@ EventPayload = (
     | ActionRequested
     | IngestRequested
     | KnowledgeChatRequested
+    | CaseChatRequested
+    | RuleDraftRequested
+    | McpReviewRequested
 )
 
 _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
@@ -452,6 +512,9 @@ _ENVELOPE_FOR_PAYLOAD: dict[type[ContractModel], type[EnvelopeBase]] = {
     ActionRequested: ActionRequestedEnvelope,
     IngestRequested: IngestRequestedEnvelope,
     KnowledgeChatRequested: KnowledgeChatRequestedEnvelope,
+    CaseChatRequested: CaseChatRequestedEnvelope,
+    RuleDraftRequested: RuleDraftRequestedEnvelope,
+    McpReviewRequested: McpReviewRequestedEnvelope,
 }
 
 
@@ -494,6 +557,8 @@ __all__ = [
     "ActionRequestedEnvelope",
     "AnyEnvelope",
     "AppendSheetRowAction",
+    "CaseChatRequested",
+    "CaseChatRequestedEnvelope",
     "Envelope",
     "EventPayload",
     "EventType",
@@ -507,11 +572,15 @@ __all__ = [
     "IngestRequestedEnvelope",
     "KnowledgeChatRequested",
     "KnowledgeChatRequestedEnvelope",
+    "McpReviewRequested",
+    "McpReviewRequestedEnvelope",
     "NotifySlackAction",
     "PassedVerdict",
     "Recipient",
     "ReviewDecided",
     "ReviewDecidedEnvelope",
+    "RuleDraftRequested",
+    "RuleDraftRequestedEnvelope",
     "SaveRecordAction",
     "ScanFailed",
     "ScanFailedEnvelope",

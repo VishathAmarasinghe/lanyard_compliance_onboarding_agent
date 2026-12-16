@@ -11,8 +11,10 @@
 #   grafana.<domain>    Grafana (its own login)
 #   db.<domain>         pgAdmin            ┐ admin gate: optional IP allow-list (ADMIN_ALLOWED_IPS)
 #   rabbitmq.<domain>   RabbitMQ console   │ and basic auth (ADMIN_BASIC_AUTH_USER / _HASH, a
-#   qdrant.<domain>     Qdrant dashboard   │ base64 bcrypt hash), then the tool's own login
-#   mail.<domain>       Mailpit            ┘
+#   qdrant.<domain>     Qdrant dashboard   ┘ base64 bcrypt hash), then the tool's own login
+#
+# pgAdmin runs on demand, so db.<domain> answers 502 while it is stopped. Mailpit is not run in
+# production (2026-12-11), so mail.<domain> is gone; its DNS record can be deleted.
 #
 # Environment (deploy/compose/prod.yml): LANYARD_DOMAIN, ADMIN_BASIC_AUTH_USER,
 # ADMIN_BASIC_AUTH_HASH, ADMIN_ALLOWED_IPS (space-separated CIDRs; 0.0.0.0/0 ::/0 = anyone).
@@ -155,12 +157,4 @@ qdrant.{$LANYARD_DOMAIN} {
 		redir / /dashboard 302
 		reverse_proxy qdrant:6333
 	}
-}
-
-mail.{$LANYARD_DOMAIN} {
-	import security_headers
-	import no_framing
-	import admin_gate
-	encode zstd gzip
-	reverse_proxy mailpit:8025
 }

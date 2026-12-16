@@ -16,6 +16,7 @@ from typing import Annotated, Any, Self
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 
 from lanyard_contracts.common import (
+    NOT_REQUIREMENT_TYPES,
     ActionType,
     ClientId,
     Confidence,
@@ -48,7 +49,6 @@ class HandoffDestination(StrEnum):
     """Where a Ready case is handed off (PRD F23)."""
 
     SHEET = "sheet"
-    MCP_TICKET = "mcp_ticket"
     EMAIL = "email"
     SLACK = "slack"
 
@@ -127,12 +127,117 @@ class ApprovalRule(ContractModel):
         return self
 
 
-class McpToolGrant(ContractModel):
-    """A tool on an MCP connection that a client may use, with its approval rule."""
+class CaseField(StrEnum):
+    """A value of the case an MCP tool's input can be filled from (SPEC-32 section 7)."""
 
-    connection: Slug
+    CANDIDATE_NAME = "candidate_name"
+    CANDIDATE_FIRST_NAME = "candidate_first_name"
+    CANDIDATE_EMAIL = "candidate_email"
+    ROLE = "role"
+    START_DATE = "start_date"
+    END_DATE = "end_date"
+    CONTRACT_TYPE = "contract_type"
+    COUNTRY = "country"
+    LOCATION = "location"
+    CASE_ID = "case_id"
+    CLIENT_NAME = "client_name"
+    PLACEMENT_REF = "placement_ref"
+
+
+SENSITIVE_DOCUMENT_FIELDS = frozenset(
+    {
+        "number",
+        "nic_number",
+        "passport_number",
+        "document_number",
+        "identity_number",
+        "account_number",
+        "iban",
+        "sort_code",
+        "swift",
+        "routing_number",
+        "date_of_birth",
+        "mrz",
+        "share_code",
+    }
+)
+"""Document fields that never leave Lanyard through a mapped input: identity, passport and bank
+numbers and dates of birth (rule 12)."""
+
+
+class McpInputSource(StrEnum):
+    """Where one input of a mapped MCP tool gets its value."""
+
+    CASE_FIELD = "case_field"
+    DOCUMENT_FIELD = "document_field"
+    FIXED = "fixed"
+    EMPTY = "empty"
+
+
+class McpInputMapping(ContractModel):
+    """One input of an MCP tool, filled by code from the case, never by the model (rule 8)."""
+
+    source: McpInputSource
+    field: CaseField | None = None
+    document_field: ThresholdKey | None = Field(
+        default=None, description="'<document_type>.<field>' from the latest reading."
+    )
+    value: Annotated[str, StringConstraints(max_length=500)] | int | float | bool | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if self.source is McpInputSource.CASE_FIELD and self.field is None:
+            raise ValueError("a case_field input needs the field")
+        if self.source is McpInputSource.DOCUMENT_FIELD:
+            if self.document_field is None:
+                raise ValueError("a document_field input needs '<document_type>.<field>'")
+            if self.document_field.split(".", 1)[1] in SENSITIVE_DOCUMENT_FIELDS:
+                raise ValueError(
+                    f"{self.document_field} is personal data that never leaves Lanyard"
+                )
+        if self.source is McpInputSource.FIXED and self.value is None:
+            raise ValueError("a fixed input needs its value")
+        if self.source is not McpInputSource.CASE_FIELD and self.field is not None:
+            raise ValueError("field is only for a case_field input")
+        if self.source is not McpInputSource.DOCUMENT_FIELD and self.document_field is not None:
+            raise ValueError("document_field is only for a document_field input")
+        if self.source is not McpInputSource.FIXED and self.value is not None:
+            raise ValueError("value is only for a fixed input")
+        return self
+
+
+McpInputName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,99}$")]
+
+
+class McpActionTrigger(StrEnum):
+    """When a mapped MCP write action runs for a case (SPEC-32 section 7)."""
+
+    READY = "ready"
+    NEEDS_REVIEW = "needs_review"
+    CLOSED = "closed"
+    """Withdrawn or rejected."""
+    MANUAL = "manual"
+    """Only from Run now on the case page or a confirmed copilot card."""
+
+
+class McpAction(ContractModel):
+    """A client's mapped MCP write action: which approved write tool, when, and where each
+    input comes from. The arguments are built by code from the case (rule 8); the call goes
+    through the outbox, approvals and the gateway like every outbound action."""
+
+    action_id: Slug = Field(description="Stable within the client, for example 'starter-ticket'.")
+    label: ShortText
+    connection: Slug = Field(description="The MCP connection's name.")
     tool: McpToolName
+    trigger: McpActionTrigger = McpActionTrigger.READY
+    inputs: dict[McpInputName, McpInputMapping] = Field(default_factory=dict)
     approval: ApprovalMode = ApprovalMode.APPROVAL_REQUIRED
+
+    @model_validator(mode="after")
+    def _bounded(self) -> Self:
+        if len(self.inputs) > 60:
+            raise ValueError("an MCP action maps at most 60 inputs")
+        return self
 
 
 class PolicyDocumentRef(ContractModel):
@@ -163,7 +268,7 @@ class ClientSettings(ContractModel):
     retention: RetentionRule
     tone: Tone
     template_set: Slug
-    handoff_destinations: list[HandoffDestination] = Field(min_length=1)
+    handoff_destinations: list[HandoffDestination] = Field(default_factory=list)
     sheet: SheetSettings | None = None
     slack_channel: SlackChannel | None = None
     handoff_email: EmailAddress | None = Field(
@@ -171,7 +276,11 @@ class ClientSettings(ContractModel):
     )
     approval_rules: list[ApprovalRule] = Field(default_factory=list)
     enabled_tools: list[ToolName] = Field(default_factory=list)
-    allowed_mcp_tools: list[McpToolGrant] = Field(default_factory=list)
+    mcp_actions: list[McpAction] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Mapped MCP write actions (SPEC-32): on an event, Run now or a copilot card.",
+    )
     audit_sample_rate: Confidence = Field(
         default=0, description="Share of automatic Ready cases sampled for audit (REVIEW G37)."
     )
@@ -186,8 +295,13 @@ class ClientSettings(ContractModel):
             raise ValueError("the 'sheet' hand-off needs the sheet settings")
         if HandoffDestination.SLACK in destinations and self.slack_channel is None:
             raise ValueError("the 'slack' hand-off needs slack_channel")
-        if HandoffDestination.MCP_TICKET in destinations and not self.allowed_mcp_tools:
-            raise ValueError("the 'mcp_ticket' hand-off needs at least one allowed MCP tool")
+        if not destinations and not any(
+            a.trigger is McpActionTrigger.READY for a in self.mcp_actions
+        ):
+            raise ValueError("a client needs a hand-off: a destination or an MCP action on Ready")
+        action_ids = [a.action_id for a in self.mcp_actions]
+        if len(set(action_ids)) != len(action_ids):
+            raise ValueError("mcp_actions must not repeat an action_id")
         if HandoffDestination.EMAIL in destinations and (
             self.handoff_email is None and self.signoff.hr_contact is None
         ):
@@ -285,7 +399,7 @@ class ClientDefaults(ContractModel):
                 "handoff_email": hr_contact,
                 "approval_rules": [r.model_dump(mode="json") for r in self.approval_rules],
                 "enabled_tools": list(self.enabled_tools.get(country, [])),
-                "allowed_mcp_tools": [],
+                "mcp_actions": [],
                 "audit_sample_rate": self.audit_sample_rate,
                 "policy_documents": [],
             }
@@ -327,7 +441,7 @@ class RequirementConditions(ContractModel):
 
     @model_validator(mode="after")
     def _accepted_types_are_documents(self) -> Self:
-        bad = {DocumentType.UNKNOWN, DocumentType.JOINER_ROSTER} & set(self.accepted_types)
+        bad = NOT_REQUIREMENT_TYPES & set(self.accepted_types)
         if bad:
             names = ", ".join(sorted(t.value for t in bad))
             raise ValueError(f"accepted_types cannot include {names}")
@@ -350,6 +464,14 @@ class Requirement(ContractModel):
     coordinator_verification: bool = Field(
         default=False, description="Only a coordinator can satisfy it (REVIEW C08)."
     )
+
+    @model_validator(mode="after")
+    def _names_a_document(self) -> Self:
+        if self.document_type is DocumentType.SUPPORTING_DOCUMENT:
+            raise ValueError(
+                "document_type cannot be supporting_document: it never satisfies an item"
+            )
+        return self
 
 
 class RuleSet(ContractModel):
@@ -375,6 +497,101 @@ class RuleSet(ContractModel):
         if len(set(ids)) != len(ids):
             raise ValueError("each requirement_id appears once in a rule set")
         return self
+
+
+# ----------------------------------------------------------------------- stricter only (§2)
+
+
+class Weakening(ContractModel):
+    """One way a higher layer's requirement would be looser than the lower layer's item with
+    the same ID (architecture section 2: a higher layer may add, never remove or weaken)."""
+
+    field: Annotated[str, StringConstraints(min_length=1, max_length=100)] = Field(
+        description="The field, for example 'conditions.max_age_days'."
+    )
+    message: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
+def _accepted(requirement: Requirement) -> set[DocumentType]:
+    return {requirement.document_type, *requirement.conditions.accepted_types}
+
+
+def weakened_fields(lower: Requirement, higher: Requirement) -> list[Weakening]:
+    """How `higher` (same requirement ID, a higher layer) would be looser than `lower`; empty
+    when it is at least as strict on every field. The API's `checkNotWeaker` is the TypeScript
+    twin; both run `packages/contracts/tests/rule_strictness_cases.json` so they cannot drift.
+
+    - `conditions.max_age_days`: no limit, or a longer one, where the lower item had a limit;
+    - `conditions.pending_allowed_until_day`: a later deadline, or a deadline where the lower
+      item had to arrive before the start;
+    - `conditions.accepted_types` (with `document_type`): a document type the lower item did
+      not accept;
+    - `contract_types`: fewer contract types (empty means every contract type);
+    - `required_checks`: a check the lower item required is missing;
+    - `coordinator_verification`: dropped where the lower item had it.
+    """
+    out: list[Weakening] = []
+    base, own = lower.conditions, higher.conditions
+    if base.max_age_days is not None and (
+        own.max_age_days is None or own.max_age_days > base.max_age_days
+    ):
+        out.append(
+            Weakening(
+                field="conditions.max_age_days",
+                message=f"allows at most {base.max_age_days} days",
+            )
+        )
+    if own.pending_allowed_until_day is not None and (
+        base.pending_allowed_until_day is None
+        or own.pending_allowed_until_day > base.pending_allowed_until_day
+    ):
+        out.append(
+            Weakening(
+                field="conditions.pending_allowed_until_day",
+                message=(
+                    "needs the item before the start"
+                    if base.pending_allowed_until_day is None
+                    else f"allows the item until day {base.pending_allowed_until_day} at most"
+                ),
+            )
+        )
+    extra = sorted(t.value for t in _accepted(higher) - _accepted(lower))
+    if extra:
+        out.append(
+            Weakening(
+                field="conditions.accepted_types",
+                message=f"does not accept {', '.join(extra)}",
+            )
+        )
+    if lower.contract_types and higher.contract_types:
+        dropped = sorted(c.value for c in set(lower.contract_types) - set(higher.contract_types))
+    elif not lower.contract_types and higher.contract_types:
+        dropped = sorted(c.value for c in set(ContractType) - set(higher.contract_types))
+    else:
+        dropped = []
+    if dropped:
+        out.append(
+            Weakening(
+                field="contract_types",
+                message=f"also applies to {', '.join(dropped)} contracts",
+            )
+        )
+    missing = [c for c in lower.required_checks if c not in higher.required_checks]
+    if missing:
+        out.append(
+            Weakening(
+                field="required_checks",
+                message=f"requires {', '.join(missing)}; it cannot be dropped",
+            )
+        )
+    if lower.coordinator_verification and not higher.coordinator_verification:
+        out.append(
+            Weakening(
+                field="coordinator_verification",
+                message="needs a coordinator to verify this",
+            )
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------------- loading
@@ -430,12 +647,18 @@ def load_rule_sets(data: object, *, source: str) -> list[RuleSet]:
 
 
 __all__ = [
+    "SENSITIVE_DOCUMENT_FIELDS",
     "ApprovalMode",
     "ApprovalRule",
+    "CaseField",
     "ClientDefaults",
     "ClientSettings",
     "HandoffDestination",
-    "McpToolGrant",
+    "McpAction",
+    "McpActionTrigger",
+    "McpInputMapping",
+    "McpInputName",
+    "McpInputSource",
     "McpToolName",
     "PolicyDocumentRef",
     "Requirement",
@@ -452,8 +675,10 @@ __all__ = [
     "ThresholdKey",
     "Tone",
     "ToolName",
+    "Weakening",
     "describe_errors",
     "load_client_defaults",
     "load_client_settings",
     "load_rule_sets",
+    "weakened_fields",
 ]

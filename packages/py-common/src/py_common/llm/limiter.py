@@ -187,6 +187,21 @@ def urgent_priority(urgent: bool = True) -> Iterator[None]:
         _urgent.reset(token)
 
 
+_max_wait: ContextVar[float | None] = ContextVar("lanyard_llm_max_wait", default=None)
+
+
+@contextmanager
+def patient(max_wait_s: float) -> Iterator[None]:
+    """Calls inside the block wait up to `max_wait_s` for room in the shared buckets, instead of
+    the model's `max_wait_s`. For background work, such as indexing a long policy, that would
+    rather wait minutes than fail; the urgent lane's reserve still protects live cases."""
+    token = _max_wait.set(max_wait_s)
+    try:
+        yield
+    finally:
+        _max_wait.reset(token)
+
+
 @dataclass(frozen=True)
 class Reservation:
     tokens: Bucket
@@ -221,7 +236,8 @@ class ProviderRateLimiter:
     async def acquire(self, provider: str, model: str, tokens: int) -> Reservation:
         tokens = max(1, tokens)
         buckets = self._buckets(provider, model, tokens)
-        max_wait = self._limits.for_model(model).max_wait_s
+        patience = _max_wait.get()
+        max_wait = self._limits.for_model(model).max_wait_s if patience is None else patience
         started = self._clock()
         while True:
             wait = await self._store.take(buckets)

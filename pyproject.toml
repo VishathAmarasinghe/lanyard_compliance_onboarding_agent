@@ -87,6 +87,7 @@ dev = [
     "ranx>=0.3.20",
     "ruff>=0.17.6",
     "testcontainers>=4.15.0,<5",
+    "types-jsonschema>=4.26.0.20260101",
     "types-pyyaml>=6.0.12.20261111",
 ]
 
@@ -110,7 +111,7 @@ warn_unreachable = true
 
 # Third-party libraries without type information, used behind small typed wrappers.
 [[tool.mypy.overrides]]
-module = ["oletools.*", "ranx.*", "openpyxl.*"]
+module = ["oletools.*", "ranx.*", "openpyxl.*", "pypdfium2.*"]
 ignore_missing_imports = true
 
 # The evaluation's layered environments (eval/requirements-*.txt, SPEC-23): DeepEval and Locust

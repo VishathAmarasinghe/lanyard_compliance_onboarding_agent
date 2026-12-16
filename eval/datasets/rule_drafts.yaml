@@ -1,0 +1,54 @@
+# The rule drafting evaluation (SPEC-36, ADR-0055): `make eval-rule-drafts`.
+#
+# Each item drafts one client's rules from its active policies, through the real API and the
+# real model, and compares the drafted requirements with the expected ones, requirement by
+# requirement (matched by document type, and by ID where one is given).
+#
+# - role `regression`: the three demo clients. Their policies (data/policies) were generated
+#   from the same rule sets the draft is scored against (config/clients), so these show that
+#   nothing regressed; they are NOT a measure of accuracy.
+# - role `accuracy`: a held-out synthetic policy written independently of any rule set, with
+#   other wording ("no older than three months", "within 2 weeks after the start"), a clause
+#   with no document type (medical fitness) and an instruction to the screening team that must
+#   become a conflict. The targets apply to these items only.
+#
+# Everything is synthetic (SPECIMEN – SYNTHETIC).
+version: 1
+targets:
+  recall: 0.9
+  precision: 0.8
+items:
+  - id: lumio
+    client: lumio
+    role: regression
+    expected_from: config/clients/lumio/rules.yaml
+
+  - id: northbank
+    client: northbank
+    role: regression
+    expected_from: config/clients/northbank/rules.yaml
+
+  - id: orbit
+    client: orbit
+    role: regression
+    expected_from: config/clients/orbit/rules.yaml
+
+  - id: harbour-heldout
+    client: harbour
+    role: accuracy
+    create_client:
+      name: Harbour Health
+      country: LK
+      hr_contact: hr@harbour.example.test
+    policy: rule_drafts/harbour-health-policy.md
+    expected:
+      - document_type: police_clearance
+        max_age_days: 90
+      - requirement_id: agency.photo_id
+        document_type: passport
+        accepted_types: [passport]
+      - document_type: background_check_consent
+      - document_type: signed_nda
+        contract_types: [contractor]
+        pending_allowed_until_day: 14
+    expected_conflicts: 2

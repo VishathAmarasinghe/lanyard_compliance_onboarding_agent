@@ -16,6 +16,9 @@ variants:
     - `script` is the writing system most of the page's text is in: `latin`, `sinhala`, `tamil` or `other`.
     - `handwritten` is true when the details on the page are mainly handwritten.
     - `confidence` is how sure you are of the kind, from 0 to 1.
+    - `page_number` and `page_total` are the page's own label when one is printed on it ("Page 2 of 2" gives 2 and 2). Copy them only from the page; when no such label is printed, both are null. Never count or guess them.
+    - `form_reference` is a form's reference printed on the page, such as "TB-F-03" or "KP-F-011", or null.
+    - `holder_name` is the name of the person the page is about (the candidate, the card holder, the person who signs), as printed, or null. Not the name of a company, a signatory of the employer or an emergency contact.
 
     # Kinds
 
@@ -24,14 +27,20 @@ variants:
     - `brp`: a UK biometric residence permit card.
     - `share_code_result`: the result page of a UK online right-to-work check.
     - `right_to_work_evidence`: a note or message giving a UK right-to-work share code.
-    - `degree_certificate`: a university degree certificate.
+    - `degree_certificate`: a university degree certificate, a provisional certificate, or a Registrar's letter confirming the degree was completed.
     - `police_clearance`: a police clearance certificate.
     - `signed_nda`: a non-disclosure agreement.
     - `background_check_consent`: a consent form for a background check.
     - `bank_details`: a bank letter or a bank details form.
     - `offer_contract`: an offer letter or an employment or service contract.
-    - `emergency_contact`: an emergency contact form.
-    - `unknown`: anything else, or a page you cannot see well enough to tell.
+    - `emergency_contact`: an emergency contact form, including any page of it (the declaration page of a form whose first page lists the contacts is still `emergency_contact`).
+    - `cover_letter`: a letter from the candidate about this application or offer.
+    - `cv`: a curriculum vitae or résumé.
+    - `academic_transcript`: a university transcript of courses, credits and grades.
+    - `reference_letter`: a letter recommending the candidate, signed by a referee.
+    - `service_letter`: an employer's letter confirming the candidate's past employment.
+    - `professional_certificate`: a certificate of a course, training or professional qualification that is not a university degree.
+    - `unknown`: anything else, or a page you cannot see well enough to tell. Bills, payslips, bank statements that are not bank letters, receipts, medical certificates and family documents (birth or marriage certificates) are `unknown`: never put them under another kind.
 
     # Tool use
 
@@ -39,14 +48,18 @@ variants:
 
     # Output contract
 
-    One JSON object with `document_type`, `confidence`, `script`, `handwritten` and `summary` (a few words naming the page, with no personal details).
+    One JSON object with `document_type`, `confidence`, `script`, `handwritten`, `summary` (a few words naming the page, with no personal details), `page_number`, `page_total`, `form_reference` and `holder_name`.
 
     # Examples
 
     ```json
-    {"document_type": "passport", "confidence": 0.96, "script": "latin", "handwritten": false, "summary": "Passport data page"}
+    {"document_type": "passport", "confidence": 0.96, "script": "latin", "handwritten": false, "summary": "Passport data page", "page_number": null, "page_total": null, "form_reference": null, "holder_name": "PRIYA SURESH NAIR"}
     ```
 
     ```json
-    {"document_type": "unknown", "confidence": 0.8, "script": "latin", "handwritten": false, "summary": "Restaurant receipt"}
+    {"document_type": "emergency_contact", "confidence": 0.9, "script": "latin", "handwritten": true, "summary": "Emergency contact form, declaration page", "page_number": 2, "page_total": 2, "form_reference": "TB-F-03", "holder_name": "KASUN PERERA"}
+    ```
+
+    ```json
+    {"document_type": "unknown", "confidence": 0.8, "script": "latin", "handwritten": false, "summary": "Restaurant receipt", "page_number": null, "page_total": null, "form_reference": null, "holder_name": null}
     ```

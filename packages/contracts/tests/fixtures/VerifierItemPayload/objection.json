@@ -1,0 +1,6 @@
+{
+  "requirement_id": "agency.contract",
+  "objection": true,
+  "problem": "The contract is not signed by the candidate.",
+  "citations": ["document:4c7e0a1d-1f2b-5c3d-8e9f-0a1b2c3d4e5f"]
+}

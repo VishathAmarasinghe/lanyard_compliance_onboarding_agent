@@ -45,6 +45,7 @@ from aio_pika.abc import (
 from opentelemetry.trace import SpanKind
 
 from py_common.telemetry.context import continue_trace, current_traceparent
+from py_common.telemetry.genai import langfuse_hop
 from py_common.telemetry.spans import start_span
 
 log = logging.getLogger(__name__)
@@ -137,6 +138,7 @@ class RpcServer:
                         "messaging.destination.name": self.queue_name,
                         "rpc.system": "lanyard-rpc",
                         "rpc.method": self.name,
+                        **langfuse_hop(trace_name=None if traceparent else self.name),
                     },
                     kind=SpanKind.SERVER,
                     tracer_name="lanyard.rpc",

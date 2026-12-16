@@ -98,6 +98,23 @@ roles:
     fallback: { model: claude-haiku-5-5, effort: low, max_tokens: 4000, timeout_s: 90 }
     retry: { max_retries: 2, initial_delay_s: 0.5, backoff_factor: 2.0, max_delay_s: 10.0 }
 
+  # The second check before Ready (SPEC-34): reads the evidence of a Ready proposal, looking only
+  # for reasons it should not be Ready. Swappable here and nowhere else. A different model from
+  # the agent's (start-up fails otherwise); reasoning summaries on and nothing stored at OpenAI,
+  # like the agent. Default until the verifier bake-off picks: gpt-6-luna at high effort
+  # (candidate: gpt-6.1-terra at medium). The fallback is the other family.
+  verifier:
+    primary:
+      model: gpt-6-luna
+      effort: high
+      max_tokens: 6000
+      timeout_s: 90
+      use_responses_api: true
+      reasoning_summary: auto
+      store: false
+    fallback: { model: claude-haiku-5-5, effort: medium, max_tokens: 6000, timeout_s: 120 }
+    retry: { max_retries: 2, initial_delay_s: 1.0, backoff_factor: 2.0, max_delay_s: 10.0 }
+
 # Evaluation only: the judge always comes from the provider not under test, so no model grades
 # its own family. A judge never falls back: falling back would grade the family under test.
 judge:

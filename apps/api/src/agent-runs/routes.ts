@@ -46,7 +46,7 @@ const CaseParams = z.strictObject({ id: z.string().regex(/^[A-Z]{2,6}-[0-9]{4}-[
 const RunParams = z.strictObject({ runId: z.uuid() });
 const EventsQuery = z.strictObject({ after: z.coerce.number().int().min(-1).optional() });
 
-const WORDS = new Set(["thought", "note", "plan"]);
+const WORDS = new Set(["thought", "note", "plan", "verifier_thought"]);
 const STATUSES = new Set([
   "proposed",
   "invalid_output",
@@ -132,6 +132,9 @@ export function toEvent(row: AgentRunEventRow, showThoughts: boolean): AgentRunE
     proposal: kind === "proposal" ? (payload as AgentRunEvent["proposal"]) : null,
     gate: kind === "gate" ? (payload as AgentRunEvent["gate"]) : null,
     end: kind === "end" ? (payload as AgentRunEvent["end"]) : null,
+    verifier_start: kind === "verifier_start" ? (payload as AgentRunEvent["verifier_start"]) : null,
+    verifier_item: kind === "verifier_item" ? (payload as AgentRunEvent["verifier_item"]) : null,
+    verifier_end: kind === "verifier_end" ? (payload as AgentRunEvent["verifier_end"]) : null,
   };
 }
 

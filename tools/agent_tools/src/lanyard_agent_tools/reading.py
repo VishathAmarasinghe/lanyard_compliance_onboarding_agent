@@ -3,10 +3,15 @@
 One file (or the email body) in, typed JSON with evidence out, from the SPEC-11 reader. A file
 read in an earlier pass is not read again: its stored extractions are returned. The reader has
 no tools of its own and never follows text it reads (rule 14).
+
+The photos of one upload are read as one set (SPEC-37): `read_document` on any photo of the set
+returns the whole set's reading, so a form photographed page by page comes back as one
+document. Parallel calls for photos of one set share one read.
 """
 
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID
 
 from lanyard_contracts.api import ToolRisk
@@ -16,7 +21,8 @@ from lanyard_tool_registry import RetryPolicy, ToolContext, ToolError, ToolUnava
 from pydantic import BaseModel, Field
 
 from lanyard_agent_tools.catalog import REGISTRY
-from lanyard_agent_tools.services import parse_uuid, recorder_of, services_of
+from lanyard_agent_tools.facts import CaseDocument
+from lanyard_agent_tools.services import ToolServices, parse_uuid, recorder_of, services_of
 from lanyard_agent_tools.summaries import DocumentReadSummary, summarise_check, summarise_extraction
 
 
@@ -79,7 +85,9 @@ async def read_document(args: ReadInput, ctx: ToolContext) -> ReadOutput:
     it once per document_id from list_attachments, and once for the email body when there is
     one (share codes, bank details and emergency contacts are often typed in the email). Do not
     call it for refused files. Sensitive values (identity numbers, dates of birth) are shown
-    only as found or not: use the check tools to compare them.
+    only as found or not: use the check tools to compare them. Photos sent together are read
+    as one set: the result lists the documents of every photo in the set, and a form
+    photographed page by page is one document whose parts name each photo.
     """
     services, recorder = services_of(ctx), recorder_of(ctx)
     facts = services.facts
@@ -101,26 +109,58 @@ async def read_document(args: ReadInput, ctx: ToolContext) -> ReadOutput:
         raise ToolError("document_id is not on this case; use an ID from list_attachments")
     if document.file_id in recorder.readings:
         return _output(document.document_id, recorder.readings[document.file_id], earlier=False)
+    pending = recorder.in_flight.get(document.file_id)
+    if pending is not None:
+        # Another call is reading this photo's set right now: wait for that read.
+        return _output(document.document_id, await asyncio.shield(pending), earlier=False)
     stored = facts.stored_extractions.get(document.file_id)
     if stored:
         reading = _stored_reading(document.file_id, stored)
         recorder.record_reading(document.file_id, reading)
         return _output(document.document_id, reading, earlier=True)
+    members = facts.photo_set(document)
+    future: asyncio.Future[FileReading] = asyncio.get_running_loop().create_future()
+    for member in members:
+        recorder.in_flight[member.file_id] = future
     try:
-        data = await services.store.get_clean(document.clean_key)
-    except Exception as error:
-        raise ToolUnavailable(f"the file could not be fetched ({type(error).__name__})") from error
-    source = FileSource(
-        file_id=document.file_id,
-        filename=document.filename,
-        true_type=document.true_type,
-        data=data,
-        image_quality=document.image_quality,
-        type_override=document.type_override,
-    )
-    reading = await services.reader.read_file(source, context)
+        reading = await _read(services, members, context)
+    except BaseException as error:
+        if not future.done():
+            future.set_exception(error)
+        future.exception()  # retrieved here, so a set no one else waits on does not warn
+        raise
+    finally:
+        for member in members:
+            recorder.in_flight.pop(member.file_id, None)
     recorder.record_reading(document.file_id, reading)
+    future.set_result(reading)
     return _output(document.document_id, reading, earlier=False)
+
+
+async def _read(
+    services: ToolServices, members: tuple[CaseDocument, ...], context: ReadContext
+) -> FileReading:
+    sources = []
+    for member in members:
+        try:
+            data = await services.store.get_clean(member.clean_key)
+        except Exception as error:
+            raise ToolUnavailable(
+                f"the file could not be fetched ({type(error).__name__})"
+            ) from error
+        sources.append(
+            FileSource(
+                file_id=member.file_id,
+                filename=member.filename,
+                true_type=member.true_type,
+                data=data,
+                image_quality=member.image_quality,
+                type_override=member.type_override,
+            )
+        )
+    if len(sources) == 1:
+        return await services.reader.read_file(sources[0], context)
+    return await services.reader.read_photo_set(sources, context)
 
 
 def _stored_reading(file_id: UUID, extractions: tuple[object, ...]) -> FileReading:
@@ -129,14 +169,21 @@ def _stored_reading(file_id: UUID, extractions: tuple[object, ...]) -> FileReadi
     from lanyard_read_document import DocumentReading, PageClass
 
     docs = []
+    files: dict[UUID, None] = {file_id: None}
     for extraction in extractions:
         if not isinstance(extraction, Extraction):
             continue
         cls = PageClass(
-            extraction.pages[0], extraction.data.document_type, 1.0, "stored", signals=()
+            extraction.pages[0],
+            extraction.data.document_type,
+            1.0,
+            "stored",
+            signals=(),
+            kind=getattr(extraction.data, "kind", None),
         )
         docs.append(DocumentReading(extraction=extraction, classification=cls))
-    return FileReading(file_id=file_id, documents=tuple(docs))
+        files.update(dict.fromkeys(extraction.file_ids))
+    return FileReading(file_id=file_id, documents=tuple(docs), files=tuple(files))
 
 
 __all__ = ["ReadInput", "ReadOutput", "read_document", "summarise_check"]

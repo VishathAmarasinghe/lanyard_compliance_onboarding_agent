@@ -22,6 +22,7 @@ import { AuthService } from "./auth/service.js";
 import { batchRoutes } from "./batches/routes.js";
 import { activityRoutes } from "./activity/routes.js";
 import { agentRunRoutes } from "./agent-runs/routes.js";
+import { caseChatRoutes } from "./case-chat/routes.js";
 import { caseRoutes } from "./cases/routes.js";
 import type { Config } from "./config.js";
 import type { Database } from "./db/database.js";
@@ -224,6 +225,7 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
         traceUrlTemplate: config.telemetry.traceUrlTemplate,
       });
       await v1.register(reviewRoutes, { db: deps.db });
+      await v1.register(caseChatRoutes, { db: deps.db });
       await v1.register(batchRoutes, { db: deps.db });
       await v1.register(peopleRoutes, {
         db: deps.db,
@@ -231,7 +233,16 @@ export async function buildApp(deps: AppDependencies): Promise<App> {
         intake,
         maxFileBytes: config.intake.maxFileBytes,
       });
-      await v1.register(adminRoutes, { db: deps.db, rpc, signer });
+      await v1.register(adminRoutes, {
+        db: deps.db,
+        rpc,
+        signer,
+        mcp: {
+          ...deps.config.mcp,
+          secretsDir: deps.config.secretsDir,
+          production: deps.config.environment === "production",
+        },
+      });
       await v1.register(mailboxRoutes, { mailbox });
       await v1.register(signoffRoutes, {
         db: deps.db,

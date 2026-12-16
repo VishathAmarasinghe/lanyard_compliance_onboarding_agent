@@ -1,0 +1,12 @@
+{
+  "action": {
+    "kind": "correct_field",
+    "correction": {
+      "document_id": "0193a1b2-0000-7000-8000-0000000000d1",
+      "field_path": "date_of_expiry",
+      "new_value": "2031-04-30",
+      "reason": "The reader dropped a digit."
+    }
+  },
+  "rtw_check": null
+}

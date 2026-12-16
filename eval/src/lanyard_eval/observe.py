@@ -241,6 +241,10 @@ def pass_view(summary: dict[str, Any]) -> PassView:
         tool_errors=list(summary.get("tool_errors") or []),
         budget_hit=summary.get("budget_hit"),
         error=summary.get("error"),
+        verifier=summary.get("verifier") if isinstance(summary.get("verifier"), dict) else None,
+        document_suggestions=[
+            s for s in proposal.get("document_suggestions") or [] if isinstance(s, dict)
+        ],
     )
 
 

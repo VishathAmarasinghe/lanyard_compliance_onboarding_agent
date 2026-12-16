@@ -16,6 +16,7 @@ from lanyard_search_policy import (
     RerankerUnavailable,
     ScopeError,
     SearchScope,
+    SearchSettings,
     chunk_citation,
     policy_filter,
     rrf,
@@ -257,6 +258,34 @@ async def test_a_mismatched_payload_is_dropped_and_logged(
     assert result.hits == ()
     assert result.dropped_for_isolation >= 1
     assert any(getattr(r, "security_event", None) == event for r in caplog.records)
+
+
+class _CountingRerank:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def rerank(self, query: str, documents: list[str]) -> list[float]:
+        self.calls += 1
+        return [0.9] * len(documents)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_the_reranker_can_be_switched_off_for_every_search(enabled: bool) -> None:
+    """`SEARCH_RERANK_ENABLED=false`: the fused order stands, with no rerank score, and the
+    search is not degraded (it was asked for, not a failure)."""
+    reranker = _CountingRerank()
+    search = PolicySearch(
+        _StubQdrant(_payload("lumio")),  # type: ignore[arg-type]
+        dense=_Dense(),
+        sparse=_Sparse(),
+        reranker=reranker,
+        settings=SearchSettings(rerank_enabled=enabled),
+    )
+    result = await search.search(SearchScope("talentbridge", "lumio", date(2026, 3, 2)), "text")
+    assert reranker.calls == (1 if enabled else 0)
+    assert len(result.hits) == 1
+    assert result.hits[0].rerank_score == (0.9 if enabled else None)
+    assert not result.degraded
 
 
 def test_abbreviations_are_spelled_out_for_meaning_and_kept_for_keywords() -> None:

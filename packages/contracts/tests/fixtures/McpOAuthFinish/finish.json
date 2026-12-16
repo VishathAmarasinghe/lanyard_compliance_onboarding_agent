@@ -1,0 +1,8 @@
+{
+  "op": "finish",
+  "state": "sssssssssssssssssssssssssssssssssssssssssss",
+  "code": "specimen-code",
+  "error": null,
+  "iss": "https://auth.harbour.example.test",
+  "user_id": null
+}

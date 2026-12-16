@@ -41,6 +41,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from py_common.telemetry.logs import OtelLogHandler
 from py_common.telemetry.masking import MaskingSpanExporter
+from py_common.telemetry.propagation import TraceAttributeProcessor
 
 log = logging.getLogger(__name__)
 
@@ -112,6 +113,8 @@ def init_telemetry(
     endpoint = settings.otlp_endpoint.rstrip("/")
 
     provider = TracerProvider(resource=resource)
+    # First, so every exporter sees a child span with its case's session, tags and IDs.
+    provider.add_span_processor(TraceAttributeProcessor())
     exporter = span_exporter
     if exporter is None and endpoint:
         exporter = OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces")

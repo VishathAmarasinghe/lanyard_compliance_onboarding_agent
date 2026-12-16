@@ -42,7 +42,7 @@ from lanyard_contracts.documents import (
     FieldStatus,
 )
 from lanyard_contracts.events import FailureReason
-from lanyard_contracts.proposal import ProposedRoute
+from lanyard_contracts.proposal import AgentReasonCode, ProposedRoute
 from lanyard_contracts.settings import ClientSettings
 
 from lanyard_workflow.cases import TRANSITIONS
@@ -58,6 +58,7 @@ SAFETY: dict[Route, int] = {
 
 SECURITY_CODES = frozenset({"SECURITY_SUSPECTED_INJECTION"})
 IDENTITY_CODES = frozenset({"MULTIPLE_IDENTITIES"})
+RECORD_INCOMPLETE = AgentReasonCode.RECORD_INCOMPLETE.value
 ACCEPTED_FORMATS = "PDF, JPG, PNG or HEIC photos, or DOCX"
 
 # Fields that must be read for a document to satisfy a requirement, per type. Each is checked
@@ -397,6 +398,13 @@ def assess_requirement(
     return chosen
 
 
+def item_status(req: EffectiveRequirement, inputs: GateInputs) -> ItemAssessment:
+    """One required item's status on its own: exactly `assess_requirement`, with the conditions
+    and requests it finds discarded. The rule draft backtest (SPEC-36) judges synthetic and
+    stored readings with it, so a drafted rule is tested by the gate's own code."""
+    return assess_requirement(req, inputs, _Found())
+
+
 def _rank(status: ItemState) -> int:
     return {
         ItemState.SATISFIED: 0,
@@ -634,8 +642,11 @@ def decide(inputs: GateInputs) -> GateDecision:
             or [c for r in reasons_in if r.code in IDENTITY_CODES for c in r.citations],
         )
     for reason in inputs.forced_reasons:
-        if reason.code not in SECURITY_CODES | IDENTITY_CODES:
+        if reason.code not in SECURITY_CODES | IDENTITY_CODES | {RECORD_INCOMPLETE}:
             found.add(reason.code, Severity.REVIEW, reason.text, reason.citations)
+    # A gap in Lanyard's own record (SPEC-38) blocks Ready below; it never makes the candidate's
+    # request a review, since the candidate cannot fix it and a coordinator can.
+    record_gaps = [r for r in reasons_in if r.code == RECORD_INCOMPLETE]
 
     # Unknown documents, and "no rule found".
     unknown = [d for d, e in inputs.extractions.items() if e.data.document_type is T.UNKNOWN]
@@ -839,6 +850,8 @@ def decide(inputs: GateInputs) -> GateDecision:
             blockers.append(
                 ("RULES_NOT_RETRIEVED", "No policy text was retrieved for the check.", False)
             )
+        for gap in record_gaps:
+            blockers.append((RECORD_INCOMPLETE, gap.text, False))
         for code, text, system in blockers:
             found.add(code, Severity.REVIEW, text, ["gate.ready"], system=system)
         if blockers:

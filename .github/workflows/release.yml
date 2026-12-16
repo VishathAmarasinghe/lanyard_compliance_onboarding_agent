@@ -1,8 +1,12 @@
-# Release: a version tag deploys that commit to the VM, after approval (SPEC-25 commit 6;
-# architecture section 25).
+# Release: deploys one commit to the VM, after approval (SPEC-25 commit 6; architecture
+# section 25). The commit is a release tag's, or the tip of `dev` or `main` (2026-12-11).
 #
 #   git tag v1.0.0 && git push origin v1.0.0     -> `check`: the images for that commit exist
-#   Actions > release > Run workflow, tag v1.0.0  -> `deploy`: the approval, then the deploy
+#   Actions > release > Run workflow, ref v1.0.0  -> `deploy`: the approval, then the deploy
+#   Actions > release > Run workflow, ref dev     -> deploys dev's newest commit
+#
+# Images: main.yml builds them on every push to `main` and to `dev`, tagged with the commit SHA,
+# so a branch deploy needs that run to have finished for the branch's newest commit.
 #
 # Approval: GitHub's required reviewers on an environment need a paid plan for a private repository
 # (the API refuses it), and the project sets no branch rules. So the tag alone never deploys: a
@@ -22,9 +26,10 @@ on:
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag to deploy (vX.Y.Z); running this is the approval"
+      ref:
+        description: "What to deploy: a release tag (vX.Y.Z) or a branch (dev, main); running this is the approval"
         required: true
+        default: dev
         type: string
 
 permissions: {}
@@ -34,7 +39,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # On the tag push: are main's images there? Then wait for a person to start the deploy.
+  # On the tag push: are the commit's images there? Then wait for a person to start the deploy.
   check:
     name: check ${{ github.ref_name }}
     if: github.event_name == 'push'
@@ -44,7 +49,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: Wait for the release's images (main.yml builds them on the merge to main)
+      - name: Wait for the release's images (main.yml builds them on each push to main or dev)
         env:
           GHCR_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
@@ -57,7 +62,7 @@ jobs:
             image="ghcr.io/${owner}/lanyard-${service}:${SHA}"
             for attempt in $(seq 1 80); do
               docker manifest inspect "$image" >/dev/null 2>&1 && { echo "found $image"; break; }
-              [ "$attempt" = 80 ] && { echo "::error::$image is missing; did main.yml run for $SHA?"; exit 1; }
+              [ "$attempt" = 80 ] && { echo "::error::$image is missing; did the main workflow run for $SHA?"; exit 1; }
               sleep 30
             done
           done
@@ -69,12 +74,12 @@ jobs:
         run: |
           {
             echo "### ${TAG} (${SHA}) is ready to deploy"
-            echo "Approve by running **Actions > release > Run workflow** with tag \`${TAG}\`."
+            echo "Approve by running **Actions > release > Run workflow** with ref \`${TAG}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Started by hand for a tag: the approval. Then the deploy.
+  # Started by hand for a tag or a branch: the approval. Then the deploy.
   deploy:
-    name: deploy ${{ inputs.tag }}
+    name: deploy ${{ inputs.ref }}
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -85,18 +90,25 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: The tag
+      - name: The ref (a release tag, or the dev or main branch)
+        id: ref
         env:
-          TAG: ${{ inputs.tag }}
+          REF: ${{ inputs.ref }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "full=refs/tags/$REF" >> "$GITHUB_OUTPUT"
+          elif [[ "$REF" == dev || "$REF" == main ]]; then
+            echo "full=refs/heads/$REF" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::not a release tag or a deployable branch (dev, main): $REF"; exit 1
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ steps.ref.outputs.full }}
           persist-credentials: false
 
-      - name: The tag's commit
+      - name: The ref's commit
         id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
